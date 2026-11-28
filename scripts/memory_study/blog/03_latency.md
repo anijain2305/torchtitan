@@ -9,7 +9,7 @@ into one step time per config ([[latency.4]]).
 ## Compute
 
 We start with compute alone: how long one step takes with no communication
-and nothing else in the way. we build that estimate in two passes:
+and nothing else in the way. We build that estimate in two passes:
 
 - **The ideal roofline** ([[latency.1.1]]) runs every op at a fixed
   fraction of the GPU's peak: one assumed efficiency for all GEMMs, full HBM
