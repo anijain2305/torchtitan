@@ -40,9 +40,7 @@ Files:
 | 01b_cluster.md | The cluster and the training run |
 | 02_memory.md | The memory problem: persistent state, stashed activations, remat, DistMoE, MXFP8 |
 | 02b_sharding.md | Using parallelism to fit the model: which configs fit in 192 GB |
-| 03_compute_roofline.md | FLOPs per step and the roofline |
-| 05_communication.md | Links, collectives, overlap |
-| 05b_step.md | Pipelines: what a hop carries, how 1F1B and interleaved schedules expose or hide hops, the schedule simulation |
+| 03_latency.md | The latency model: compute (ideal and practical roofline), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
 | 06_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
 | 10_open_problems.md | Next directions: the ideal roofline of DistMuon, other pipeline schedules |
 | appendix_methodology.md | How each number was obtained |

@@ -281,9 +281,10 @@ def title_case(text: str) -> str:
 
 def number_headings(body: str, key: str, label: str) -> tuple[str, str]:
     """Prefix the file's '#' heading with its number, its '##' headings with
-    number.sub and its '###' headings with number.sub.subsub; returns the body
+    number.sub, its '###' headings with number.sub.subsub and its '####'
+    headings one level further; returns the body
     and the section title (for the contents)."""
-    title, sub, subsub, out = "", 0, 0, []
+    title, sub, subsub, sub3, out = "", 0, 0, 0, []
     for line in body.split("\n"):
         if line.startswith("# ") and not title:
             title = title_case(line[2:].strip())
@@ -304,8 +305,14 @@ def number_headings(body: str, key: str, label: str) -> tuple[str, str]:
             subsub = 0
         elif line.startswith("### ") and label and not label.startswith("Appendix") and sub:
             subsub += 1
+            sub3 = 0
             num = f"{label}.{sub}.{subsub}"
             line = f'<h3 id="sec-{key}-{sub}-{subsub}">{html.escape(num + " " + title_case(line[4:].strip()))}</h3>'
+        elif line.startswith("#### ") and label and not label.startswith("Appendix") and subsub:
+            sub3 += 1
+            num = f"{label}.{sub}.{subsub}.{sub3}"
+            line = (f'<h4 id="sec-{key}-{sub}-{subsub}-{sub3}">'
+                    f'{html.escape(num + " " + title_case(line[5:].strip()))}</h4>')
         out.append(line)
     return "\n".join(out), title
 

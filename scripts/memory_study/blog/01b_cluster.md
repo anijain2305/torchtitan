@@ -14,7 +14,7 @@ leans on.
   traffic goes over InfiniBand: on this cluster each GPU has two 400 Gb/s
   NICs, 100 GB/s per direction, about 6x slower than NVLink collectives.
   Which parallelism lands on which link turns out to matter a lot
-  ([[communication]]).
+  ([[latency.2]]).
 
 ## The Training Run
 

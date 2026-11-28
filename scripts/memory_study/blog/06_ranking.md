@@ -1,37 +1,17 @@
 # Ranking
 
-**From compute to step time.** Without PP (FSDP 512 + EP 64), every microbatch
-runs all 93 layers: FSDP's all-gather and reduce-scatter of the next layer
-overlap the current layer's compute, with the penalties of [[communication]];
-EP's dispatch and combine run inside DistMoE's expert GEMMs; TP runs
-TorchTitan's async TP linears, which hide most of its collectives behind their
-GEMMs, and gathers the attention input again in backward instead of keeping it
-(so TP cuts the activations as much as CP); CP's collectives are exposed in
-full. The step is one microbatch's time, times the
-number of microbatches. With PP, the schedule simulation of [[step]] gives the
-step from each chunk's time and each hop, and ZeRO-1 adds the stage's
-all-gather and reduce-scatter once per step; so does ZeRO-1 + EP 128 + TP,
-without a pipeline. Every config then runs the optimizer step
-([[compute_roofline.2.3]]).
-
-Each config runs the remat and offload its greedy path picked ([[memory.5]]),
-so the model charges only what that pick recomputes: the dense layers' replay
-under full remat, the attention kernels' replay when attention is recomputed,
-and DistMoE's recompute in the MoE layers whose buffer was not bought back.
-Each of these, and offload's slowdown, is calibrated on the measured 8K steps
-of [[memory.4.1]] and scaled with each config's shapes.
-
-The configs of [[memory.5]]'s tables that fit in memory, ranked by step time
+Each config's step time comes from the latency model of [[latency]], put
+together in [[latency.4]]. The configs of [[memory.5]]'s tables that fit in memory, ranked by step time
 (the toggle switches context). For PP, each config also names its schedule and its hop
 transport. The chart runs TorchTitan's transports, chain for plain 1F1B and
-cache for interleaving ([[step]]); whether direct would change anything is
+cache for interleaving ([[latency.3]]); whether direct would change anything is
 [[ranking.4]]'s question. For PP, each bar shows the rank that sets the pace,
 usually the last (it also runs the LM head), so its compute is a little above
-[[compute_roofline.2.4]]'s, which averages over the stages. The chart splits
+[[latency.1.2.4]]'s, which averages over the stages. The chart splits
 each step into parts (hover a row for the numbers; the buttons filter by
 family and schedule, and sort by the parts the sections below look at):
 
-- **Compute**, at the practical roofline ([[compute_roofline.2]]): GEMMs and
+- **Compute**, at the practical roofline ([[latency.1.2]]): GEMMs and
   attention; **recompute**, what the config's remat and DistMoE replay in
   backward; offload's slowdown; the memory-bound kernels that scale with tokens (norms, casts, the
   attention-residual mix); and **weight prep**,
@@ -42,9 +22,9 @@ family and schedule, and sort by the parts the sections below look at):
 - **Communication**, colored by parallelism: solid where it is exposed (it does
   not fit behind the compute it overlaps), hatched for the compute slowdown
   while it overlaps, cross-hatched for the collective's own slowdown when that
-  makes it outlast the compute ([[communication]]). CP is exposed in full;
+  makes it outlast the compute ([[latency.2]]). CP is exposed in full;
   of TP, only the gather before attention is (async TP hides the rest).
-- **Pipeline**, from the schedule simulation ([[step]]): the **bubble**'s
+- **Pipeline**, from the schedule simulation ([[latency.3]]): the **bubble**'s
   warmup and cooldown (filling and draining, plus uneven chunks), about
   `(P - 1) t / v`; the **hops**, the part of the bubble the hops add on top
   (most of their time with plain 1F1B, little with interleaving); and
@@ -56,7 +36,7 @@ family and schedule, and sort by the parts the sections below look at):
   instead of gathering and reduce-scattering every layer every microbatch
   (ZeRO-3, as FSDP 512 does), so this happens once per step, with nothing to
   hide behind ([[memory.2.4]]).
-- **Optimizer**: DistMuon's step, at the GPU time it needs ([[compute_roofline.2.3]]).
+- **Optimizer**: DistMuon's step, at the GPU time it needs ([[latency.1.2.3]]).
 
 The bars share one axis at both contexts; the four slowest 8K configs and the
 slowest 32K one run past it (marked &raquo;).
@@ -156,7 +136,7 @@ is the bubble:
 | Interleaved, `v = 2` (cache) | 19.8 s | 1.4 s | 0.1 s | 20% |
 | Interleaved, `v = 4` (cache) | 19.1 s | 0.5 s | 0.1 s | 25% |
 
-- **The bubble shrinks by about `v`,** as [[step.1]] predicts.
+- **The bubble shrinks by about `v`,** as [[latency.3.1]] predicts.
 - **The hops barely matter.** With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.
 - **The cost is memory:** the first rank holds more chunks in flight, so less
@@ -173,7 +153,7 @@ is the bubble:
 the blocks of every stage before it, so with chain each hop carries a bigger
 stack than the last, and the latest stages, already the slowest (the last
 also runs the LM head), trade the
-most bytes, on the critical path ([[step.2]]). A natural fix is **direct**,
+most bytes, on the critical path ([[latency.3.2]]). A natural fix is **direct**,
 which TorchTitan does not have: each rank sends every block it finishes
 straight to the later stages that use it, asynchronously, so a hop carries
 only the hidden state, and the block traffic spreads over all pairs of ranks,

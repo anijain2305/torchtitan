@@ -77,7 +77,7 @@ FSDP only two, so TP 2 saves just 3.8 GB; under PP, ZeRO-1 holds the whole
 
 ## Counting the Memory-bound Bytes
 
-The memory-bound terms of [[compute_roofline]], per GPU per step. With full
+The memory-bound terms of [[latency.1]], per GPU per step. With full
 remat, forward ops run twice (forward and remat), and backward moves about
 twice a forward's bytes.
 
@@ -171,7 +171,7 @@ over NVLink; across hosts it is rank `i` on one host and rank `i` on the other,
 
 ## Kernel Efficiency at Each Config's Shapes
 
-The measurements behind the practical roofline's compute ops ([[compute_roofline.2.1]]),
+The measurements behind the practical roofline's compute ops ([[latency.1.2.1]]),
 as a fraction of peak (green: at or above the ideal roofline's assumption; red:
 more than 5 points below).
 
@@ -210,7 +210,7 @@ split the heads:
 `P - s` microbatches at a time: that is what bounds its activation memory. It is
 just enough work to keep the stage busy while a microbatch makes its round trip
 down the pipeline and back, if the trip were compute only. In the 1F1B chart of
-[[step.1]], the boxed gap on stage 0 shows what happens: after F5, stage 0 has
+[[latency.3.1]], the boxed gap on stage 0 shows what happens: after F5, stage 0 has
 F6 ready, but starting it would mean holding a fifth microbatch, more
 activation memory than 1F1B allows. It has to run B2 first, and B2 waits for
 its gradient's hop.
