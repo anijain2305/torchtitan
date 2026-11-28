@@ -104,9 +104,11 @@ backward, at each layer's real shapes, summed over a step at 8K
 - **Compile helps only with static shapes.** The region compiles one
   shape-polymorphic graph, because the stack depth grows from block to block.
   With that depth symbolic, the generated reductions are barely faster than
-  eager. One graph per depth (16 shapes in Kimi K3) gets 7x.
-- **The fused Triton kernel is 17x faster than eager.** It reads each source
-  once in forward and once in backward, in bf16, with no concatenation.
+  eager. One graph per shape (16 in Kimi K3: 8 depths, with and without the
+  partial sum) gets 7x.
+- **The fused Triton kernel is 17x faster than eager.** It reads the sources
+  in bf16 straight from the stack, with no concatenation and no fp32 copies,
+  and fuses the norm, scores, softmax and mix into one pass each way.
 
 > CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
 
