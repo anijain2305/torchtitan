@@ -28,20 +28,23 @@ to max out the bandwidth in this effort; anything above about 60% counts as
 good enough. Either way, the model charges each operator the bandwidth it
 actually reaches.
 
+Once each operator performs well enough, the main tool is the fake process
+group. A transformer layer is a sequence of operators. For each parallelism
+config we know every operator's shapes, so we measure each one at those shapes,
+and from them estimate the time of a layer, and so of the whole step, all from
+fake-process-group runs on a single GPU. All measurements run on one GB300
+(2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
+kernel time, no CPU launch overhead.
+
+We also use `torch.compile` on local regions (norms and the like) wherever it
+gives better kernels. The fake-process-group runs execute those compiled
+kernels too, so the measurements stay faithful with compile on.
+
 If the frozen-kernel
 assumption is wrong, we would not know the real performance ceiling, and could
 pick the wrong config. But in practice these models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.
-
-How much does measuring buy? For FSDP 512 + EP 64 at 8K, running every GEMM at
-a fixed fraction of peak and every other kernel at full bandwidth predicts
-15.6 s per step; the same step, run with a fake process group (real kernels,
-collectives that move no data), measures 20.6 s of GPU time
-([[latency.1.5]]).
-
-All measurements run on one GB300 (2.5 PFLOPS bf16, 5 PFLOPS FP8). Kernels are
-timed as CUDA-graph replays: kernel time, no CPU launch overhead.
 
 ### Compute-bound Ops at Each Config's Shapes
 
