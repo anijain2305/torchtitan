@@ -70,9 +70,9 @@ the bandwidth each class actually reaches:
 ::: figure nonmatmul-table
 
 - **The attention residuals reach only 19%.** That is our red flag. They take
-  1.5 s, about half in the fused Triton kernel and the rest concatenating the
-  block stack at each block's first layer: both are candidates for better
-  kernels.
+  1.5 s per step. The fused mix itself is 0.5 s of it; most of the rest is
+  concatenating the block stack at each block's first layer, the next
+  candidate for a better kernel.
 - **FSDP's copies reach 40%** and cost 1.7 s per step at 8K, about as much as
   the attention residuals. This is the framework's cost, and it grows with the
   number of microbatches: one more reason FSDP 512 pays more than PP's ZeRO-1
@@ -85,6 +85,28 @@ Overall, these kernels run at 28% of the bandwidth: 5.5 s measured, against
 1.5 s at full bandwidth. The model charges each class the bandwidth it actually
 reaches, so these 5.5 s are in the step time; a pure roofline would have left
 out 4 s.
+
+This is the kind of red flag the bandwidth roofline is for, and the mix itself
+went through it already. Here is the attention-residual mix, forward and
+backward, at each layer's real shapes, summed over a step at 8K
+(`bench/attn_res_GB300.json`):
+
+| Attention-residual mix | Per step | HBM bandwidth |
+|---|---|---|
+| PyTorch code (`AttentionResidual`), eager | 8.9 s | 3% |
+| The same, compiled as its `local_compile` region (dynamic shapes) | 7.9 s | 3% |
+| The same, compiled with static shapes (one graph per stack depth) | 1.1 s | 25% |
+| TorchTitan's fused Triton override (what we use) | 0.5 s | 50% |
+
+- **Eager PyTorch is far off.** It upcasts every source to fp32 and runs each
+  step of the norm, score, softmax and mix as its own kernel, so it moves the
+  stack many times.
+- **Compile helps only with static shapes.** The region compiles one
+  shape-polymorphic graph, because the stack depth grows from block to block.
+  With that depth symbolic, the generated reductions are barely faster than
+  eager. One graph per depth (16 shapes in Kimi K3) gets 7x.
+- **The fused Triton kernel is 17x faster than eager.** It reads each source
+  once in forward and once in backward, in bf16, with no concatenation.
 
 > CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
 
