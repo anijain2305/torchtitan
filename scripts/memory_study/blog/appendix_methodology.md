@@ -171,7 +171,7 @@ over NVLink; across hosts it is rank `i` on one host and rank `i` on the other,
 
 ## Kernel Efficiency at Each Config's Shapes
 
-The measurements behind the compute model's compute-bound ops ([[latency.1.1]]),
+The measurements behind the compute model's compute-bound ops ([[latency.1.2]]),
 as a fraction of peak (green: at or above the ideal kernel's assumed fraction of peak; red:
 more than 5 points below).
 

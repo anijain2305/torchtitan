@@ -46,6 +46,48 @@ pick the wrong config. But in practice these models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.
 
+### Memory Bandwidth Bound Ops
+
+Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
+bandwidth they use. Two categories are interesting here:
+
+- **The attention residuals**, new in Kimi K3: each layer mixes the blocks
+  finished so far into its input.
+- **FSDP's copy-in and copy-out**, the ops that run right before and after
+  FSDP's all-gathers and reduce-scatters: copying the gathered weights out of
+  the communication buffer, and the gradients into it. They are not part of
+  the model but of the FSDP framework, and they add up. Without PP, FSDP
+  repeats them, along with re-quantizing the expert weights to MXFP8, for
+  every layer and every microbatch; under PP's ZeRO-1 the stage stays gathered,
+  so they happen once per step.
+
+For each class we count the bytes it moves per step from first principles
+([[methodology.4]] counts them class by class), which gives its roofline time
+at full HBM bandwidth (8 TB/s). Then we measure the same classes in a
+fake-process-group step (FSDP 512 + EP 64 at 8K, CUDA graphs). Their ratio is
+the bandwidth each class actually reaches:
+
+::: figure nonmatmul-table
+
+- **The attention residuals reach only 19%.** That is our red flag. They take
+  1.5 s, about half in the fused Triton kernel and the rest concatenating the
+  block stack at each block's first layer: both are candidates for better
+  kernels.
+- **FSDP's copies reach 40%** and cost 1.7 s per step at 8K, about as much as
+  the attention residuals. This is the framework's cost, and it grows with the
+  number of microbatches: one more reason FSDP 512 pays more than PP's ZeRO-1
+  in the ranking.
+- **MXFP8 quantization and norms reach 60%**: good enough for this study.
+- **Everything else** (casts, residual adds, gradient accumulation) reaches only
+  14%, small kernels that each move little data.
+
+Overall, these kernels run at 28% of the bandwidth: 5.5 s measured, against
+1.5 s at full bandwidth. The model charges each class the bandwidth it actually
+reaches, so these 5.5 s are in the step time; a pure roofline would have left
+out 4 s.
+
+> CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
+
 ### Compute-bound Ops at Each Config's Shapes
 
 The compute kernels are well optimized, so the model uses the efficiency they
@@ -97,32 +139,6 @@ routed experts. Experts are 98% of the parameters, but a token touches about 54B
 dense parameters and only 49B expert ones, and the dense ones run in bf16 at
 half the FP8 rate. The
 per-shape measurements behind this table are in [[methodology.6]].
-
-### Memory-bound Ops
-
-Everything that is not a matmul or attention kernel is bound by memory
-bandwidth: the attention-residual mix, the experts' MXFP8 quantization, FSDP's
-buffer copies, norms, residual adds. For these we do a roofline-style count:
-the bytes each class moves per step ([[methodology.4]] counts them class by
-class), divided by the bandwidth. Without PP, FSDP re-gathers, copies out and
-re-quantizes every layer's expert weights each microbatch; under PP's ZeRO-1
-the stage stays gathered, so this happens once per step.
-
-But not at full bandwidth: a pure roofline (bytes / 8 TB/s) would be off by
-more than 3x. So we charge each class the bandwidth its kernels reach in a
-measured step (FSDP 512 + EP 64 at 8K, CUDA graphs):
-
-::: figure nonmatmul-table
-
-- **Full bandwidth would be far off**: 1.5 s at 8 TB/s, 5.4 s measured, 28% of
-  the bandwidth on average.
-- **MXFP8 quantization and norms** come close: 58-60%.
-- **FSDP's copies** reach 39%, and **everything else** (casts, adds, gradient
-  accumulation) only 16%.
-- **The attention residuals** take 1.6 s: about half in the fused Triton kernel, the
-  rest concatenating the block stack at each block's first layer.
-
-> CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
 
 ### The Optimizer Step
 
@@ -211,7 +227,7 @@ ran them all (PP needs one GPU per stage, so its configs are not here):
   measurement last.
 
 The experts are not an independent check here: their times come from these
-same runs ([[latency.1.1]]).
+same runs ([[latency.1.2]]).
 
 > NOTE: Why build a compute model at all, if a fake-process-group run measures the step directly? Because the step is not one number once communication enters. Each collective overlaps a different part of the compute: FSDP's gathers the next layer's GEMMs, DistMoE's dispatch the expert GEMMs, and TP's and CP's sit between the ops that wait for them. To tell whether a collective is really hidden, and which compute it slows down, we need the time of each op, not one total.
 
