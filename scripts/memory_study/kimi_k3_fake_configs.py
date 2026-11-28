@@ -130,6 +130,11 @@ def _triton_attention_residual(model_config):
     )
 
 
+# Study-only: KIMI_K3_FLAVOR=debugmodel runs the tiny Kimi K3 (same layer types)
+# for small standalone repros on a couple of GPUs.
+_FLAVOR = os.environ.get("KIMI_K3_FLAVOR", "Kimi-K3")
+
+
 def _kimi_k3(
     seq_len: int,
     parallelism: ParallelismConfig,
@@ -150,11 +155,11 @@ def _kimi_k3(
         orig = _flavors._kimi_k3_config
         _flavors._kimi_k3_config = lambda **kw: orig(**{**kw, "num_experts": int(num_experts)})
         try:
-            model_config = build_model_config("Kimi-K3", seq_len=seq_len, parallelism=parallelism)
+            model_config = build_model_config(_FLAVOR, seq_len=seq_len, parallelism=parallelism)
         finally:
             _flavors._kimi_k3_config = orig
     else:
-        model_config = build_model_config("Kimi-K3", seq_len=seq_len, parallelism=parallelism)
+        model_config = build_model_config(_FLAVOR, seq_len=seq_len, parallelism=parallelism)
     if model_transforms:
         model_config = transform_model_config_(model_config, list(model_transforms))
     model_config = _triton_attention_residual(model_config)
