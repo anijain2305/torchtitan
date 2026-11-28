@@ -7,11 +7,11 @@ transport. The chart runs TorchTitan's transports, chain for plain 1F1B and
 cache for interleaving ([[latency.3]]); whether direct would change anything is
 [[ranking.4]]'s question. For PP, each bar shows the rank that sets the pace,
 usually the last (it also runs the LM head), so its compute is a little above
-[[latency.1.2.4]]'s, which averages over the stages. The chart splits
+[[latency.1.4]]'s, which averages over the stages. The chart splits
 each step into parts (hover a row for the numbers; the buttons filter by
 family and schedule, and sort by the parts the sections below look at):
 
-- **Compute**, at the practical roofline ([[latency.1.2]]): GEMMs and
+- **Compute**, from the compute model ([[latency.1]]): GEMMs and
   attention; **recompute**, what the config's remat and DistMoE replay in
   backward; offload's slowdown; the memory-bound kernels that scale with tokens (norms, casts, the
   attention-residual mix); and **weight prep**,
@@ -36,7 +36,7 @@ family and schedule, and sort by the parts the sections below look at):
   instead of gathering and reduce-scattering every layer every microbatch
   (ZeRO-3, as FSDP 512 does), so this happens once per step, with nothing to
   hide behind ([[memory.2.4]]).
-- **Optimizer**: DistMuon's step, at the GPU time it needs ([[latency.1.2.3]]).
+- **Optimizer**: DistMuon's step, at the GPU time it needs ([[latency.1.3]]).
 
 The bars share one axis at both contexts; the four slowest 8K configs and the
 slowest 32K one run past it (marked &raquo;).

@@ -1926,8 +1926,8 @@ def ideal_gap_table(ctx: str = "8K") -> str:
     sh = _bench("shapes_GB300.json")
     fa = _bench("mla_fa4_GB300.json")["mla_fa4"]["data"]["heads"][str(T)]
     head = ["Split", "Dense GEMMs", "Routed experts (EP 64)", "MLA attention", "KDA attention"]
-    out = [f'<table class="dtable"><caption>Slowdown against the ideal roofline at {ctx}: measured time / the '
-           'ideal roofline\'s time (1.00x: the ideal roofline is right; red: more than 5% slower)</caption><tr>'
+    out = [f'<table class="dtable"><caption>Slowdown against an ideal kernel at a fixed fraction of peak, at {ctx}: '
+           'measured time / ideal time (1.00x: the ideal kernel is right; red: more than 5% slower)</caption><tr>'
            + "".join(f"<th>{h}</th>" for h in head) + "</tr>"]
 
     def cell(x):
@@ -2207,7 +2207,7 @@ def compute_table(ctx: str = "8K", P: int = 1) -> str:
         label, mem = "FSDP 512, EP 64", lambda cp, tp: fsdp_ep_parts(ctx, cp, tp)
     else:
         label, mem = f"PP {P}, EP {512 // P}", lambda cp, tp: pp_parts(ctx, P, 1, cp, tp)
-    head = ["Config", "Ideal roofline", "Practical roofline", "Dense linears", "Routed experts",
+    head = ["Config", "At fixed efficiency", "Compute model", "Dense linears", "Routed experts",
             "Attention (MLA + KDA)", "Memory-bound"]
     out = ['<table class="dtable"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"]
     base = base_parts = None
@@ -2706,7 +2706,7 @@ def sweep_table() -> str:
     32K without a split needs more than the GPU's memory)."""
     rows = [("8K", 1, 1), ("8K", 2, 1), ("8K", 4, 1), ("8K", 1, 2), ("8K", 1, 4),
             ("32K", 2, 1), ("32K", 4, 1), ("32K", 1, 2), ("32K", 1, 4)]
-    head = ["FSDP 512, EP 64", "Practical roofline", "Measured (fake process group)", "Difference"]
+    head = ["FSDP 512, EP 64", "Compute model", "Measured (fake process group)", "Difference"]
     out = ['<table class="dtable"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"]
     for ctx, cp, tp in rows:
         path = _Path(__file__).resolve().parent / "bench" / f"step_sweep_{ctx.lower()}_cp{cp}_tp{tp}.json"

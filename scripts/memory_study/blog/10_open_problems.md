@@ -3,7 +3,7 @@
 Two directions we have not explored, both of which could move the numbers:
 
 - **The ideal roofline of DistMuon.** The optimizer step is almost all
-  Newton-Schulz iterations ([[latency.1.2.3]]), and each iteration
+  Newton-Schulz iterations ([[latency.1.3]]), and each iteration
   multiplies a matrix by its own transpose. That product is symmetric, so a
   dedicated kernel needs to compute only half of it. We take DistMuon's
   kernels as they run today; a roofline built from the work Newton-Schulz
