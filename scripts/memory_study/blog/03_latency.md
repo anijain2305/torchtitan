@@ -21,7 +21,14 @@ goal is a first-order ranking of the parallelism configs that fit.
 So we take a simple approach. For compute-bound operators, we assume they have
 already been optimized and measure them at the shapes each config produces.
 We use a roofline-type analysis only for the memory-bound operations, which can
-be new in your model and may not have good kernels yet. If the frozen-kernel
+be new in your model and may not have good kernels yet. Here the roofline is a
+quick check of each kernel's efficiency: a memory-bound operator that reaches
+only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
+to max out the bandwidth in this effort; anything above about 60% counts as
+good enough. Either way, the model charges each operator the bandwidth it
+actually reaches.
+
+If the frozen-kernel
 assumption is wrong, we would not know the real performance ceiling, and could
 pick the wrong config. But in practice these models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
