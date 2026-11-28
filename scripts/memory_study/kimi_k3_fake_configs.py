@@ -164,7 +164,8 @@ def _kimi_k3(
         model_config = transform_model_config_(model_config, list(model_transforms))
     model_config = _triton_attention_residual(model_config)
     _balanced_routing(model_config)
-    tokens_per_microbatch = seq_len  # one sequence per microbatch
+    # one sequence per microbatch; KIMI_K3_ROWS packs several (study-only)
+    tokens_per_microbatch = seq_len * int(os.environ.get("KIMI_K3_ROWS", "1"))
     return _KimiK3TrainerConfig(
         loss=ChunkedLossWrapper.Config(
             loss_fn=CrossEntropyLoss.Config(
