@@ -33,5 +33,6 @@
  },
  "local_tokens": 8192,
  "ep": 32,
- "note": "FSDP 512 + EP 32, 8K, TP 1, full remat, CUDA graphs, fake process group (one GB300)."
+ "note": "FSDP 512 + EP 32, 8K, TP 1, full remat, CUDA graphs, fake process group (one GB300).",
+ "context": 8192
 }

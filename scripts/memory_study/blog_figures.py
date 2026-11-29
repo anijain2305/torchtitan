@@ -2070,11 +2070,12 @@ def dense_m_chart() -> str:
 def rows_per_expert_chart() -> str:
     """DistMoE's expert kernels (share of MXFP8 peak, forward + recompute +
     backward) against a GPU's local tokens per microbatch, measured in
-    fake-process-group steps at EP 64 (the FSDP 512 sweep, 8K and 32K) and
-    EP 32 (bench/ep32_sweep). Each marker is labeled with its rows per expert
-    (local tokens x 16 / experts per GPU): at the same tokens EP 32 gives each
-    expert half the rows. Under the axis, the 8K and 32K configs of 3.5 that
-    run at each token count. log2 x axis."""
+    fake-process-group steps at EP 64 (the FSDP 512 sweep) and EP 32
+    (bench/ep32_sweep), one line per EP and context (solid 8K, dashed 32K: at
+    the same tokens, 32K runs half the microbatches and comes out about 2
+    points higher). Under the axis: the configs of 3.5 at each token count,
+    and the rows per expert (local tokens x 16 / experts per GPU) of each EP.
+    log2 x axis."""
     import math as _m
     import re
     S = _data()["symbols"]
@@ -2082,55 +2083,60 @@ def rows_per_expert_chart() -> str:
     flops = 8 * _data()["global_tokens"] / 512 * S["k"] * n_expert * 92
     cls = "DistMoE grouped GEMM (+fused dispatch/combine)"
     bench = _Path(__file__).resolve().parent / "bench"
-    by = {64: {}, 32: {}}
+    by = {}
     for f in sorted(bench.glob("step_sweep_*k_cp*_tp*.json")):
         ctx, cp, tp = re.match(r"step_sweep_(\d+)k_cp(\d)_tp(\d)", f.stem).groups()
         t = _json.loads(f.read_text())["fwd_bwd_by_class_s"][cls]
-        by[64].setdefault(int(ctx) * 1024 // (int(cp) * int(tp)), []).append(flops / t / MXFP8_PEAK)
+        by.setdefault((64, int(ctx) * 1024), {}).setdefault(int(ctx) * 1024 // (int(cp) * int(tp)), []).append(flops / t / MXFP8_PEAK)
     for f in sorted((bench / "ep32_sweep").glob("*.json")):
         d = _json.loads(f.read_text())
-        by[32].setdefault(d["local_tokens"], []).append(flops / d["fwd_bwd_by_class_s"][cls] / MXFP8_PEAK)
-    meas = {ep: sorted((tl, sum(v) / len(v)) for tl, v in pts.items()) for ep, pts in by.items()}
-    rows = lambda tl, ep: tl * 16 * ep / NUM_EXPERTS
+        by.setdefault((32, d["context"]), {}).setdefault(d["local_tokens"], []).append(flops / d["fwd_bwd_by_class_s"][cls] / MXFP8_PEAK)
+    meas = {key: sorted((tl, sum(v) / len(v)) for tl, v in pts.items()) for key, pts in by.items()}
     colors = {64: "#eb6834", 32: "#2a78d6"}
-    w, h, l, r, t, bt = 680, 380, 56, 20, 24, 250
-    xmin, xmax = 1600, 21000
+    w, h, l, r, t, bt = 700, 400, 128, 34, 24, 240
+    xmin, xmax = 1700, 20000
     X = lambda v: l + (w - l - r) * (_m.log2(v) - _m.log2(xmin)) / (_m.log2(xmax) - _m.log2(xmin))
-    ylo, yhi = 0.36, 0.52
+    ylo, yhi = 0.38, 0.52
     Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
-    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="DistMoE efficiency against local tokens, EP 64 and EP 32">']
-    for v in (0.36, 0.40, 0.44, 0.48, 0.52):
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="DistMoE efficiency against local tokens, EP 64 and EP 32, 8K and 32K">']
+    for v in (0.40, 0.44, 0.48, 0.52):
         out.append(f'<line x1="{l}" x2="{w - r}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
         out.append(_text(l - 6, Y(v) + 4, f"{v:.0%}", 10, MUTED, "end"))
     out.append(f'<line x1="{l}" x2="{w - r}" y1="{bt}" y2="{bt}" stroke="{INK2}" stroke-width="1.2"/>')
-    for v in (2048, 4096, 8192, 16384):
+    ticks = (2048, 4096, 8192, 16384)
+    for v in ticks:
         out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
         out.append(_text(X(v), bt + 16, f"{v // 1024}K", 11, INK2, "middle", weight=600))
     out.append(_text((l + w - r) / 2, bt + 32, "local tokens per microbatch on a GPU (rows per rank), log2 axis", 10, MUTED, "middle"))
-    # which configs run at each token count
-    cfgs = {"8K": {2048: "CP 4 / TP 4", 4096: "CP 2 / TP 2", 8192: "no split"},
-            "32K": {8192: "CP 4 / TP 4", 16384: "CP 2 / TP 2"}}
-    for k, (ctx, m) in enumerate(cfgs.items()):
+    rows_lines = [("8K configs", {2048: "CP 4 / TP 4", 4096: "CP 2 / TP 2", 8192: "no split"}, MUTED),
+                  ("32K configs", {8192: "CP 4 / TP 4", 16384: "CP 2 / TP 2"}, MUTED),
+                  ("rows/expert, EP 64", {v: f"{v * 16 * 64 / NUM_EXPERTS / 1000:.1f}K" for v in ticks}, colors[64]),
+                  ("rows/expert, EP 32", {v: f"{v * 16 * 32 / NUM_EXPERTS / 1000:.1f}K" for v in ticks}, colors[32])]
+    for k, (name, m, c) in enumerate(rows_lines):
         y = bt + 54 + 16 * k
-        out.append(_text(l - 6, y, ctx, 10, INK2, "end", weight=600))
-        for v, name in m.items():
-            out.append(_text(X(v), y, name, 10, MUTED, "middle"))
-    for ep, c in colors.items():
-        pts = [(tl, e) for tl, e in meas[ep] if xmin <= tl <= xmax]
-        if not pts:
-            continue
-        out.append(f'<polyline fill="none" stroke="{c}" stroke-width="2" points="'
+        out.append(_text(l - 6, y, name, 10, INK2, "end", weight=600))
+        for v, txt in m.items():
+            out.append(_text(X(v), y, txt, 10, MUTED, "middle"))
+    for (ep, ctx), pts in sorted(meas.items()):
+        pts = [(tl, e) for tl, e in pts if xmin <= tl <= xmax]
+        c = colors[ep]
+        dash = ' stroke-dasharray="6 4"' if ctx == 32768 else ""
+        out.append(f'<polyline fill="none" stroke="{c}" stroke-width="2"{dash} points="'
                    + " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in pts) + '"/>')
         for x, y in pts:
-            rp = rows(x, ep)
-            dy = -12 if ep == 64 else 20
-            out.append(f'<g><title>EP {ep}: {x:,} local tokens, {rp:,.0f} rows per expert, {y:.1%} of peak</title>'
-                       f'<circle cx="{X(x):.1f}" cy="{Y(y):.1f}" r="5" fill="{c}" stroke="#f9f9f7" stroke-width="2"/></g>')
-            out.append(_text(X(x), Y(y) + dy, f"{y:.0%} ({rp / 1000:.1f}K rows/expert)", 10, INK2, "middle"))
-    for k, (ep, c) in enumerate(colors.items()):
-        out.append(f'<rect x="{l + 10 + 130 * k}" y="{h - 16}" width="12" height="12" rx="2" fill="{c}"/>')
-        out.append(_text(l + 28 + 130 * k, h - 6, f"DistMoE, EP {ep}", 11, INK2, "start"))
-    out.append(_text(l + 290, h - 6, "share of MXFP8 peak", 11, INK2, "start"))
+            rp = x * 16 * ep / NUM_EXPERTS
+            fill = c if ctx == 8192 else "#f9f9f7"
+            out.append(f'<g><title>EP {ep}, {ctx // 1024}K: {x:,} local tokens, {rp:,.0f} rows per expert, {y:.1%} of peak</title>'
+                       f'<circle cx="{X(x):.1f}" cy="{Y(y):.1f}" r="5" fill="{fill}" stroke="{c}" stroke-width="2"/></g>')
+            dx, anchor = (10, "start") if ctx == 32768 else (-10, "end")
+            dy = -4 if ep == 64 else 12  # EP 64 labels above, EP 32 below: they meet at large tokens
+            out.append(_text(X(x) + dx, Y(y) + dy, f"{y:.0%}", 10, INK2, anchor))
+    lx = l - 60
+    for ep, c in colors.items():
+        for ctx, dash in ((8192, ""), (32768, ' stroke-dasharray="6 4"')):
+            out.append(f'<line x1="{lx}" x2="{lx + 22}" y1="{h - 10}" y2="{h - 10}" stroke="{c}" stroke-width="2"{dash}/>')
+            out.append(_text(lx + 28, h - 6, f"EP {ep}, {ctx // 1024}K", 11, INK2, "start"))
+            lx += 120
     out.append("</svg>")
     return "".join(out)
 
