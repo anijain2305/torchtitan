@@ -118,24 +118,29 @@ is one GEMM per expert, so its `M` is the rows per expert:
 rows per expert = local tokens x 16 / (896 / EP)
 ```
 
-CP and TP shrink the local tokens. Lowering EP gives each GPU more experts for
-the same rows, so each expert gets fewer. PP has no shape of its own, but it
-sets EP: each stage's EP is its GPUs (PP 16 means EP 32, PP 4 means EP 128). At
-the same tokens per GPU, EP 32 gives each expert half the rows of EP 64, and
-its kernels run slower (left). Against rows per expert, the two fall on one
-curve (right): rows per expert is the grouped GEMM's `M`.
+For example, our EP 64 and EP 32 configs have the same local tokens, so each
+rank receives the same `local tokens x 16` rows. But at EP 32 each rank holds
+twice as many experts, so each expert gets half the rows, and the grouped
+GEMM's efficiency can drop. CP and TP shrink the local tokens the same way. PP
+has no shape of its own, but it sets EP: each stage's EP is its GPUs (PP 16
+means EP 32, PP 4 means EP 128).
+
+Here is DistMoE's efficiency for both EPs, against the tokens per rank (not per
+expert), with each point's rows per expert and the 8K and 32K configs that run
+at each token count:
 
 ::: figure rows-per-expert-chart
 
-- **Above about 9,000 rows per expert, the curve is flat at 49%.** That counts
+- **EP 32 is below EP 64 at every 8K config**, by 2-3 points: at the same
+  tokens, its experts get half the rows. At 32K the local tokens are larger
+  (8K to 16K), so both sit near the plateau and the gap shrinks.
+- **Above about 9,000 rows per expert, efficiency is flat at 49%.** That counts
   only matmul FLOPs, while DistMoE's kernels also do the SwiGLU, the routing
   weights, and the dispatch and combine, forward and backward. For comparison,
   TorchTitan's plain path with torchao's MXFP8 grouped GEMM reaches 33% at the
   same shapes, before the token permutation and the SwiGLU.
 - **Below it, efficiency falls**: 47% at 4,700 rows per expert, 44% at 2,300,
   40% at 1,200 (EP 32 with TP 4).
-  PP 16 at 8K gives its experts 4,700 rows, like CP 2 at EP 64; PP 4 stays on
-  the flat part.
 
 > NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP at the same tokens halves each expert's rows, the same hit as CP 2 or TP 2. In Kimi K3 the knee sits between about 4,000 and 9,000 rows per expert; below it, efficiency falls fast.
 

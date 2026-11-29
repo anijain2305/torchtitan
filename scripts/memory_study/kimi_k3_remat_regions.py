@@ -179,7 +179,9 @@ def _measured_block(region_name, fn, *a, **kw):
 # Fake CP runs: peers' halves of a sequence are fake, so the loss can come out
 # non-finite and the optimizer's finiteness guard would stop the run before the
 # first step is measured. These runs only measure memory and time, so skip it.
-if int(os.environ.get("KIMI_K3_CP", "1")) > 1:
+# Real-PP / fake-SPMD runs hit the same: step 3 or 4 goes non-finite and the
+# guard's device-side assert kills the run before the profiled step.
+if int(os.environ.get("KIMI_K3_CP", "1")) > 1 or int(os.environ.get("KIMI_K3_PP", "1")) > 1:
     torch._assert_async = lambda *a, **kw: None
     # The fake collectives give CP's KDA kernel garbage, so step 1's gradients are
     # NaN; skip the update so the weights stay finite and later steps (the
@@ -325,13 +327,14 @@ def _generic_parallelism():
                                 expert_parallel_degree=int(os.environ.get("KIMI_K3_EP", "64")),
                                 context_parallel_degree=cp, tensor_parallel_degree=tp)
     else:
-        dp = 512 // (pp * tp * cp)
+        world = int(os.environ.get("NGPU", "512"))  # a smaller world keeps the same microbatches at a lower PP
+        dp = world // (pp * tp * cp)
         lps = os.environ.get("KIMI_K3_PP_LAYERS_PER_STAGE")  # interleaving: layers per virtual stage
         par = ParallelismConfig(pipeline_parallel_degree=pp,
                                 pipeline_parallel_schedule=os.environ.get("KIMI_K3_PP_SCHEDULE", "1F1B"),
                                 pipeline_parallel_layers_per_stage=int(lps) if lps else None,
                                 num_pp_microbatches=base.GLOBAL_TOKENS // seq // dp,
-                                data_parallel_shard_degree=-1, expert_parallel_degree=512 // pp,
+                                data_parallel_shard_degree=-1, expert_parallel_degree=world // pp,
                                 context_parallel_degree=cp, tensor_parallel_degree=tp)
     return seq, cp, tp, pp, par
 
