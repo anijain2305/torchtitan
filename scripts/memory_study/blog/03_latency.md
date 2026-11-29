@@ -99,20 +99,31 @@ perform as `M` varies:
 
 - **Wide projection (left).** It plateaus at 67-69% of bf16 peak, and all our
   configs sit on the plateau: even the smallest `M` (2,048, 8K with CP 4) is
-  there. It only drops below about 1,000 rows.
+  there. It only drops below about 1,000 rows, which none of our configs reach.
 - **Narrow projection (right).** Efficiency keeps rising with `M` at every TP
-  degree. Our configs reach 44% (8K with CP 4) to about 60%, and TP 4 at 8K
-  gives 49%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so
+  degree, and higher TP is worse. Our configs reach only 44% (8K with CP 4) to
+  about 60%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so
   its effect is small.
 
-**DistMoE's experts.** Each GPU holds 896 / EP experts, and every token goes to
-16 of them, so each expert gets `local tokens x 16 / (896 / EP)` rows. CP and TP
-shrink the local tokens; lowering EP gives each GPU more experts for the same
-tokens. PP has no shape of its own, but it sets EP: each stage's EP is its
-GPUs (PP 16 means EP 32, PP 4 means EP 128). At the same tokens per GPU, EP 32
-gives each expert half the rows of EP 64, and its kernels run slower (left).
-Against rows per expert, the two fall on one curve (right): rows per expert,
-not the token count, is what sets the expert kernels' efficiency.
+So our dense GEMMs are well optimized. Let's look at the MoE next.
+
+**DistMoE's experts.** We want the same study for DistMoE's grouped GEMMs. The
+question is what plays the role of `M` here, and it is not the token count.
+Each MoE layer gets the local tokens (the dense GEMMs' `M`), and every token goes
+to 16 experts. With balanced routing, each EP rank receives as many rows as it
+sends, `local tokens x 16`, spread over its 896 / EP experts. A grouped GEMM
+is one GEMM per expert, so its `M` is the rows per expert:
+
+```
+rows per expert = local tokens x 16 / (896 / EP)
+```
+
+CP and TP shrink the local tokens. Lowering EP gives each GPU more experts for
+the same rows, so each expert gets fewer. PP has no shape of its own, but it
+sets EP: each stage's EP is its GPUs (PP 16 means EP 32, PP 4 means EP 128). At
+the same tokens per GPU, EP 32 gives each expert half the rows of EP 64, and
+its kernels run slower (left). Against rows per expert, the two fall on one
+curve (right): rows per expert is the grouped GEMM's `M`.
 
 ::: figure rows-per-expert-chart
 
