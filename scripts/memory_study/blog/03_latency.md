@@ -106,6 +106,12 @@ and report the share of peak it reaches:
   7,168 x 12,288 projections. Below about 1,000 rows they would fall
   off fast: 64% at 1,024 rows, 52% at 512, 34% at 256, and much sooner with
   TP's narrower weights (31% at 1,024 rows with TP 8).
+
+::: figure dense-m-chart
+
+Every config sits on the flat part. The split configs that use TP all run at
+8,192 rows or more, where even TP 8 reaches 65%.
+
 - **MLA reaches 42-45% at 8K and 52-53% at 32K.** Its softmax costs time but no
   matmul FLOPs; fewer heads per GPU barely matter.
 - **KDA does not split cleanly.** CP 2 speeds it up only 1.5x at 8K (the

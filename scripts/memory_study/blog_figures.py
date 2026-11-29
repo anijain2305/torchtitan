@@ -2003,6 +2003,59 @@ def compute_eff_table(ctx: str = "8K") -> str:
     return "".join(out)
 
 
+def dense_m_chart() -> str:
+    """Dense GEMM efficiency (share of bf16 peak) against M, the rows (a
+    microbatch's tokens on the GPU after SP's gather), log2 x axis: one panel for
+    a KDA layer's linears, one for an MLA layer's (bench/shapes_GB300.json,
+    dense_bf16), lines per TP degree, and the band of M our configs use."""
+    import math as _m
+    data = _bench("shapes_GB300.json")["dense_bf16"]["data"]
+    colors = {1: "#2a78d6", 2: "#1baf7a", 4: "#eda100", 8: "#eb6834"}
+    pw, gap, h, l, t, bt = 345, 50, 300, 52, 26, 222
+    w = l + 2 * pw + gap + 10
+    xlo, xhi, ylo, yhi = _m.log2(100), _m.log2(40000), 0.0, 0.75
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="dense GEMM efficiency against M">']
+    configs = [(2048, "8K CP 4"), (4096, "8K CP 2"), (8192, "8K, 32K CP 4"), (16384, "32K CP 2"), (32768, "32K")]
+    for pi, (scope, title) in enumerate((("kda_layer", "KDA layer linears"), ("mla_layer", "MLA layer linears"))):
+        x0 = l + pi * (pw + gap)
+        X = lambda v: x0 + pw * (_m.log2(v) - xlo) / (xhi - xlo)
+        Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
+        out.append(f'<rect x="{X(2048):.1f}" y="{t}" width="{X(32768) - X(2048):.1f}" height="{bt - t}" '
+                   'fill="rgba(42, 120, 214, 0.07)"/>')
+        out.append(_text(X(2048) + 4, t + 12, "our configs", 10, MUTED, "start"))
+        for v in (0.0, 0.25, 0.5, 0.75):
+            out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
+            if pi == 0:
+                out.append(_text(x0 - 6, Y(v) + 4, f"{v:.0%}", 10, MUTED, "end"))
+        out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{bt}" y2="{bt}" stroke="{INK2}" stroke-width="1.2"/>')
+        for v in (128, 512, 2048, 8192, 32768):
+            out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
+            out.append(_text(X(v), bt + 16, f"{v:,}", 10, MUTED, "middle"))
+        out.append(_text(x0 + pw / 2, t - 10, title, 12, INK, "middle", weight=600))
+        out.append(_text(x0 + pw / 2, bt + 32, "M (rows), log2 axis", 10, MUTED, "middle"))
+        for tp, c in colors.items():
+            pts = sorted((v["m"], v[scope]["eff"]) for v in data.values() if v["tp"] == tp)
+            if len(pts) > 2:
+                # solid between neighbouring measurements, dashed across gaps wider
+                # than 2x in M (nothing measured there)
+                for (m0, e0), (m1, e1) in zip(pts, pts[1:]):
+                    dash = ' stroke-dasharray="4 4"' if m1 > 2 * m0 else ""
+                    out.append(f'<line x1="{X(m0):.1f}" y1="{Y(e0):.1f}" x2="{X(m1):.1f}" y2="{Y(e1):.1f}" '
+                               f'stroke="{c}" stroke-width="2"{dash}/>')
+            for m, e in pts:
+                out.append(f'<g><title>TP {tp}, M = {m:,}: {e:.0%} of bf16 peak</title>'
+                           f'<circle cx="{X(m):.1f}" cy="{Y(e):.1f}" r="4" fill="{c}" stroke="#f9f9f7" stroke-width="1.5"/></g>')
+        for m, name in configs:
+            out.append(f'<line x1="{X(m):.1f}" x2="{X(m):.1f}" y1="{bt}" y2="{bt - 8}" stroke="{INK}" stroke-width="1.5"/>')
+            out.append(f'<g><title>{name}: M = {m:,}</title><circle cx="{X(m):.1f}" cy="{bt}" r="3" fill="{INK}"/></g>')
+    for k, (tp, c) in enumerate(colors.items()):
+        out.append(f'<rect x="{l + 110 * k}" y="{h - 18}" width="12" height="12" rx="2" fill="{c}"/>')
+        out.append(_text(l + 18 + 110 * k, h - 8, f"TP {tp}", 11, INK2, "start"))
+    out.append(_text(l + 450, h - 8, "black ticks: M of our configs (8K CP 4 to 32K)", 11, INK2, "start"))
+    out.append("</svg>")
+    return "".join(out)
+
+
 def rows_per_expert_chart() -> str:
     """Efficiency against rows per expert (local tokens x 16 / experts per GPU),
     log2 x axis: DistMoE's expert kernels in the fake-process-group steps (EP
@@ -3605,6 +3658,7 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
         "ideal-gap-table": by_context(ideal_gap_table),
         "compute-eff-table": by_context(compute_eff_table),
         "rows-per-expert-chart": rows_per_expert_chart,
+        "dense-m-chart": dense_m_chart,
         "nonmatmul-table": nonmatmul_table,
         "overlap-table": overlap_table,
         "sweep-table": sweep_table,
