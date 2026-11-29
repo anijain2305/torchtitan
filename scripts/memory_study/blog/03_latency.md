@@ -79,30 +79,31 @@ compute-bound ones.
 
 ### Compute-bound Ops at Each Config's Shapes
 
-We will measure the compute ops with the fake process group. But first, let's
-build some intuition for how parallelism changes them.
+We assume the compute ops are well optimized and measure them with the fake
+process group. So instead of tuning them, let's build intuition for how
+parallelism changes each one.
 
-**Dense GEMMs.** A linear's forward GEMM is `(M x K) @ (K x N)`: `M` is the
+**Dense GEMMs.** A linear's forward GEMM is `(M x K) @ (K x N)`, where `M` is the
 tokens (rows), `K` the input width and `N` the output width. The rows are a
 microbatch's tokens on one GPU, set by the microbatch size and the sequence
-length: with FSDP 512 + EP 64 at 8K, a microbatch is one 8K sequence, so `M` is
-8,192. A larger microbatch makes `M` larger; CP shrinks it by its degree (8K
-with CP 4 gives 2,048). TP does not touch `M`: it shrinks `N` for column-parallel
-linears and `K` for row-parallel ones. The number of GPUs does not enter at all.
+length. For example, with FSDP 512 + EP 64 at 8K, a microbatch is one 8K
+sequence, so `M` is 8,192. A larger microbatch makes `M` larger; CP shrinks it
+by its degree (8K with CP 4 gives 2,048). TP does not touch `M`. It shrinks `N`
+for column-parallel linears and `K` for row-parallel ones.
 
-Most of the dense work is in wide weights: 91% of a KDA layer's dense FLOPs
-(73% of an MLA layer's) are in linears like the q projection, with `K` = 7,168
-and `N` = 12,288 (the output projection is the same shape transposed). The
-narrowest is MLA's `wkv_b`, with `K` = 512. Here are both against `M`:
+Most of the dense work is in wide weights like the q projection (`K` = 7,168,
+`N` = 12,288). The narrowest is MLA's `wkv_b` (`K` = 512). Here is how both
+perform as `M` varies:
 
 ::: figure dense-m-chart
 
-- **The wide GEMMs are flat from about 1,000 rows**, at 67-69% of bf16 peak,
-  and every config sits there: the smallest `M` is 2,048 (8K with CP 4), and the
-  configs that use TP run at 8,192 rows or more, where even TP 8 reaches 69%.
-- **The narrow one needs about 8,000 rows**: at 8K with CP 4 it reaches 44%,
-  and TP 4 or TP 8 keep it lower. But it is only about 3% of an MLA layer's
-  dense FLOPs, so it barely moves the total.
+- **Wide projection (left).** It plateaus at 67-69% of bf16 peak, and all our
+  configs sit on the plateau: even the smallest `M` (2,048, 8K with CP 4) is
+  there. It only drops below about 1,000 rows.
+- **Narrow projection (right).** Efficiency keeps rising with `M` at every TP
+  degree. Our configs reach 44% (8K with CP 4) to about 60%, and TP 4 at 8K
+  gives 49%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so
+  its effect is small.
 
 **DistMoE's experts.** Each GPU holds 896 / EP experts, and every token goes to
 16 of them, so each expert gets `local tokens x 16 / (896 / EP)` rows. CP and TP
