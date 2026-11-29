@@ -35,9 +35,7 @@ fake-process-group runs on a single GPU. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.
 
-
-If the frozen-kernel
-assumption is wrong, we would not know the real performance ceiling, and could
+If the frozen-kernel assumption is wrong, we would not know the real performance ceiling, and could
 pick the wrong config. But in practice these models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.
@@ -145,24 +143,20 @@ only 1.5x at 8K, and TP 4 only 1.7x. TP gives the chunked kernel fewer heads
 per GPU, much like TP narrows the wkv_b GEMM above. CP adds a dependency: the
 recurrent state passes from one rank to the next.
 
-The per-shape measurements behind these numbers are in [[methodology.6]].
-
 ### The Optimizer Step
 
-Every step ends with DistMuon, Muon over the sharded parameters. Muon
-orthogonalizes whole weight matrices, but there is little to move: a GPU's
-shard of the routed experts (98% of the parameters) is two whole experts, which
-it orthogonalizes in place, and the dense weights need only about 0.2 GB each
-way per GPU. So the optimizer is almost all compute, about the same per GPU in
-every config. Measured in fake-process-group steps at 8K, its GPU work is
-0.8 s per step without PP and 0.5 s with it.
+Kimi K3 uses DistMuon. Muon orthogonalizes whole weight matrices, but
+fortunately the routed experts (98% of the weights) need no communication: a
+GPU's shard of them is two whole experts, which it orthogonalizes in place. The
+dense weights need only about 0.2 GB each way per GPU. So the optimizer is
+almost all compute, about the same per GPU in every config. Measured in
+fake-process-group steps at 8K, its GPU work is about 0.5 s per step with PP
+and 0.8 s without.
 
-> CAVEAT: Run eagerly, as TorchTitan does today, FSDP 512's optimizer step takes 3.1 s: for all 93 layers it launches about 700,000 small kernels, and the GPU waits on the CPU. A PP rank holds a fraction of the layers, so the CPU keeps up. Once the step can be captured in a CUDA graph, FSDP 512 gets those 2.3 s back; either way, the ranking does not change.
+### Putting the Compute Together (No Communication)
 
-### Putting the Compute Together
-
-Two configs at 8K show how these pieces add up, without communication and with
-the same remat (full) for both:
+Let's look at two configs at 8K, both with full remat, to see how these
+numbers add up. This does not include any communication:
 
 | Per GPU per step, 8K | FSDP 512 + EP 64 | PP 8, first stage |
 |---|---|---|
@@ -173,17 +167,15 @@ the same remat (full) for both:
 | Optimizer | 0.8 s | 0.5 s |
 | **Total** | **21.9 s** | **20.6 s** |
 
-The difference is FSDP's weight work. FSDP 512 re-gathers every layer for every
-microbatch, and copies and re-quantizes it each time; PP's ZeRO-1 gathers the
-stage once per step, so that work nearly disappears. The rest is about the same
-(the first stage holds 12 of the 93 layers, a little more than average). CP, TP
-and EP change these numbers through the shapes of [[latency.1.2]], and each
-config's own numbers show up in the [[ranking]].
+The main difference is FSDP's weight work. For every microbatch, FSDP copies
+each layer's gathered weights out of the communication buffer, re-quantizes
+them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
+microbatch. So even without its collectives, FSDP pays about 2 s more in our
+configs. The rest is about the same.
 
-Where a config fits on one GPU, these times come straight from its
-fake-process-group step. Where it does not (PP 8 and PP 16, ZeRO-1 + EP 128 +
-TP), we use the measured per-layer times of the config with the same shapes and
-adjust only what differs: the experts' rows per expert, and FSDP's weight work.
+This wraps up the compute model: measure the kernels with the fake process
+group, and check the memory-bound ones against a roofline. It leaves out
+communication, so let's bring that in.
 
 ## Communication Latency Model
 
