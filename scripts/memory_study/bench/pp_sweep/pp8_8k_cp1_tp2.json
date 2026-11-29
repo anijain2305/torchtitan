@@ -1,0 +1,437 @@
+{
+ "job": "raw-sh-p6lvbrd9",
+ "ranks": [
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank0_trace.json.gz",
+   "fwd_bwd_span_s": 77.27780642089844,
+   "fwd_bwd_busy_s": 26.287145791992188,
+   "fwd_bwd_busy_no_nccl_s": 15.047571702148437,
+   "optimizer_span_s": 0.0692175390625,
+   "optimizer_busy_s": 0.0581256865234375,
+   "fwd_bwd_by_class_s": {
+    "Other elementwise, casts, reductions": 16.442211711997224,
+    "Dense GEMM bf16": 6.253299701999929,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 4.842850404999999,
+    "KDA": 1.7496682880000036,
+    "Attention residuals": 0.5103161200000037,
+    "MLA": 0.35361390200000015,
+    "Norms (RMSNorm, L2)": 0.19848554100000018,
+    "FSDP buffer copies": 0.014198484000000004,
+    "MXFP8 quantize": 0.004109872999999999
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "NCCL (PP hops, waiting included)": 15.265196644000003,
+    "Dense GEMM bf16": 6.253299701999929,
+    "DistMoE grouped GEMM": 4.842850404999999,
+    "KDA (incl. gates)": 1.8888101910000057,
+    "Elementwise: adds, accumulation": 0.4815695730000006,
+    "MLA (incl. cuDNN helpers)": 0.38113523300000013,
+    "Attention residuals: mix": 0.3518452440000008,
+    "DistMoE helpers": 0.2866554409999999,
+    "Elementwise: other": 0.24683188900000233,
+    "Norms (RMSNorm, L2)": 0.19848554100000018,
+    "Attention residuals: stack concat": 0.11381654999999978,
+    "Elementwise: casts": 0.039949257000000384,
+    "FSDP buffer copies": 0.014198484000000004,
+    "MXFP8 quantize": 0.004109872999999999
+   },
+   "trace_span_s": 77.34702395996094,
+   "peak_memory_gib": [
+    224.13,
+    259.62,
+    259.63
+   ],
+   "tps": [
+    31,
+    771,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.50064850843061
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 0,
+   "pp_rank": 0,
+   "node": 0,
+   "local_rank": 0
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank64_trace.json.gz",
+   "fwd_bwd_span_s": 77.10659952636719,
+   "fwd_bwd_busy_s": 18.966311587890626,
+   "fwd_bwd_busy_no_nccl_s": 16.368192049804687,
+   "optimizer_span_s": 0.24489910546875,
+   "optimizer_busy_s": 0.2320216298828125,
+   "fwd_bwd_by_class_s": {
+    "Dense GEMM bf16": 6.282382854999979,
+    "Other elementwise, casts, reductions": 6.02453812700105,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.761311945000151,
+    "KDA": 1.744323595999996,
+    "Attention residuals": 0.6691170310000101,
+    "MLA": 0.5270258290000001,
+    "Norms (RMSNorm, L2)": 0.19188808500000024,
+    "FSDP buffer copies": 0.019276593999999998,
+    "MXFP8 quantize": 0.004854261
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.282382854999979,
+    "DistMoE grouped GEMM": 5.761311945000151,
+    "NCCL (PP hops, waiting included)": 4.796915927000006,
+    "KDA (incl. gates)": 1.8851330449999915,
+    "MLA (incl. cuDNN helpers)": 0.5682386479999995,
+    "Attention residuals: mix": 0.4987273299999988,
+    "Elementwise: adds, accumulation": 0.44626301400000057,
+    "DistMoE helpers": 0.34314060999999957,
+    "Elementwise: other": 0.25767291400000114,
+    "Norms (RMSNorm, L2)": 0.19188808500000024,
+    "Attention residuals: stack concat": 0.12733539899999974,
+    "Elementwise: casts": 0.04157769600000131,
+    "FSDP buffer copies": 0.019276593999999998,
+    "MXFP8 quantize": 0.004854261
+   },
+   "trace_span_s": 77.35149863183594,
+   "peak_memory_gib": [
+    223.94,
+    266.18,
+    266.18
+   ],
+   "tps": [
+    31,
+    778,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.11825192802056
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 64,
+   "pp_rank": 1,
+   "node": 0,
+   "local_rank": 1
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank128_trace.json.gz",
+   "fwd_bwd_span_s": 76.93765676074219,
+   "fwd_bwd_busy_s": 21.015589146484373,
+   "fwd_bwd_busy_no_nccl_s": 16.673495624023438,
+   "optimizer_span_s": 0.4303941796875,
+   "optimizer_busy_s": 0.41814891015625,
+   "fwd_bwd_by_class_s": {
+    "Other elementwise, casts, reductions": 7.2383487520011,
+    "Dense GEMM bf16": 6.371990888999862,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.80620082700016,
+    "KDA": 1.7488108880000022,
+    "Attention residuals": 0.8085699880000035,
+    "MLA": 0.531429344,
+    "Norms (RMSNorm, L2)": 0.1980998369999998,
+    "FSDP buffer copies": 0.01932183799999997,
+    "MXFP8 quantize": 0.004863312000000001
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.371990888999862,
+    "NCCL (PP hops, waiting included)": 5.993803482999989,
+    "DistMoE grouped GEMM": 5.80620082700016,
+    "KDA (incl. gates)": 1.8582408900000043,
+    "Attention residuals: mix": 0.6144847110000003,
+    "MLA (incl. cuDNN helpers)": 0.5727492650000005,
+    "Elementwise: adds, accumulation": 0.49402100200000193,
+    "DistMoE helpers": 0.34380564499999794,
+    "Elementwise: other": 0.2619381139999984,
+    "Norms (RMSNorm, L2)": 0.1980998369999998,
+    "Attention residuals: stack concat": 0.146634783,
+    "Elementwise: casts": 0.04148107900000129,
+    "FSDP buffer copies": 0.01932183799999997,
+    "MXFP8 quantize": 0.004863312000000001
+   },
+   "trace_span_s": 77.36805094042968,
+   "peak_memory_gib": [
+    207.8,
+    250.04,
+    250.04
+   ],
+   "tps": [
+    31,
+    776,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.22680412371134
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 128,
+   "pp_rank": 2,
+   "node": 0,
+   "local_rank": 2
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank192_trace.json.gz",
+   "fwd_bwd_span_s": 76.74087097753906,
+   "fwd_bwd_busy_s": 18.991657983398436,
+   "fwd_bwd_busy_no_nccl_s": 16.531504986328127,
+   "optimizer_span_s": 0.6261727431640625,
+   "optimizer_busy_s": 0.61402437109375,
+   "fwd_bwd_by_class_s": {
+    "Dense GEMM bf16": 6.20039932399974,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.676107811000024,
+    "Other elementwise, casts, reductions": 5.412438695001184,
+    "KDA": 1.728136457000004,
+    "Attention residuals": 0.927986969000002,
+    "MLA": 0.522273059,
+    "Norms (RMSNorm, L2)": 0.19739857899999957,
+    "FSDP buffer copies": 0.019208787000000012,
+    "MXFP8 quantize": 0.004854193000000001
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.20039932399974,
+    "DistMoE grouped GEMM": 5.676107811000024,
+    "NCCL (PP hops, waiting included)": 4.098757745,
+    "KDA (incl. gates)": 1.867562167000002,
+    "Attention residuals: mix": 0.7197334139999995,
+    "MLA (incl. cuDNN helpers)": 0.5632610010000005,
+    "Elementwise: adds, accumulation": 0.5418793569999981,
+    "DistMoE helpers": 0.3418226090000001,
+    "Elementwise: other": 0.26010661100000376,
+    "Norms (RMSNorm, L2)": 0.19739857899999957,
+    "Attention residuals: stack concat": 0.15688819499999934,
+    "Elementwise: casts": 0.04082408100000006,
+    "FSDP buffer copies": 0.019208787000000012,
+    "MXFP8 quantize": 0.004854193000000001
+   },
+   "trace_span_s": 77.36704372070312,
+   "peak_memory_gib": [
+    191.38,
+    233.62,
+    233.63
+   ],
+   "tps": [
+    31,
+    774,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.3359173126615
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 192,
+   "pp_rank": 3,
+   "node": 0,
+   "local_rank": 3
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank256_trace.json.gz",
+   "fwd_bwd_span_s": 76.5231795625,
+   "fwd_bwd_busy_s": 21.39081121875,
+   "fwd_bwd_busy_no_nccl_s": 16.906005124023437,
+   "optimizer_span_s": 0.825714359375,
+   "optimizer_busy_s": 0.8127804345703125,
+   "fwd_bwd_by_class_s": {
+    "Other elementwise, casts, reductions": 6.821109128002348,
+    "Dense GEMM bf16": 6.324404455999797,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.724624735000081,
+    "KDA": 1.7422457799999984,
+    "Attention residuals": 1.0584839170000035,
+    "MLA": 0.5286995150000001,
+    "Norms (RMSNorm, L2)": 0.1983866669999995,
+    "FSDP buffer copies": 0.019248043000000013,
+    "MXFP8 quantize": 0.0048524419999999985
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.324404455999797,
+    "DistMoE grouped GEMM": 5.724624735000081,
+    "NCCL (PP hops, waiting included)": 5.456908199000006,
+    "KDA (incl. gates)": 1.8823103279999998,
+    "Attention residuals: mix": 0.8345712240000015,
+    "Elementwise: adds, accumulation": 0.5954419660000033,
+    "MLA (incl. cuDNN helpers)": 0.5698253460000001,
+    "DistMoE helpers": 0.34064393600000054,
+    "Elementwise: other": 0.2622094130000057,
+    "Norms (RMSNorm, L2)": 0.1983866669999995,
+    "Attention residuals: stack concat": 0.16796559799999955,
+    "Elementwise: casts": 0.040662330000000114,
+    "FSDP buffer copies": 0.019248043000000013,
+    "MXFP8 quantize": 0.0048524419999999985
+   },
+   "trace_span_s": 77.348893921875,
+   "peak_memory_gib": [
+    174.95,
+    217.19,
+    217.19
+   ],
+   "tps": [
+    31,
+    768,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.666666666666664
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 256,
+   "pp_rank": 4,
+   "node": 1,
+   "local_rank": 0
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank320_trace.json.gz",
+   "fwd_bwd_span_s": 76.32407238085938,
+   "fwd_bwd_busy_s": 21.18822497558594,
+   "fwd_bwd_busy_no_nccl_s": 16.926547966796875,
+   "optimizer_span_s": 1.0250357890625,
+   "optimizer_busy_s": 1.012109025390625,
+   "fwd_bwd_by_class_s": {
+    "Other elementwise, casts, reductions": 6.415093495001082,
+    "Dense GEMM bf16": 6.256252463999737,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.639339471000126,
+    "KDA": 1.7361203840000023,
+    "Attention residuals": 1.1866527400000133,
+    "MLA": 0.5255264700000001,
+    "Norms (RMSNorm, L2)": 0.19247236599999992,
+    "FSDP buffer copies": 0.019249677000000014,
+    "MXFP8 quantize": 0.004854138999999999
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.256252463999737,
+    "DistMoE grouped GEMM": 5.639339471000126,
+    "NCCL (PP hops, waiting included)": 4.990094719999992,
+    "KDA (incl. gates)": 1.8761339190000048,
+    "Attention residuals: mix": 0.9469292869999982,
+    "Elementwise: adds, accumulation": 0.6530411109999891,
+    "MLA (incl. cuDNN helpers)": 0.5666562850000002,
+    "DistMoE helpers": 0.3438792699999996,
+    "Elementwise: other": 0.2665881550000025,
+    "Norms (RMSNorm, L2)": 0.19247236599999992,
+    "Attention residuals: stack concat": 0.17899667999999902,
+    "Elementwise: casts": 0.041073662000000774,
+    "FSDP buffer copies": 0.019249677000000014,
+    "MXFP8 quantize": 0.004854138999999999
+   },
+   "trace_span_s": 77.34910816992188,
+   "peak_memory_gib": [
+    157.79,
+    200.04,
+    200.04
+   ],
+   "tps": [
+    31,
+    768,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.666666666666664
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 320,
+   "pp_rank": 5,
+   "node": 1,
+   "local_rank": 1
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank384_trace.json.gz",
+   "fwd_bwd_span_s": 76.15909680761719,
+   "fwd_bwd_busy_s": 18.953657923828125,
+   "fwd_bwd_busy_no_nccl_s": 16.98627778125,
+   "optimizer_span_s": 1.2192753701171875,
+   "optimizer_busy_s": 1.2071727431640624,
+   "fwd_bwd_by_class_s": {
+    "Dense GEMM bf16": 6.240208475999708,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 5.572202546000026,
+    "Other elementwise, casts, reductions": 3.8355855520009143,
+    "KDA": 1.7262784279999999,
+    "Attention residuals": 1.3123692320000055,
+    "MLA": 0.5240077770000001,
+    "Norms (RMSNorm, L2)": 0.19849484099999945,
+    "FSDP buffer copies": 0.019189427000000026,
+    "MXFP8 quantize": 0.004853785
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "Dense GEMM bf16": 6.240208475999708,
+    "DistMoE grouped GEMM": 5.572202546000026,
+    "NCCL (PP hops, waiting included)": 2.3882496940000038,
+    "KDA (incl. gates)": 1.8336258259999971,
+    "Attention residuals: mix": 1.058525729999999,
+    "Elementwise: adds, accumulation": 0.7113114920000015,
+    "MLA (incl. cuDNN helpers)": 0.565097774,
+    "DistMoE helpers": 0.34457490299999877,
+    "Elementwise: other": 0.26713948500000173,
+    "Norms (RMSNorm, L2)": 0.19849484099999945,
+    "Attention residuals: stack concat": 0.18893765299999904,
+    "Elementwise: casts": 0.040778431999999906,
+    "FSDP buffer copies": 0.019189427000000026,
+    "MXFP8 quantize": 0.004853785
+   },
+   "trace_span_s": 77.37837217773438,
+   "peak_memory_gib": [
+    140.68,
+    182.94,
+    182.94
+   ],
+   "tps": [
+    31,
+    768,
+    422
+   ],
+   "step_s_unprofiled": [
+    42.666666666666664
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 384,
+   "pp_rank": 6,
+   "node": 1,
+   "local_rank": 2
+  },
+  {
+   "trace": "outputs/profiling/pp8_8k_cp1_tp2/iteration_3/rank448_trace.json.gz",
+   "fwd_bwd_span_s": 75.96202229882813,
+   "fwd_bwd_busy_s": 30.16300495703125,
+   "fwd_bwd_busy_no_nccl_s": 14.92665153515625,
+   "optimizer_span_s": 1.41770747265625,
+   "optimizer_busy_s": 1.4069152509765626,
+   "fwd_bwd_by_class_s": {
+    "Other elementwise, casts, reductions": 18.908963668999032,
+    "Dense GEMM bf16": 5.9317395629998915,
+    "DistMoE grouped GEMM (+fused dispatch/combine)": 4.510355292999997,
+    "Attention residuals": 1.2071096790000106,
+    "KDA": 1.1430537739999989,
+    "MLA": 0.6970982259999997,
+    "Norms (RMSNorm, L2)": 0.13211837499999976,
+    "FSDP buffer copies": 0.024651630999999983,
+    "MXFP8 quantize": 0.00404428
+   },
+   "fwd_bwd_by_detailed_class_s": {
+    "NCCL (PP hops, waiting included)": 17.58639367700003,
+    "Dense GEMM bf16": 5.9317395629998915,
+    "DistMoE grouped GEMM": 4.510355292999997,
+    "KDA (incl. gates)": 1.2324199909999973,
+    "Attention residuals: mix": 1.0151552210000026,
+    "MLA (incl. cuDNN helpers)": 0.7523568800000011,
+    "Elementwise: adds, accumulation": 0.5590541369999978,
+    "DistMoE helpers": 0.2883567729999989,
+    "Elementwise: other": 0.26269000600000003,
+    "Norms (RMSNorm, L2)": 0.13211837499999976,
+    "Elementwise: casts": 0.1316010449999997,
+    "Attention residuals: stack concat": 0.12819761799999968,
+    "FSDP buffer copies": 0.024651630999999983,
+    "MXFP8 quantize": 0.00404428
+   },
+   "trace_span_s": 77.37972977148438,
+   "peak_memory_gib": [
+    134.63,
+    169.93,
+    169.94
+   ],
+   "tps": [
+    31,
+    758,
+    422
+   ],
+   "step_s_unprofiled": [
+    43.229551451187334
+   ],
+   "name": "pp8_8k_cp1_tp2",
+   "logical_rank": 448,
+   "pp_rank": 7,
+   "node": 1,
+   "local_rank": 3
+  }
+ ]
+}
