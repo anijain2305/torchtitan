@@ -13,6 +13,7 @@ rm -rf $W && mkdir -p $W/titan/tests $W/titan/scripts/memory_study $W/pylib || e
 cp $H/*.sh $H/*.py $H/configs.txt $W/ && cp ~/local/offload_design/mast/jobs/{gpu_env.sh,raw_sh_env.py,triton_preflight.py} $W/ \
   && cp -r $T/torchtitan $T/torchtitan_recipes $W/titan/ && cp -r $T/tests/assets $W/titan/tests/ \
   && cp $T/scripts/memory_study/{kimi_k3_remat_regions.py,kimi_k3_fake_configs.py,kimi_k3_step_breakdown.py} $W/titan/scripts/memory_study/ \
+  && mkdir -p $W/titan/outputs && cp -r $T/outputs/synthetic $W/titan/outputs/ \
   && cp -r $HOME/local/dist_moe/dist_moe $HOME/local/torch_remat-src/torch_remat \
            $HOME/.conda/envs/kimi_study/lib/python3.12/site-packages/attn_gym $W/pylib/ \
   && find $W -name __pycache__ -prune -exec rm -rf {} + || exit 6

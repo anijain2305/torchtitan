@@ -22,5 +22,9 @@ for f in glob.glob(f"{logdir}/*/attempt_*/{local}/*.log"):
     txt += re.sub(r"\x1b\[[0-9;]*m", "", open(f, errors="replace").read())
 res["peak_memory_gib"] = [float(x) for x in re.findall(r"memory: ([0-9.]+)GiB", txt)]
 res["tps"] = [int(x.replace(",", "")) for x in re.findall(r"tps: ([0-9,]+)", txt)]
+# step time from the unprofiled steps after the first (the profiled last step runs
+# about 2x slower); 32,768 tokens per GPU per step
+timed = res["tps"][1:-1]
+res["step_s_unprofiled"] = [32768 / x for x in timed]
 res.update(name=name, logical_rank=rank, pp_rank=rank // (512 // pp), node=node, local_rank=local)
 print("KIMIPP " + json.dumps(res))

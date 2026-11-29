@@ -53,6 +53,7 @@ def cls_detailed(n: str) -> str:
     pieces, DistMoE's routing and scaling, KDA's gates) get their own classes,
     the attention residuals count only their kernels and stack concatenations,
     and the elementwise rest is split into adds, casts and other."""
+    if re.search(r"nccl", n, re.I): return "NCCL (PP hops, waiting included)"
     if re.search(r"kda|frost|short_conv|sigmoid_tanh|tanh_backward", n): return "KDA (incl. gates)"
     if re.search(r"dist_moe", n) and "quantize" not in n: return "DistMoE grouped GEMM"
     if re.search(r"_triton_dispatch|_triton_scale_and_sum|_triton_broadcast_and_scale|_triton_combine|routing", n): return "DistMoE helpers"
@@ -98,7 +99,9 @@ def main() -> int:
     for e in fb:
         by[cls(e["name"])] += e["dur"] / 1e6
         by_detailed[cls_detailed(e["name"])] += e["dur"] / 1e6
+    no_nccl = [e for e in fb if not re.search(r"nccl", e["name"], re.I)]
     res = {"trace": a.trace, "fwd_bwd_span_s": (fb_end - t0) / 1e6, "fwd_bwd_busy_s": busy(fb),
+           "fwd_bwd_busy_no_nccl_s": busy(no_nccl),
            "optimizer_span_s": (tend - fb_end) / 1e6, "optimizer_busy_s": busy(op),
            "fwd_bwd_by_class_s": dict(sorted(by.items(), key=lambda kv: -kv[1])),
            "fwd_bwd_by_detailed_class_s": dict(sorted(by_detailed.items(), key=lambda kv: -kv[1]))}
