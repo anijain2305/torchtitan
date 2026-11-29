@@ -99,8 +99,11 @@ and report the share of peak it reaches:
 ::: figure compute-eff-table
 
 - **The dense GEMMs do not care.** They reach 65-68% of bf16 peak at every
-  split. Kimi K3's dense layers are wide (7,168 and 12,288), so even 2,048 rows,
-  or TP 8, leaves them big.
+  split. Their rows are a microbatch's tokens on the GPU, sequence length over
+  CP, whatever the number of GPUs, and our configs never go below 2,048; their
+  weights are wide (7,168 and 12,288). Below about 1,000 rows they would fall
+  off fast: 64% at 1,024 rows, 52% at 512, 34% at 256, and much sooner with
+  TP's narrower weights (31% at 1,024 rows with TP 8).
 - **MLA reaches 42-45% at 8K and 52-53% at 32K.** Its softmax costs time but no
   matmul FLOPs; fewer heads per GPU barely matter.
 - **KDA does not split cleanly.** CP 2 speeds it up only 1.5x at 8K (the
