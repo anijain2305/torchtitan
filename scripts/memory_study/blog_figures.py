@@ -1880,42 +1880,114 @@ def _log_interp(pts: list, x: float) -> float:
 @_functools.lru_cache(maxsize=None)
 def distmoe_eff(tl: int, ep: int, precision: str = "mxfp8") -> float:
     """DistMoE's routed-expert kernels (grouped GEMMs with dispatch and combine
-    fused in) as a fraction of MXFP8 peak, at tl local tokens per microbatch,
-    counting 8 FLOPs per parameter per token (forward, remat, backward).
+    fused in) as a fraction of peak, at tl local tokens per microbatch and EP
+    ep, counting 8 FLOPs per parameter per token (forward, remat, backward).
 
-    EP 64 (and EP 128, assumed the same): measured in the FSDP 512 + EP 64 fake-process-group steps, whose
-    collectives move no data, so this is the kernels alone (averaged over the
-    configs with the same local tokens). EP 32: scaled by the single-GPU
-    DistMoE benchmark's EP 32 / EP 64 ratio at the same local tokens.
+    What sets it is the rows each expert gets: tl x 16 (top-k) / (896 / ep)
+    experts per GPU, so lowering EP at the same tokens hurts like shrinking the
+    tokens. Measured in the FSDP 512 + EP 64 fake-process-group steps (their
+    collectives move no data, so this is the kernels alone), as a curve over
+    rows per expert; any EP reads that curve at its own rows per expert. Below
+    the lowest measured point, the bare grouped GEMM's measured drop at the
+    same rows per expert extends it (bench/shapes_GB300.json: EP 32 and EP 64
+    fall on one curve over rows per expert).
 
-    precision="bf16": the same fake-process-group steps with bf16 experts
-    (bench/expert_bf16/), as a fraction of bf16 peak; EP 64 only."""
+    precision="bf16": the same steps with bf16 experts (bench/expert_bf16/), as
+    a fraction of bf16 peak."""
     import re
     S = _data()["symbols"]
     n_expert = {r["key"]: r["numel"] for r in _data()["scopes"]["kda_layer"]["stored"]}["routed"] / S["E"]
     flops = 8 * _data()["global_tokens"] / 512 * S["k"] * n_expert * 92  # per GPU per step
     bench = _Path(__file__).resolve().parent / "bench"
     folder, peak = {"mxfp8": (bench, MXFP8_PEAK), "bf16": (bench / "expert_bf16", BF16_PEAK)}[precision]
-    by_tl = {}
+    rows_of = lambda tokens, e: tokens * 16 * e / NUM_EXPERTS
+    by_rows = {}
     for f in sorted(folder.glob("step_sweep_*k_cp*_tp*.json")):
         ctx, cp, tp = re.match(r"step_sweep_(\d+)k_cp(\d)_tp(\d)", f.stem).groups()
         t = _json.loads(f.read_text())["fwd_bwd_by_class_s"]["DistMoE grouped GEMM (+fused dispatch/combine)"]
-        by_tl.setdefault(int(ctx) * 1024 // (int(cp) * int(tp)), []).append(flops / t / peak)
-    eff = _log_interp(sorted((k, sum(v) / len(v)) for k, v in by_tl.items()), tl)
-    if ep in (64, 128):
-        # EP 128 (PP 4, ZeRO-1 + EP 128) is not benchmarked: each expert gets twice
-        # EP 64's rows, so take EP 64's efficiency (likely a little pessimistic)
-        return eff
-    assert ep == 32 and precision == "mxfp8", (ep, precision)
-    rows = [r for r in _bench("dist_moe_GB300_ep1.json")["results"] if r["dtype"] == "mxfp8"]
-    tf = lambda layout: sorted((r["local_tokens"], r["fwd_bwd_tflops"]) for r in rows if r["layout"] == layout)
-    return eff * _log_interp(tf("ep32_as32"), tl) / _log_interp(tf("ep64_as16"), tl)
+        by_rows.setdefault(rows_of(int(ctx) * 1024 // (int(cp) * int(tp)), 64), []).append(flops / t / peak)
+    curve = sorted((k, sum(v) / len(v)) for k, v in by_rows.items())
+    rows = rows_of(tl, ep)
+    if rows >= curve[0][0]:
+        return _log_interp(curve, rows)
+    grouped = sorted({(v["rows_per_expert"], v["gemm_eff"]) for v in _bench("shapes_GB300.json")["experts"]["data"].values()})
+    return curve[0][1] * _log_interp(grouped, rows) / _log_interp(grouped, curve[0][0])
 
 
 def _eff_cell(eff: float, assumed: float) -> str:
     """% of peak, green at or above the assumption, red more than 5 points below."""
     sh = _GREEN if eff >= assumed - 0.005 else _RED if eff < assumed - 0.05 else ""
     return f"<td{sh}>{eff:.0%}</td>"
+
+
+def compute_eff_table(ctx: str = "8K") -> str:
+    """What each compute op reaches at each split's shapes, as a share of its
+    peak: dense GEMMs (bf16, the KDA and MLA layers' linears weighted by layer
+    count), DistMoE's expert kernels (MXFP8, EP 64, measured in the
+    fake-process-group steps), MLA (FA4, bf16, at the GPU's heads). KDA's
+    chunked kernel has no clean FLOP count: its column is the speedup over no
+    split, against the split's degree."""
+    T = 8192 if ctx == "8K" else 32768
+    sh = _bench("shapes_GB300.json")
+    fa = _bench("mla_fa4_GB300.json")["mla_fa4"]["data"]["heads"][str(T)]
+    head = ["Split", "Dense GEMMs", "DistMoE experts (EP 64)", "MLA attention", "KDA speedup (ideal = degree)"]
+    out = ['<table class="dtable"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"]
+    for cp, tp in SPLITS:
+        dn = sh[DENSE_SHAPES]["data"][f"m{T // cp}_tp{tp}"]
+        dense = (69 * dn["kda_layer"]["eff"] + 24 * dn["mla_layer"]["eff"]) / 93
+        ex = distmoe_eff(T // (cp * tp), 64)
+        mla = fa[str(96 // (cp * tp))]["fwd_bwd_tflops"] * 1e12 / BF16_PEAK
+        cpf = 1.0
+        if cp > 1:
+            r = {x["seq_len"]: x for x in _bench(f"kda_cp_GB300_cp{cp}.json")["results"]}[T]
+            cpf = r["cp_fwd_bwd_ms"] / r["local_fwd_bwd_ms"]
+        deg = cp * tp
+        kda = f"{deg / (cpf * tp / KDA_TP_SPEEDUP[ctx][tp]):.1f}x of {deg}" if deg > 1 else "-"
+        out.append(f"<tr><td>{'no split' if deg == 1 else ('CP ' + str(cp) if cp > 1 else 'TP ' + str(tp))}</td>"
+                   f"<td>{dense:.0%}</td><td>{ex:.0%}</td><td>{mla:.0%}</td><td>{kda}</td></tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+def rows_per_expert_chart() -> str:
+    """Efficiency against rows per expert (local tokens x 16 / experts per GPU),
+    log2 x axis: DistMoE's expert kernels in the fake-process-group steps (EP
+    64) and the bare grouped GEMM (EP 32 and EP 64, which fall on one curve),
+    with where the configs of 3.5 sit."""
+    import math as _m
+    sh = _bench("shapes_GB300.json")["experts"]["data"]
+    bare = {ep: sorted((v["rows_per_expert"], v["gemm_eff"]) for v in sh.values() if v["ep"] == ep) for ep in (32, 64)}
+    dm = [(tl * 16 * 64 / NUM_EXPERTS, distmoe_eff(tl, 64)) for tl in (2048, 4096, 8192, 16384, 32768)]
+    w, h, l, r, t, bt = 760, 330, 70, 30, 20, 250
+    xlo, xhi, ylo, yhi = _m.log2(1000), _m.log2(40000), 0.35, 0.65
+    X = lambda v: l + (w - l - r) * (_m.log2(v) - xlo) / (xhi - xlo)
+    Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="efficiency against rows per expert">']
+    for v in (0.4, 0.5, 0.6):
+        out.append(f'<line x1="{l}" x2="{w - r}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
+        out.append(_text(l - 8, Y(v) + 4, f"{v:.0%}", 11, MUTED, "end"))
+    for v in (1000, 2000, 4000, 8000, 16000, 32000):
+        out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{t}" y2="{bt}" stroke="{GRID}"/>')
+        out.append(_text(X(v), bt + 16, f"{v // 1000}K", 11, MUTED, "middle"))
+    out.append(_text((l + w - r) / 2, bt + 34, "rows per expert (local tokens x 16 / experts per GPU), log2 axis", 11, MUTED, "middle"))
+    out.append(_text(l - 8, t - 6, "share of MXFP8 peak", 11, MUTED, "start"))
+    series = [("Bare grouped GEMM, EP 64", "#2a78d6", bare[64]), ("Bare grouped GEMM, EP 32", "#86b6ef", bare[32]),
+              ("DistMoE in the step, EP 64", "#eb6834", dm)]
+    for k, (name, c, pts) in enumerate(series):
+        out.append(f'<polyline fill="none" stroke="{c}" stroke-width="2" points="'
+                   + " ".join(f"{X(x):.1f},{Y(y):.1f}" for x, y in pts) + '"/>')
+        for x, y in pts:
+            out.append(f'<g><title>{name}: {x:,.0f} rows per expert, {y:.0%}</title>'
+                       f'<circle cx="{X(x):.1f}" cy="{Y(y):.1f}" r="5" fill="{c}" stroke="#f9f9f7" stroke-width="2"/></g>')
+        out.append(f'<rect x="{l + 10 + 220 * k}" y="{h - 22}" width="12" height="12" rx="2" fill="{c}"/>')
+        out.append(_text(l + 28 + 220 * k, h - 12, name, 11, INK2, "start"))
+    marks = [("8K CP 4 / TP 4", 2340), ("8K CP 2 / TP 2, PP 16 8K", 4681), ("8K, 32K CP 4 / TP 4", 9362),
+             ("PP 4 at 8K", 18724), ("32K", 37449)]
+    for name, v in marks:
+        out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{Y(0.36):.1f}" y2="{Y(0.385):.1f}" stroke="{INK}" stroke-width="1.5"/>')
+        out.append(_text(X(v), Y(0.395), name, 10, INK, "middle"))
+    out.append("</svg>")
+    return "".join(out)
 
 
 def ideal_gap_table(ctx: str = "8K") -> str:
@@ -3476,6 +3548,8 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
         "expert-shapes": by_context(expert_shapes_table),
         "mla-shapes": by_context(mla_table),
         "ideal-gap-table": by_context(ideal_gap_table),
+        "compute-eff-table": by_context(compute_eff_table),
+        "rows-per-expert-chart": rows_per_expert_chart,
         "nonmatmul-table": nonmatmul_table,
         "overlap-table": overlap_table,
         "sweep-table": sweep_table,

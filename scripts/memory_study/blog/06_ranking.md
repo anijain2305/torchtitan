@@ -115,7 +115,7 @@ GPUs per stage instead of 64, so the stage's SPMD mesh, and with it EP, halves
 > INSIGHT: Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs.
 
 At 32K the same holds: both need a 4-way split to fit, and with CP 4 PP 16 is
-1.3 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys memory that PP 8
+1.1 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys memory that PP 8
 does not need.
 
 **And PP 4?** It holds twice the layers per stage, so it fits only at 8K, and

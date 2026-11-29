@@ -79,55 +79,55 @@ compute-bound ones.
 
 ### Compute-bound Ops at Each Config's Shapes
 
-The compute kernels are well optimized, so the model uses the efficiency they
-actually reach at each config's shapes. Parallelism changes those shapes. For a
-linear's forward GEMM `(M x K) @ (K x N)`, `M` is the tokens (rows), `K` the
-input width and `N` the output width:
+Parallelism changes the shapes the compute ops run at. For a linear's forward
+GEMM `(M x K) @ (K x N)`, `M` is the tokens (rows), `K` the input width and `N`
+the output width:
 
 - **CP**: fewer tokens per microbatch, so smaller `M`.
-- **TP**: narrower dense weights at the same `M` (a few small ones stay
-  whole): smaller `N` for column-parallel linears, smaller `K` for row-parallel
-  ones. The MoE runs on TP-local tokens, so like CP it gives each expert a
-  smaller `M`.
-- **EP**: experts per GPU (14 at EP 64, 28 at EP 32); with the local tokens,
-  that sets each expert's `M`.
-- **PP**: no shape of its own; PP 16 means EP 32.
+- **TP**: narrower dense weights at the same `M`: smaller `N` for
+  column-parallel linears, smaller `K` for row-parallel ones. The MoE runs on
+  TP-local tokens, so like CP it gives the experts fewer rows.
+- **EP**: how many experts each GPU holds, 896 / EP, and so how many rows each
+  of them gets.
+- **PP**: no shape of its own, but it sets EP: each stage's EP is its GPUs
+  (PP 16 means EP 32, PP 4 means EP 128).
 
-In the weight-gradient GEMM the tokens are the reduction dimension, so there
-CP shrinks `K` instead.
+We measure each op at each split's shapes (DistMoE's expert kernels inside
+fake-process-group steps, the dense GEMMs and attention kernels on their own)
+and report the share of peak it reaches:
 
-We time each compute op at each split's shapes on one GPU, and compare it with
-an ideal kernel that runs at a fixed fraction of peak: **60% of 5 PFLOPS** in
-MXFP8 (routed experts) and **70% of 2.5 PFLOPS** in bf16 (dense linears, LM
-head, attention). The dense GEMMs are bf16 GEMMs; the routed experts are
-DistMoE's own MXFP8 kernels, grouped GEMMs with the token dispatch and combine
-fused in, timed in a fake-process-group step (its collectives move no data, so
-this is the kernels alone, at the real per-GPU shapes); MLA is FlashAttention 4
-in bf16, and KDA is its chunked kernel:
+::: figure compute-eff-table
 
-::: figure ideal-gap-table
+- **The dense GEMMs do not care.** They reach 65-68% of bf16 peak at every
+  split. Kimi K3's dense layers are wide (7,168 and 12,288), so even 2,048 rows,
+  or TP 8, leaves them big.
+- **MLA reaches 42-45% at 8K and 52-53% at 32K.** Its softmax costs time but no
+  matmul FLOPs; fewer heads per GPU barely matter.
+- **KDA does not split cleanly.** CP 2 speeds it up only 1.5x at 8K (the
+  recurrent state passes between ranks), and TP 4 only 1.7x (the chunked kernel
+  does not scale with fewer heads).
+- **DistMoE's experts are the op that moves with the split**, from 49% down to
+  43% at 8K. The reason is how many rows each expert gets.
 
-- **Different ops miss by different amounts.** The dense GEMMs come within about
-  5% of their assumed 70%. DistMoE's experts take 1.25x the ideal time: their
-  plain GEMMs run at about 60%, but the two that fuse the combine (each token's
-  top-k outputs weighted and summed back) run at about half that. MLA takes
-  1.3-1.7x the ideal time: its softmax
-  costs time but no matmul FLOPs (the exponentials run on slower
-  special-function units, and the backward recomputes them).
-- **Different splits miss by different amounts.** At 8K, CP 4 or TP 4 leaves
-  each expert an `M` of about 2,300 rows, and DistMoE drops to 43% of peak
-  (1.38x). KDA does not split cleanly at all: under CP its recurrent state
-  passes between ranks, and TP 2 or TP 4 speeds it up only 1.7x at 8K, so TP 4
-  takes 2.35x the ideal time.
-- **Different contexts miss by different amounts.** At 32K the same splits
-  leave larger shapes, and most of the gaps shrink.
+Each GPU holds 896 / EP experts, and every token goes to 16 of them, so each
+expert gets `local tokens x 16 / (896 / EP)` rows. That, not the token count,
+is what sets the expert kernels' efficiency: the bare grouped GEMM at EP 32
+and at EP 64 falls on one curve.
 
-One efficiency per op would charge a bad config the same as a good one. One
-more thing the table shows: the dense linears cost about twice as much as the
-routed experts. Experts are 98% of the parameters, but a token touches about 54B
-dense parameters and only 49B expert ones, and the dense ones run in bf16 at
-half the FP8 rate. The
-per-shape measurements behind this table are in [[methodology.6]].
+::: figure rows-per-expert-chart
+
+- **Above about 9,000 rows per expert, the curve is flat**: 49% for DistMoE (it
+  also fuses the dispatch and combine) and 60% for the bare grouped GEMM.
+- **Below it, efficiency falls**: DistMoE reaches 47% at 4,700 rows and 43% at
+  2,300; the bare GEMM drops to 42% at 1,200.
+- **CP and TP shrink the tokens; lowering EP adds experts per GPU.** Both cut
+  the rows per expert the same way. PP 16 runs EP 32 per stage, so at 8K its
+  experts get 4,700 rows, like CP 2 at EP 64; PP 4 runs EP 128 and stays on the
+  flat part.
+
+> NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP at the same tokens halves each expert's rows, the same hit as CP 2 or TP 2. In Kimi K3 the knee sits between about 4,000 and 9,000 rows per expert; below it, efficiency falls fast.
+
+The per-shape measurements behind these numbers are in [[methodology.6]].
 
 ### The Optimizer Step
 
@@ -193,7 +193,7 @@ smaller shapes: KDA under CP and TP, and the experts at CP 4 or TP 4.
 ::: figure compute-table-pp16
 
 **Small shapes cost up to a second and a half.** PP 16 with CP 4 or TP 4 runs its
-experts at 41% of peak (0.5 s more than without a split), and at 8K TP 4 more
+experts at 35% of peak (EP 32 leaves each expert 1,200 rows), and at 8K TP 4 more
 than doubles KDA's time.
 
 ### Checking Against a Measured Step
