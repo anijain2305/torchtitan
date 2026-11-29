@@ -122,15 +122,17 @@ Every config sits on the flat part. The split configs that use TP all run at
 
 Each GPU holds 896 / EP experts, and every token goes to 16 of them, so each
 expert gets `local tokens x 16 / (896 / EP)` rows. That, not the token count,
-is what sets the expert kernels' efficiency: the bare grouped GEMM at EP 32
-and at EP 64 falls on one curve.
+is what sets the expert kernels' efficiency: DistMoE at EP 32 and at EP 64
+falls on one curve (so does the bare grouped GEMM).
 
 ::: figure rows-per-expert-chart
 
-- **Above about 9,000 rows per expert, the curve is flat**: 49% for DistMoE (it
-  also fuses the dispatch and combine) and 60% for the bare grouped GEMM.
-- **Below it, efficiency falls**: DistMoE reaches 47% at 4,700 rows and 43% at
-  2,300; the bare GEMM drops to 42% at 1,200.
+- **Above about 9,000 rows per expert, the curve is flat at 49%.** That counts
+  only matmul FLOPs, while DistMoE's kernels also do the SwiGLU, the routing
+  weights, and the dispatch and combine, forward and backward. For comparison,
+  TorchTitan's plain path with torchao's MXFP8 grouped GEMM reaches 33% at the
+  same shapes, before the token permutation and the SwiGLU.
+- **Below it, efficiency falls**: 47% at 4,700 rows per expert, 43% at 2,300.
 - **CP and TP shrink the tokens; lowering EP adds experts per GPU.** Both cut
   the rows per expert the same way. PP 16 runs EP 32 per stage, so at 8K its
   experts get 4,700 rows, like CP 2 at EP 64; PP 4 runs EP 128 and stays on the
