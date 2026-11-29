@@ -1,0 +1,189 @@
+{
+ "job": "raw-sh-t4p39c2x",
+ "ranks": [
+  {
+   "peak_memory_gib": [
+    208.7,
+    208.7,
+    208.7
+   ],
+   "tps": [
+    31,
+    1145,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.618340611353712,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 0,
+   "pp_rank": 0,
+   "node": 0,
+   "local_rank": 0
+  },
+  {
+   "peak_memory_gib": [
+    223.2,
+    223.2,
+    223.2
+   ],
+   "tps": [
+    31,
+    1147,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.568439407149086,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 64,
+   "pp_rank": 1,
+   "node": 0,
+   "local_rank": 1
+  },
+  {
+   "peak_memory_gib": [
+    209.75,
+    209.75,
+    209.75
+   ],
+   "tps": [
+    31,
+    1149,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.51871192341166,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 128,
+   "pp_rank": 2,
+   "node": 0,
+   "local_rank": 2
+  },
+  {
+   "peak_memory_gib": [
+    194.56,
+    194.56,
+    194.56
+   ],
+   "tps": [
+    31,
+    1151,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.46915725456125,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 192,
+   "pp_rank": 3,
+   "node": 0,
+   "local_rank": 3
+  },
+  {
+   "peak_memory_gib": [
+    179.72,
+    179.72,
+    179.73
+   ],
+   "tps": [
+    31,
+    1146,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.593368237347295,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 256,
+   "pp_rank": 4,
+   "node": 1,
+   "local_rank": 0
+  },
+  {
+   "peak_memory_gib": [
+    164.55,
+    164.55,
+    164.56
+   ],
+   "tps": [
+    31,
+    1144,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.643356643356643,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 320,
+   "pp_rank": 5,
+   "node": 1,
+   "local_rank": 1
+  },
+  {
+   "peak_memory_gib": [
+    148.71,
+    148.7,
+    148.71
+   ],
+   "tps": [
+    31,
+    1143,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.668416447944008,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 384,
+   "pp_rank": 6,
+   "node": 1,
+   "local_rank": 2
+  },
+  {
+   "peak_memory_gib": [
+    143.98,
+    143.98,
+    143.98
+   ],
+   "tps": [
+    31,
+    1140,
+    661
+   ],
+   "step_s_all": [
+    1057.032258064516,
+    28.743859649122808,
+    49.57337367624811
+   ],
+   "step_s_unprofiled": [],
+   "name": "pp8_32k_cp1_tp4",
+   "logical_rank": 448,
+   "pp_rank": 7,
+   "node": 1,
+   "local_rank": 3
+  }
+ ]
+}
