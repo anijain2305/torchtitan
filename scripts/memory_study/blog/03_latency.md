@@ -121,10 +121,11 @@ rows per expert = local tokens x 16 / (896 / EP)
 For example, our EP 64 and EP 32 configs have the same local tokens, so each
 rank receives the same `local tokens x 16` rows. But at EP 32 each rank holds
 twice as many experts, so each expert gets half the rows, and the grouped
-GEMM's efficiency can drop. So why would we ever choose EP 32? This is because of PP. With PP 16, we have only 32 GPUs for a slice, and therefore EP becomes 32.
+GEMM's efficiency can drop. So why would we ever choose EP 32? Because of PP:
+with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.
 
-Let's look at DistMoE's efficiency for both EPs. Here, the x-axis is tokens per rank (not per
-expert). The chart also shows the rows per expert at each point.
+Let's look at DistMoE's efficiency for both EPs. The x-axis is tokens per rank
+(not per expert), and the rows under it give each point's rows per expert:
 
 ::: figure rows-per-expert-chart
 
