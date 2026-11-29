@@ -156,7 +156,7 @@ and 0.8 s without.
 Let's look at two configs at 8K, both with full remat, to see how these
 numbers add up. This does not include any communication:
 
-| Per GPU per step, 8K | FSDP 512 + EP 64 | PP 8, first stage |
+| Per GPU per step, 8K | FSDP 512 + EP 64 | ZeRO-1 + PP 8 + EP 64, first stage |
 |---|---|---|
 | GEMMs and attention | 11.3 s | 11.9 s |
 | Recompute (full remat) | 4.4 s | 4.6 s |
