@@ -25,8 +25,7 @@ be new in your model and may not have good kernels yet. Here the roofline is a
 quick check of each kernel's efficiency: a memory-bound operator that reaches
 only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
 to max out the bandwidth in this effort; anything above about 60% counts as
-good enough. Either way, the model charges each operator the bandwidth it
-actually reaches.
+good enough.
 
 Once each operator performs well enough, the main tool is the fake process
 group. A transformer layer is a sequence of operators. For each parallelism
@@ -36,9 +35,6 @@ fake-process-group runs on a single GPU. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.
 
-We also use `torch.compile` on local regions (norms and the like) wherever it
-gives better kernels. The fake-process-group runs execute those compiled
-kernels too, so the measurements stay faithful with compile on.
 
 If the frozen-kernel
 assumption is wrong, we would not know the real performance ceiling, and could
@@ -49,68 +45,38 @@ kernels.
 ### Memory Bandwidth Bound Ops
 
 Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
-bandwidth they use. Two categories are interesting here:
+bandwidth they use. Most of them are the usual suspects, but two stand out:
 
-- **The attention residuals**, new in Kimi K3: each layer mixes the blocks
-  finished so far into its input.
-- **FSDP's copy-in and copy-out**, the ops that run right before and after
-  FSDP's all-gathers and reduce-scatters: copying the gathered weights out of
-  the communication buffer, and the gradients into it. They are not part of
-  the model but of the FSDP framework, and they add up. Without PP, FSDP
-  repeats them, along with re-quantizing the expert weights to MXFP8, for
-  every layer and every microbatch; under PP's ZeRO-1 the stage stays gathered,
-  so they happen once per step.
-
-For each class we count the bytes it moves per step from first principles
-([[methodology.4]] counts them class by class), which gives its roofline time
-at full HBM bandwidth (8 TB/s). Then we measure the same classes in a
-fake-process-group step (FSDP 512 + EP 64 at 8K, CUDA graphs). Their ratio is
-the bandwidth each class actually reaches:
+- **The attention residuals**, new in Kimi K3. Written in plain PyTorch, their
+  mix reaches only 2% of the bandwidth.
+- **FSDP's copy-in and copy-out**, the ops right before and after FSDP's
+  all-gathers and reduce-scatters: copying the gathered weights out of the
+  communication buffer, and the gradients into it. These are FSDP's costs, not
+  part of the model itself (the table links the kernels).
 
 ::: figure nonmatmul-table
 
-- **The attention residuals reach only 19%.** That is our red flag. They take
-  1.5 s per step. The fused mix itself is 0.5 s of it; most of the rest is
-  concatenating the block stack at each block's first layer, the next
-  candidate for a better kernel.
-- **FSDP's copies reach 40%** and cost 1.7 s per step at 8K, about as much as
-  the attention residuals. This is the framework's cost, and it grows with the
-  number of microbatches: one more reason FSDP 512 pays more than PP's ZeRO-1
-  in the ranking.
-- **MXFP8 quantization and norms reach 60%**: good enough for this study.
-- **Everything else** (casts, residual adds, gradient accumulation) reaches only
-  14%, small kernels that each move little data.
+The attention residuals' 2% is exactly the kind of red flag this roofline check
+is for. The naive PyTorch code used the bandwidth poorly, so we wrote a Triton
+kernel: it reaches 37% for the mix alone, 17x faster. In the step the class
+sits at 23%, because the rest of it is concatenating the block stack at each
+block's first layer.
 
-Overall, these kernels run at 28% of the bandwidth: 5.5 s measured, against
-1.5 s at full bandwidth. The model charges each class the bandwidth it actually
-reaches, so these 5.5 s are in the step time; a pure roofline would have left
-out 4 s.
-
-This is the kind of red flag the bandwidth roofline is for, and the mix itself
-went through it already. Here is the attention-residual mix, forward and
-backward, at each layer's real shapes, summed over a step at 8K
-(`bench/attn_res_GB300.json`):
-
-| Attention-residual mix | Per step | HBM bandwidth |
-|---|---|---|
-| PyTorch code (`AttentionResidual`), eager | 8.9 s | 3% |
-| The same, compiled as its `local_compile` region (dynamic shapes) | 7.9 s | 3% |
-| The same, compiled with static shapes (one graph per stack depth) | 1.1 s | 25% |
-| TorchTitan's fused Triton override (what we use) | 0.5 s | 50% |
-
-- **Eager PyTorch is far off.** It upcasts every source to fp32 and runs each
-  step of the norm, score, softmax and mix as its own kernel, so it moves the
-  stack many times.
-- **Compile helps only with static shapes.** The region compiles one
-  shape-polymorphic graph, because the stack depth grows from block to block.
-  With that depth symbolic, the generated reductions are barely faster than
-  eager. One graph per shape (16 in Kimi K3: 8 depths, with and without the
-  partial sum) gets 7x.
-- **The fused Triton kernel is 17x faster than eager.** It reads the sources
-  in bf16 straight from the stack, with no concatenation and no fp32 copies,
-  and fuses the norm, scores, softmax and mix into one pass each way.
+The elementwise row looks low at 22%, but its kernels are fine: the adds alone
+run at 89% of the bandwidth. The byte model counts only the two residual adds
+per layer, while the step runs about 12; most of the others accumulate
+gradients (each block's output feeds every later attention-residual mix, so its
+gradient is summed many times). A few kernels that are not memory-bound at all,
+MLA's cuDNN backward helpers, DistMoE's routing and scaling and KDA's gates
+(about 0.7 s together), are left out of the table.
 
 > CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
+
+For many of these local regions we use `torch.compile` instead of writing
+custom kernels.
+
+With the roofline check passing for the memory-bound ops, we turn to the
+compute-bound ones.
 
 ### Compute-bound Ops at Each Config's Shapes
 

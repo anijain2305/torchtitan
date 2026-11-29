@@ -47,6 +47,28 @@ def cls(n: str) -> str:
     return "Other elementwise, casts, reductions"
 
 
+def cls_detailed(n: str) -> str:
+    """Finer classes for the memory-bound table: kernels the old classes filed
+    as "other elementwise" but which are compute helpers (MLA's cuDNN backward
+    pieces, DistMoE's routing and scaling, KDA's gates) get their own classes,
+    the attention residuals count only their kernels and stack concatenations,
+    and the elementwise rest is split into adds, casts and other."""
+    if re.search(r"kda|frost|short_conv|sigmoid_tanh|tanh_backward", n): return "KDA (incl. gates)"
+    if re.search(r"dist_moe", n) and "quantize" not in n: return "DistMoE grouped GEMM"
+    if re.search(r"_triton_dispatch|_triton_scale_and_sum|_triton_broadcast_and_scale|_triton_combine|routing", n): return "DistMoE helpers"
+    if re.search(r"FlashAttn|flash|fmha|sdpa|cudnn", n): return "MLA (incl. cuDNN helpers)"
+    if re.search(r"mxfp8|quantize|scale_swizzle|to_mx", n): return "MXFP8 quantize"
+    if re.search(r"attention_residual|CatArrayBatchedCopy", n): return "Attention residuals"
+    if re.search(r"log_softmax|nll_loss", n): return "Loss"
+    if re.search(r"nvjet_\w*qq", n): return "Dense GEMM MXFP8"
+    if re.search(r"nvjet|gemm|cutlass|cublas|xmma|matmul", n, re.I): return "Dense GEMM bf16"
+    if re.search(r"chunk_cat|split_with_sizes|foreach_copy|all_gather_copy", n): return "FSDP buffer copies"
+    if re.search(r"rms_norm|l2norm", n): return "Norms (RMSNorm, L2)"
+    if re.search(r"CUDAFunctor_add|multi_tensor_apply", n): return "Elementwise: adds, accumulation"
+    if re.search(r"converting_copy|_to_copy", n): return "Elementwise: casts"
+    return "Elementwise: other"
+
+
 def busy(events) -> float:
     total, end = 0.0, -1.0
     for e in events:
@@ -71,11 +93,14 @@ def main() -> int:
     fb = [e for e in ev if e["ts"] < fb_end]
     op = [e for e in ev if e["ts"] >= fb_end]
     by = collections.defaultdict(float)
+    by_detailed = collections.defaultdict(float)
     for e in fb:
         by[cls(e["name"])] += e["dur"] / 1e6
+        by_detailed[cls_detailed(e["name"])] += e["dur"] / 1e6
     res = {"trace": a.trace, "fwd_bwd_span_s": (fb_end - t0) / 1e6, "fwd_bwd_busy_s": busy(fb),
            "optimizer_span_s": (tend - fb_end) / 1e6, "optimizer_busy_s": busy(op),
-           "fwd_bwd_by_class_s": dict(sorted(by.items(), key=lambda kv: -kv[1]))}
+           "fwd_bwd_by_class_s": dict(sorted(by.items(), key=lambda kv: -kv[1])),
+           "fwd_bwd_by_detailed_class_s": dict(sorted(by_detailed.items(), key=lambda kv: -kv[1]))}
     print(f"fwd+bwd span {res['fwd_bwd_span_s']:.2f} s (busy {res['fwd_bwd_busy_s']:.2f}); "
           f"optimizer span {res['optimizer_span_s']:.2f} s (busy {res['optimizer_busy_s']:.2f})")
     for k, v in res["fwd_bwd_by_class_s"].items():

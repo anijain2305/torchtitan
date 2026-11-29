@@ -2093,19 +2093,45 @@ def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: 
     return out
 
 
+_PT = "https://github.com/pytorch/pytorch/blob/13552b67c160007869f7f18b01317a6d89696153/"
+_FSDP_KERNELS = [  # (role, kernel, permalink) of FSDP's copy-in / copy-out in the trace
+    ("copy-out", "split_with_sizes_copy_out", _PT + "aten/src/ATen/native/cuda/TensorShape.cu#L156"),
+    ("all-gather copy-in", "chunk_cat", _PT + "aten/src/ATen/native/cuda/TensorShape.cu#L381"),
+    ("reduce-scatter copy-in", "chunk_cat (bf16 to fp32)", _PT + "torch/csrc/distributed/fsdp/ChunkCat.cu#L288"),
+]
+
+
 def nonmatmul_table() -> str:
-    """Bytes model vs measured kernel time, FSDP 512 + EP 64 at 8K."""
+    """Bytes model vs measured kernel time per memory-bound class, FSDP 512 + EP
+    64 at 8K, full remat (bench/step_graphs_fsdp_ep64_8k_v2.json, its detailed
+    classes). The attention residuals also show their mix alone, eager PyTorch
+    against the Triton override (bench/attn_res_GB300.json). The step model
+    itself still calibrates on step_graphs_fsdp_ep64_8k.json, whose coarser
+    classes also hold the compute helpers listed under the table."""
     model = nonmatmul_bytes("8K")
-    meas = _bench("step_graphs_fsdp_ep64_8k.json")["fwd_bwd_by_class_s"]
+    meas = _bench("step_graphs_fsdp_ep64_8k_v2.json")["fwd_bwd_by_detailed_class_s"]
+    ar = _bench("attn_res_GB300.json")["impls"]
+    elem = sum(v for k, v in meas.items() if k.startswith("Elementwise"))
+    rows = [
+        ("Attention residuals", model["Attention residuals"], meas["Attention residuals"],
+         f"the mix alone, forward + backward: eager PyTorch {ar['native']['step_s']:.1f} s "
+         f"({ar['native']['bw_frac']:.0%}) &rarr; Triton {ar['triton']['step_s']:.1f} s ({ar['triton']['bw_frac']:.0%})"),
+        ("FSDP buffer copies", model["FSDP buffer copies"], meas["FSDP buffer copies"],
+         ", ".join(f'<a href="{u}">{k}</a>' for _, k, u in _FSDP_KERNELS)),
+        ("MXFP8 quantize", model["MXFP8 quantize"], meas["MXFP8 quantize"], ""),
+        ("Norms (RMSNorm, L2)", model["Norms (RMSNorm, L2)"], meas["Norms (RMSNorm, L2)"], ""),
+        ("Elementwise: adds, casts, other", model["Other elementwise, casts, reductions"], elem,
+         "the adds alone reach 89%; the byte model counts only 2 of the ~12 adds per layer"),
+    ]
     head = ["Class", "Estimated bytes per GPU per step", "Ideal time at 8 TB/s", "Measured time",
             "Achieved bandwidth (estimated)"]
     out = ['<table class="dtable"><tr>' + "".join(f"<th>{h}</th>" for h in head) + "</tr>"]
     tb = tm = 0.0
-    for k, b in sorted(model.items(), key=lambda kv: -meas.get(kv[0], 0)):
-        m = meas.get(k, 0.0)
+    for name, b, m, note in rows:
         tb, tm = tb + b, tm + m
-        out.append(f"<tr><td>{k}</td><td>{b / 1e12:.1f} TB</td><td>{b / HBM_BW:.2f} s</td><td>{m:.2f} s</td>"
-                   f"<td>{b / HBM_BW / m:.0%}</td></tr>")
+        sub = f'<span class="sub" style="white-space: normal;">{note}</span>' if note else ""
+        out.append(f"<tr><td>{name}{sub}</td><td>{b / 1e12:.1f} TB</td><td>{b / HBM_BW:.2f} s</td>"
+                   f"<td>{m:.2f} s</td><td>{b / HBM_BW / m:.0%}</td></tr>")
     out.append(f"<tr><td><b>Total</b></td><td>{tb / 1e12:.1f} TB</td><td><b>{tb / HBM_BW:.2f} s</b></td>"
                f"<td><b>{tm:.2f} s</b></td><td>{tb / HBM_BW / tm:.0%}</td></tr>")
     out.append("</table>")
@@ -2122,6 +2148,7 @@ for _ctx, _seq in (("8K", 8192), ("32K", 32768)):
                                                               / "kda_tp_GB300.json").read_text()) if r["seq_len"] == _seq}
     KDA_TP_SPEEDUP[_ctx][8] = KDA_TP_SPEEDUP[_ctx][4] * _ms[24] / _ms[12]
 KDA_FWD_BWD_US, KDA_FWD_US = 0.40, 0.05  # per token per layer at TP 1, CP 1
+
 
 
 def _interp(table: dict, x: float) -> float:
