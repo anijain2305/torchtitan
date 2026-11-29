@@ -395,7 +395,11 @@ def remat_regions_8k(make=None) -> Trainer.Config:
     if prof:
         last = config.training.steps
         config.profiler = Profiler.Config(enable_profiling=True, save_traces_folder=f"profiling/{prof}",
-                                          profile_freq=last, profiler_warmup=1, profiler_active=1)
+                                          profile_freq=last, profiler_active=1,
+                                          # KIMI_K3_PROFILE_WARMUP=0 for steps with many kernels (TP 4):
+                                          # the warmup step fills the device event buffer, collection
+                                          # stops early, and the profiled step comes out empty
+                                          profiler_warmup=int(os.environ.get("KIMI_K3_PROFILE_WARMUP", "1")))
     else:
         config.profiler = Profiler.Config()
     return config
