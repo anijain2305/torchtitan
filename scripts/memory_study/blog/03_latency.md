@@ -137,15 +137,13 @@ Let's look at DistMoE's efficiency for both EPs. The x-axis is tokens per rank
 
 > NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.
 
-**Attention.** MLA reaches 42-45% of bf16 peak at 8K and 52-53% at 32K: its
-softmax costs time but no matmul FLOPs, and fewer heads per GPU barely matter.
-KDA does not split cleanly: CP 2 speeds it up only 1.5x at 8K (the recurrent
-state passes between ranks), and TP 4 only 1.7x (the chunked kernel does not
-scale with fewer heads).
+**Attention.** We have two attentions, MLA and KDA. MLA reaches 42-45% of bf16
+peak at 8K and 52-53% at 32K, whatever the TP or CP split.
 
-Side by side, at each split's shapes:
-
-::: figure compute-eff-table
+KDA, on the other hand, does not scale well with CP or TP: CP 2 speeds it up
+only 1.5x at 8K, and TP 4 only 1.7x. TP gives the chunked kernel fewer heads
+per GPU, much like TP narrows the wkv_b GEMM above. CP adds a dependency: the
+recurrent state passes from one rank to the next.
 
 The per-shape measurements behind these numbers are in [[methodology.6]].
 
