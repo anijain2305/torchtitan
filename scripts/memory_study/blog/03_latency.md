@@ -48,7 +48,7 @@ Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
 bandwidth they use. Most of them are the usual suspects, but two stand out:
 
 - **The attention residuals**, new in Kimi K3. Written in plain PyTorch, their
-  mix reaches only 2% of the bandwidth.
+  mix reached only 2% of the bandwidth.
 - **FSDP's copy-in and copy-out**, the ops right before and after FSDP's
   all-gathers and reduce-scatters: copying the gathered weights out of the
   communication buffer, and the gradients into it. These are FSDP's costs, not
@@ -56,19 +56,18 @@ bandwidth they use. Most of them are the usual suspects, but two stand out:
 
 ::: figure nonmatmul-table
 
-The attention residuals' 2% is exactly the kind of red flag this roofline check
-is for. The naive PyTorch code used the bandwidth poorly, so we wrote a Triton
-kernel: it reaches 37% for the mix alone, 17x faster. In the step the class
-sits at 23%, because the rest of it is concatenating the block stack at each
-block's first layer.
+The attention residuals' 2% was exactly the kind of red flag this roofline
+check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
+Triton kernel: it reaches 34% in the step, 17x faster.
 
-The elementwise row looks low at 22%, but its kernels are fine: the adds alone
-run at 89% of the bandwidth. The byte model counts only the two residual adds
-per layer, while the step runs about 12; most of the others accumulate
-gradients (each block's output feeds every later attention-residual mix, so its
-gradient is summed many times). A few kernels that are not memory-bound at all,
-MLA's cuDNN backward helpers, DistMoE's routing and scaling and KDA's gates
-(about 0.7 s together), are left out of the table.
+The elementwise row needed a better byte model rather than better kernels. The
+step runs about 12 adds of the whole residual stream per layer, not 2: most of
+them accumulate gradients (each block's output feeds every later
+attention-residual mix, so its gradient is summed many times), and each mix
+also adds into the stack's gradient. Counting those, and the fp32 / bf16 casts,
+the row reaches 61%; the adds alone run at 89%. A few kernels that are not
+memory-bound at all, MLA's cuDNN backward helpers, DistMoE's routing and
+scaling and KDA's gates (about 0.7 s together), are left out of the table.
 
 > CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
 

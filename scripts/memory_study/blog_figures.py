@@ -2013,7 +2013,7 @@ _MLA_LIN = [(7168, 1536, "rep"), (1536, 18432, "col"), (7168, 576, "rep"), (512,
 
 def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: int = 1,
                     split_weights: bool = False, *, rows: int = 1, expert_mxfp8: bool = True,
-                    zero1: bool = False) -> dict:
+                    zero1: bool = False, detail: bool = False) -> dict:
     """HBM bytes per GPU per step of the memory-bound work, by class (summed
     over all 93 layers: with PP each GPU runs 1/P of the layers on P times the
     tokens). Full remat: forward ops run twice (forward + remat), backward
@@ -2034,8 +2034,16 @@ def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: 
       microbatch under ZeRO-3; once per step under PP's ZeRO-1.
     - Norms (RMSNorm, KDA's L2 / gated norm, MLA's q / kv norms): 4 B per
       element forward, 6 backward: 14 B over forward + remat + backward.
-    - Other: two residual adds (16 B x D each), the output gate (22 B x 12,288)
-      and the shared expert's SwiGLU (22 B x 6,144 / TP).
+    - Other elementwise, counted from the 8K trace's kernel sizes (full remat):
+      about 12 bf16 adds of the whole residual stream per layer (forward,
+      its remat replay, and gradient accumulation in backward; 6 B per element
+      each); one add per attention-residual mix accumulating the stack's
+      gradient, (stack entries) x D per token; about 10 x D elements of fp32 /
+      bf16 casts per token per layer (6 B per element); the output gate (22 B x
+      12,288) and the shared expert's SwiGLU (22 B x 6,144).
+    detail: also report the attention residuals' mix and stack concatenation
+    separately ("AttnRes mix", "AttnRes concat"; still included in "Attention
+    residuals").
 
     split_weights: also report the weights' share of MXFP8 quantization as
     "MXFP8 quantize (weights)" (still included in "MXFP8 quantize").
@@ -2055,6 +2063,8 @@ def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: 
         if first:
             cats += 2 * stack + 2 * (stack + 1)
     out = {"Attention residuals": (mixes + 3 * cats) * D * tok}
+    if detail:
+        out["AttnRes mix"], out["AttnRes concat"] = mixes * D * tok, 3 * cats * D * tok
 
     def lin_q(lins, weights_only=False):
         total = 0.0
@@ -2089,7 +2099,9 @@ def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: 
     # width on the gathered tokens.
     norm_el = 69 * (2 * D + 12288) + 24 * (2 * D + (1536 + 512) * tp)
     out["Norms (RMSNorm, L2)"] = 14 * norm_el * tok
-    out["Other elementwise, casts, reductions"] = (32 * D + 22 * 12288 + 22 * 6144) * layers * tok
+    stack_entries = sum(2 * (l // 12 + 1) for l in range(layers))  # per microbatch token, over both mixes
+    out["Other elementwise, casts, reductions"] = (
+        (12 * 6 * D + 10 * 6 * D + 22 * 12288 + 22 * 6144) * layers + 6 * D * stack_entries) * tok
     return out
 
 
@@ -2103,25 +2115,27 @@ _FSDP_KERNELS = [  # (role, kernel, permalink) of FSDP's copy-in / copy-out in t
 
 def nonmatmul_table() -> str:
     """Bytes model vs measured kernel time per memory-bound class, FSDP 512 + EP
-    64 at 8K, full remat (bench/step_graphs_fsdp_ep64_8k_v2.json, its detailed
-    classes). The attention residuals also show their mix alone, eager PyTorch
-    against the Triton override (bench/attn_res_GB300.json). The step model
-    itself still calibrates on step_graphs_fsdp_ep64_8k.json, whose coarser
-    classes also hold the compute helpers listed under the table."""
-    model = nonmatmul_bytes("8K")
+    64 at 8K, full remat (bench/step_graphs_fsdp_ep64_8k_v2.json, detailed
+    classes). The attention residuals show their mix alone; the stack
+    concatenations (0.45 s per step, many more calls than the byte model's one
+    per block) are left out of this table. Their note: the mix alone in a
+    standalone benchmark, eager PyTorch vs the Triton override
+    (bench/attn_res_GB300.json). The step model itself still calibrates on
+    step_graphs_fsdp_ep64_8k.json's coarser classes."""
+    model = nonmatmul_bytes("8K", detail=True)
     meas = _bench("step_graphs_fsdp_ep64_8k_v2.json")["fwd_bwd_by_detailed_class_s"]
     ar = _bench("attn_res_GB300.json")["impls"]
     elem = sum(v for k, v in meas.items() if k.startswith("Elementwise"))
     rows = [
-        ("Attention residuals", model["Attention residuals"], meas["Attention residuals"],
-         f"the mix alone, forward + backward: eager PyTorch {ar['native']['step_s']:.1f} s "
-         f"({ar['native']['bw_frac']:.0%}) &rarr; Triton {ar['triton']['step_s']:.1f} s ({ar['triton']['bw_frac']:.0%})"),
+        ("Attention residuals (mix)", model["AttnRes mix"], meas["Attention residuals: mix"],
+         f"eager PyTorch reached {ar['native']['bw_frac']:.0%}, {ar['native']['step_s'] / ar['triton']['step_s']:.0f}x "
+         "slower (standalone benchmark)"),
         ("FSDP buffer copies", model["FSDP buffer copies"], meas["FSDP buffer copies"],
          ", ".join(f'<a href="{u}">{k}</a>' for _, k, u in _FSDP_KERNELS)),
         ("MXFP8 quantize", model["MXFP8 quantize"], meas["MXFP8 quantize"], ""),
         ("Norms (RMSNorm, L2)", model["Norms (RMSNorm, L2)"], meas["Norms (RMSNorm, L2)"], ""),
         ("Elementwise: adds, casts, other", model["Other elementwise, casts, reductions"], elem,
-         "the adds alone reach 89%; the byte model counts only 2 of the ~12 adds per layer"),
+         "residual-stream adds and their gradient accumulation, the stack's gradient adds, fp32 / bf16 casts"),
     ]
     head = ["Class", "Estimated bytes per GPU per step", "Ideal time at 8 TB/s", "Measured time",
             "Achieved bandwidth (estimated)"]
