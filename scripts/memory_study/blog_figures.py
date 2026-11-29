@@ -2004,10 +2004,12 @@ def compute_eff_table(ctx: str = "8K") -> str:
 
 
 def dense_m_chart() -> str:
-    """Dense GEMM efficiency (share of bf16 peak) against M, the rows (a
-    microbatch's tokens on the GPU after SP's gather), log2 x axis: one panel for
-    a KDA layer's linears, one for an MLA layer's (bench/shapes_GB300.json,
-    dense_bf16), lines per TP degree, and the band of M our configs use."""
+    """Dense GEMM efficiency (share of bf16 peak, forward + both backward
+    GEMMs) against M, the rows (a microbatch's tokens on the GPU), log2 x axis,
+    for two linears with explicit shapes (bench/shapes_GB300.json, dense_bf16):
+    the wide q projection, the shape most of the dense work has, and MLA's
+    narrowest projection wkv_b. Lines per TP degree (TP divides N), and the band
+    of M our configs use."""
     import math as _m
     data = _bench("shapes_GB300.json")["dense_bf16"]["data"]
     colors = {1: "#2a78d6", 2: "#1baf7a", 4: "#eda100", 8: "#eb6834"}
@@ -2016,7 +2018,9 @@ def dense_m_chart() -> str:
     xlo, xhi, ylo, yhi = _m.log2(100), _m.log2(40000), 0.0, 0.75
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="dense GEMM efficiency against M">']
     configs = [(2048, "8K CP 4"), (4096, "8K CP 2"), (8192, "8K, 32K CP 4"), (16384, "32K CP 2"), (32768, "32K")]
-    for pi, (scope, title) in enumerate((("kda_layer", "KDA layer linears"), ("mla_layer", "MLA layer linears"))):
+    panels = (("kda_layer", "q_proj", "Wide: q projection, K = 7,168, N = 12,288 / TP"),
+              ("mla_layer", "wkv_b", "Narrow: MLA's wkv_b, K = 512, N = 24,576 / TP"))
+    for pi, (scope, gemm, title) in enumerate(panels):
         x0 = l + pi * (pw + gap)
         X = lambda v: x0 + pw * (_m.log2(v) - xlo) / (xhi - xlo)
         Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
@@ -2031,10 +2035,11 @@ def dense_m_chart() -> str:
         for v in (128, 512, 2048, 8192, 32768):
             out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
             out.append(_text(X(v), bt + 16, f"{v:,}", 10, MUTED, "middle"))
-        out.append(_text(x0 + pw / 2, t - 10, title, 12, INK, "middle", weight=600))
+        out.append(_text(x0 + pw / 2, t - 10, title, 11, INK, "middle", weight=600))
         out.append(_text(x0 + pw / 2, bt + 32, "M (rows), log2 axis", 10, MUTED, "middle"))
         for tp, c in colors.items():
-            pts = sorted((v["m"], v[scope]["eff"]) for v in data.values() if v["tp"] == tp)
+            pts = sorted((v["m"], next(g["eff"] for g in v[scope]["gemms"] if g["name"] == gemm))
+                         for v in data.values() if v["tp"] == tp)
             if len(pts) > 2:
                 # solid between neighbouring measurements, dashed across gaps wider
                 # than 2x in M (nothing measured there)

@@ -91,17 +91,18 @@ with CP 4 gives 2,048). TP does not touch `M`: it shrinks `N` for column-paralle
 linears and `K` for row-parallel ones. The number of GPUs does not enter at all.
 
 Most of the dense work is in wide weights: 91% of a KDA layer's dense FLOPs
-(73% of an MLA layer's) are in linears whose sides are all at least 6,144,
-mostly the 7,168 x 12,288 projections (`K` = 7,168 and `N` = 12,288 for the
-column-parallel ones, the other way round for the output projection). Here is
-what a whole layer's dense linears reach, against `M`:
+(73% of an MLA layer's) are in linears like the q projection, with `K` = 7,168
+and `N` = 12,288 (the output projection is the same shape transposed). The
+narrowest is MLA's `wkv_b`, with `K` = 512. Here are both against `M`:
 
 ::: figure dense-m-chart
 
-Every config sits on the flat part, at about 65% of bf16 peak. The configs that
-use TP all run at 8,192 rows or more, where even TP 8 reaches 65%. Below about
-1,000 rows the GEMMs would fall off fast, and much sooner with TP's narrower
-weights.
+- **The wide GEMMs are flat from about 1,000 rows**, at 67-69% of bf16 peak,
+  and every config sits there: the smallest `M` is 2,048 (8K with CP 4), and the
+  configs that use TP run at 8,192 rows or more, where even TP 8 reaches 69%.
+- **The narrow one needs about 8,000 rows**: at 8K with CP 4 it reaches 44%,
+  and TP 4 or TP 8 keep it lower. But it is only about 3% of an MLA layer's
+  dense FLOPs, so it barely moves the total.
 
 **DistMoE's experts.** Each GPU holds 896 / EP experts, and every token goes to
 16 of them, so each expert gets `local tokens x 16 / (896 / EP)` rows. CP and TP
