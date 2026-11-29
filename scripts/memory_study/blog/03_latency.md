@@ -120,7 +120,8 @@ not the token count, is what sets the expert kernels' efficiency.
   weights, and the dispatch and combine, forward and backward. For comparison,
   TorchTitan's plain path with torchao's MXFP8 grouped GEMM reaches 33% at the
   same shapes, before the token permutation and the SwiGLU.
-- **Below it, efficiency falls**: 47% at 4,700 rows per expert, 43% at 2,300.
+- **Below it, efficiency falls**: 47% at 4,700 rows per expert, 44% at 2,300,
+  40% at 1,200 (EP 32 with TP 4).
   PP 16 at 8K gives its experts 4,700 rows, like CP 2 at EP 64; PP 4 stays on
   the flat part.
 

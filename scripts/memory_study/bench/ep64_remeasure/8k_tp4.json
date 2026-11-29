@@ -1,0 +1,79 @@
+{
+ "trace": "/home/anijain/local/torchtitan/outputs/profiling/ep64_8k_tp4/iteration_4/rank0_trace.json.gz",
+ "fwd_bwd_span_s": 19.912643180664062,
+ "fwd_bwd_busy_s": 19.504888072265626,
+ "fwd_bwd_busy_no_nccl_s": 19.504888072265626,
+ "optimizer_span_s": 0.0,
+ "optimizer_busy_s": 0.0,
+ "fwd_bwd_by_class_s": {
+  "Other elementwise, casts, reductions": 5.505258699003352,
+  "Dense GEMM bf16": 5.5047793170000325,
+  "DistMoE grouped GEMM (+fused dispatch/combine)": 5.8333141291716455,
+  "FSDP buffer copies": 2.435787036999995,
+  "KDA": 2.1938315089999945,
+  "Attention residuals": 0.9164358020000041,
+  "MXFP8 quantize": 0.7972286579999985,
+  "MLA": 0.4574215139999998,
+  "Norms (RMSNorm, L2)": 0.1520874739999996
+ },
+ "fwd_bwd_by_detailed_class_s": {
+  "Dense GEMM bf16": 5.5047793170000325,
+  "DistMoE grouped GEMM": 3.7563078680000257,
+  "Elementwise: other": 3.511278018997577,
+  "FSDP buffer copies": 2.435787036999995,
+  "KDA (incl. gates)": 2.269912827999998,
+  "Elementwise: adds, accumulation": 0.8966830579999949,
+  "MXFP8 quantize": 0.7972286579999985,
+  "Elementwise: casts": 0.6981411889999924,
+  "MLA (incl. cuDNN helpers)": 0.5962940430000014,
+  "Attention residuals: mix": 0.590299428,
+  "Attention residuals: stack concat": 0.2697218810000011,
+  "DistMoE helpers": 0.24061707799999948,
+  "Norms (RMSNorm, L2)": 0.1520874739999996
+ },
+ "local_tokens": 2048,
+ "ep": 64,
+ "note": "FSDP 512 + EP 64, 8K, TP 4, full remat, CUDA graphs, fake process group (one GB300). Re-measured 2026-11-29. The profiler's event buffer filled before the step ended (about 594K events), so the trace holds only part of the step: totals other than DistMoE are partial. The DistMoE class is extrapolated per kernel family (mean time per call x the full step's calls: TP 2's counts x 2).",
+ "distmoe_kernels_observed": {
+  "_cute_dist_blockscaled_grouped_gemm_prepare_fprop_dispatch_k": [
+   1938,
+   0.009238730999999998
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_fprop_dispatch_kernel_cu": [
+   1938,
+   0.9751373440000002
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_prepare_fprop_swiglu_fwd": [
+   1938,
+   0.00907286400000001
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_fprop_swiglu_fwd_combine": [
+   1938,
+   0.9690858809999996
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_prepare_dgrad_dispatch_k": [
+   926,
+   0.004297920999999999
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_dgrad_dispatch_kernel_cu": [
+   926,
+   0.2805475430000002
+  ],
+  "_cute_blockscaled_grouped_gemm_prepare_wgrad_kernel_cutlass_": [
+   1851,
+   0.007761366999999983
+  ],
+  "_cute_blockscaled_grouped_gemm_wgrad_kernel_cutlass_kernel_d": [
+   1851,
+   0.6943355749999999
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_prepare_dgrad_swiglu_bwd": [
+   926,
+   0.003931816999999995
+  ],
+  "_cute_dist_blockscaled_grouped_gemm_dgrad_swiglu_bwd_combine": [
+   926,
+   0.8028988249999995
+  ]
+ }
+}

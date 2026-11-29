@@ -1939,9 +1939,10 @@ def distmoe_eff(tl: int, ep: int, precision: str = "mxfp8") -> float:
 
     What sets it is the rows each expert gets: tl x 16 (top-k) / (896 / ep)
     experts per GPU, so lowering EP at the same tokens hurts like shrinking the
-    tokens. Measured in the FSDP 512 + EP 64 fake-process-group steps (their
-    collectives move no data, so this is the kernels alone), as a curve over
-    rows per expert; any EP reads that curve at its own rows per expert. Below
+    tokens. Measured in the FSDP 512 + EP 64 and EP 32 fake-process-group
+    steps (their collectives move no data, so this is the kernels alone), as
+    one curve over rows per expert (the two EPs agree within a point where they
+    overlap); any EP reads that curve at its own rows per expert. Below
     the lowest measured point, the bare grouped GEMM's measured drop at the
     same rows per expert extends it (bench/shapes_GB300.json: EP 32 and EP 64
     fall on one curve over rows per expert).
@@ -1960,6 +1961,11 @@ def distmoe_eff(tl: int, ep: int, precision: str = "mxfp8") -> float:
         ctx, cp, tp = re.match(r"step_sweep_(\d+)k_cp(\d)_tp(\d)", f.stem).groups()
         t = _json.loads(f.read_text())["fwd_bwd_by_class_s"]["DistMoE grouped GEMM (+fused dispatch/combine)"]
         by_rows.setdefault(rows_of(int(ctx) * 1024 // (int(cp) * int(tp)), 64), []).append(flops / t / peak)
+    if precision == "mxfp8":
+        for f in sorted((bench / "ep32_sweep").glob("*.json")):
+            d = _json.loads(f.read_text())
+            t = d["fwd_bwd_by_class_s"]["DistMoE grouped GEMM (+fused dispatch/combine)"]
+            by_rows.setdefault(rows_of(d["local_tokens"], d["ep"]), []).append(flops / t / peak)
     curve = sorted((k, sum(v) / len(v)) for k, v in by_rows.items())
     rows = rows_of(tl, ep)
     if rows >= curve[0][0]:
@@ -2073,7 +2079,13 @@ def rows_per_expert_chart() -> str:
     n_expert = {r["key"]: r["numel"] for r in _data()["scopes"]["kda_layer"]["stored"]}["routed"] / S["E"]
     flops = 8 * _data()["global_tokens"] / 512 * S["k"] * n_expert * 92
     cls = "DistMoE grouped GEMM (+fused dispatch/combine)"
-    meas = {64: [(tl, distmoe_eff(tl, 64)) for tl in (2048, 4096, 8192, 16384, 32768)], 32: []}
+    import re
+    by_tl = {}
+    for f in sorted((_Path(__file__).resolve().parent / "bench").glob("step_sweep_*k_cp*_tp*.json")):
+        ctx, cp, tp = re.match(r"step_sweep_(\d+)k_cp(\d)_tp(\d)", f.stem).groups()
+        t = _json.loads(f.read_text())["fwd_bwd_by_class_s"][cls]
+        by_tl.setdefault(int(ctx) * 1024 // (int(cp) * int(tp)), []).append(flops / t / MXFP8_PEAK)
+    meas = {64: [(tl, sum(v) / len(v)) for tl, v in by_tl.items()], 32: []}
     folder = _Path(__file__).resolve().parent / "bench" / "ep32_sweep"
     for f in sorted(folder.glob("*.json")) if folder.exists() else []:
         d = _json.loads(f.read_text())
@@ -2083,14 +2095,14 @@ def rows_per_expert_chart() -> str:
     colors = {64: "#eb6834", 32: "#2a78d6"}
     pw, gap, h, l, t, bt = 330, 70, 330, 56, 30, 240
     w = l + 2 * pw + gap + 12
-    ylo, yhi = 0.40, 0.52
+    ylo, yhi = 0.38, 0.52
     Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="DistMoE efficiency against tokens and rows per expert">']
     panels = [("Against a GPU's local tokens", "local tokens per microbatch (rows per rank), log2 axis",
                1500, 40000, lambda tl, ep: tl,
                [("8K CP 4 / TP 4", 2048), ("8K CP 2 / TP 2", 4096), ("8K; 32K CP 4 / TP 4", 8192), ("32K", 32768)]),
               ("Against rows per expert", "rows per expert (local tokens x 16 / experts per GPU), log2 axis",
-               1500, 40000, rows,
+               1000, 40000, rows,
                [("8K CP 4 / TP 4", 2340), ("8K CP 2 / TP 2", 4681), ("8K", 9362), ("32K", 37449)])]
     for pi, (title, xlabel, xmin, xmax, xf, marks) in enumerate(panels):
         x0 = l + pi * (pw + gap)
@@ -2099,7 +2111,9 @@ def rows_per_expert_chart() -> str:
             out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
             out.append(_text(x0 - 6, Y(v) + 4, f"{v:.0%}", 10, MUTED, "end"))
         out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{bt}" y2="{bt}" stroke="{INK2}" stroke-width="1.2"/>')
-        for v in (2000, 4000, 8000, 16000, 32000):
+        for v in (1000, 2000, 4000, 8000, 16000, 32000):
+            if v < xmin:
+                continue
             out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
             out.append(_text(X(v), bt + 16, f"{v // 1000}K", 10, MUTED, "middle"))
         out.append(_text(x0 + pw / 2, t - 14, title, 12, INK, "middle", weight=600))
