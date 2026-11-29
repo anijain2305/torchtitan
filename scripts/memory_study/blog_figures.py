@@ -3189,7 +3189,7 @@ _RANK_GROUPS = [
         ("exposed_tp", "TP, exposed", "#6250d6", "solid"),
         ("penalty_tpcp", "TP / CP, overlap slowdown", "#6250d6", "hatch"),
         ("exposed_cp", "CP, exposed", "#eda100", "solid"),
-        ("exposed_ep", "EP, exposed", "#e87ba4", "solid"),
+        ("exposed_ep", "EP: DistMoE's dispatch + combine over the links", "#e87ba4", "solid"),
     ]),
     ("Pipeline", "#006300", [
         ("bubble", "Bubble (fill and drain)", "#b5b3ab", "solid"),

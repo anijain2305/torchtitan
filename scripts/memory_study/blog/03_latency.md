@@ -177,10 +177,21 @@ they use, and what compute they can hide behind:
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
 | FSDP | all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward) | NVLink within a PP stage; without PP it spans both NVLink and InfiniBand | the neighbouring layer's compute (one layer ahead) |
-| EP | token dispatch and combine (all-to-all), per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | the routed-expert GEMMs (fused in DistMoE) |
+| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels (see below) |
 | TP | all-gather before column-parallel linears, reduce-scatter after row-parallel ones | NVLink | with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it |
 | CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
 | PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
+
+EP is a special case. DistMoE moves the tokens inside its own grouped-GEMM
+kernels, as loads and stores into the other GPUs' memory, so there is no
+separate collective to overlap. In our fake-process-group runs those loads and
+stores land in local HBM, at 8 TB/s; on the cluster, the rows bound for other
+GPUs cross NVLink, at about 900 GB/s per direction. So we keep the measured
+DistMoE time and add the difference: the dispatch and combine bytes that leave
+the GPU, at NVLink speed minus HBM speed, for forward, backward and DistMoE's
+recompute. At 8K with FSDP 512 + EP 64 that is 2.0 s per step. Profiles of a
+real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE about 1.7 s
+slower than our fake-process-group steps, so this simple term lands close.
 
 TP and CP are charged the way TorchTitan runs them: TP with its eager async TP
 linears (`AsyncTensorParallelTransform`), which overlap three of TP's four

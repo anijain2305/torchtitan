@@ -17,8 +17,10 @@ Per layer and microbatch on one GPU, forward and backward separately:
     of the collective is left when the compute ends runs alone, exposed:
       FSDP (ZeRO-3, without PP): the next layer's all-gather behind this
         layer's forward; all-gather + reduce-scatter behind its backward;
-      EP: DistMoE's dispatch + combine behind the routed-expert GEMMs (fused,
-        no separate kernel, so no extra penalty);
+      EP: DistMoE's dispatch + combine run inside its own kernels; the
+        compute times (fake process group) move those bytes in local HBM, so
+        each MoE layer adds the extra time they take over NVLink (and
+        InfiniBand across NVLink domains);
       TP (sequence parallel) and CP: exposed, as TorchTitan runs them with
         MXFP8 today: async TP cannot fuse MXFP8's block-scaled GEMMs, and
         Ulysses' all-to-alls run before and after attention;
@@ -39,6 +41,8 @@ import blog_figures as bf
 HERE = Path(__file__).resolve().parent
 NUM_GPUS, NUM_LAYERS, BLOCK = 512, 93, 12
 NVLINK_DOMAIN = 64
+# NVLink per GPU per direction (NVLink 5 on GB300 and GB200: 1.8 TB/s both ways)
+NVLINK_GBPS = 900.0
 IB_GBPS = 100.0  # GB200 NIC line rate per GPU per direction (2 x 400 Gb/s CX7)
 # Measured on the GB300 cluster (islands of 4 or 8 GPUs on NVLink, 800 Gb/s NIC
 # per GPU): point-to-point send/recv reaches 0.90 of line rate. NCCL runs
@@ -503,13 +507,24 @@ class StepModel:
             rs_e = L.time("reducescatter", 4 * shard, edp, link)
             ag += ag_e
             rs += rs_e
-        a2a = c.Tl * S["k"] * S["L"] * 2
-        ep = L.time("alltoall", a2a, c.ep, "nvlink") * 2 if i > 0 else 0.0
-        if i > 0 and c.ep > NVLINK_DOMAIN:
-            # EP spans NVLink domains (PP 4, ZeRO-1 + EP 128): the share of the
-            # buffer bound for other domains goes through the GPU's own NIC
-            cross = a2a * (1 - NVLINK_DOMAIN / c.ep) / (IB_GBPS * 1e9 * IB_P2P_EFF)
-            ep = max(ep, 2 * cross)
+        # EP: DistMoE moves its dispatch and combine inside its own kernels. The
+        # fake-process-group runs behind the compute times move those bytes in
+        # local HBM; on the cluster the rows bound for other GPUs cross NVLink
+        # (and InfiniBand for an EP group spanning two NVLink domains), so each
+        # MoE layer pays the difference, per pass: forward, backward, and
+        # DistMoE's recompute replay in the layers that do not keep their
+        # intermediates. Calibration: at 8K, FSDP 512 + EP 64 this adds 2.0 s per
+        # step; profiles of a real 512-GPU GB200 run showed DistMoE about 1.7 s
+        # slower than our fake-process-group steps.
+        ep = 0.0
+        if i > 0:
+            rows = c.Tl * S["k"] * S["L"] * 2  # bf16 latent rows a GPU sends one way
+            nv = rows * (min(c.ep, NVLINK_DOMAIN) - 1) / c.ep
+            ib = rows * max(0, c.ep - NVLINK_DOMAIN) / c.ep
+            per_dir = (nv / (NVLINK_GBPS * 1e9) + ib / (IB_GBPS * 1e9 * IB_P2P_EFF)
+                       - (nv + ib) / bf.HBM_BW)
+            passes = 2 + (1 - c.dm_keep)
+            ep = 2 * per_dir * passes  # dispatch + combine
         tp = 0.0
         if c.tp > 1:
             x = c.Tm * S["D"] * 2
@@ -675,9 +690,7 @@ class StepModel:
                 out["exposed_fsdp"] += e1 + e2
                 out["penalty_fsdp"] += p1 + p2
                 out["penalty_fsdp_comm"] += q1 + q2
-            out["exposed_ep"] += max(0.0, cm["ep"] - lc["ex_fwd"]) + 2 * max(
-                0.0, cm["ep"] - lc["ex_bwd"] / 2
-            )
+            out["exposed_ep"] += cm["ep"]
             # TP and CP run in sequence with the compute: forward, backward and
             # each replay pay their collectives in full; TP's sit in the dense
             # layers (replayed under full remat), CP's around attention

@@ -122,8 +122,8 @@ does not need.
 it is the slowest PP of all: 25.4 s at best. The reason is the mirror image of
 PP 16's: with 128 GPUs per stage, EP grows to 128, and that spans two NVLink
 domains. Half of DistMoE's dispatch and combine then crosses InfiniBand, much
-slower than NVLink and too slow to hide behind the expert GEMMs: 6.3 s of
-exposed EP per step.
+much slower than NVLink: about 12 s of extra dispatch and combine time per
+step.
 
 ## Why Interleaved 1F1B Wins Over 1F1B
 
@@ -240,11 +240,11 @@ percent of each other. Small changes to the model can flip their order:
   both sides are ready, the optimizer at its GPU time, and every remat and
   offload cost scaled from the measured 8K FSDP 512 + EP 64 steps. EP 128's
   expert kernels are assumed as efficient as EP 64's (not benchmarked).
-- **What it leaves out:** profiles of a real 512-GPU run show DistMoE
-  slower than in our fake-process-group steps (about 1.65x the bare grouped
-  GEMM instead of about 1.25x, plus waits at its barriers), and FSDP's dense
-  collectives across all 512 GPUs slower than modelled. The first adds about
-  the same to every config; the second only makes FSDP 512 slower still.
+- **What it leaves out:** DistMoE's waits at its barriers when routing is
+  uneven (its data movement over NVLink is modelled, see [[latency.2]]), and
+  FSDP's dense collectives across all 512 GPUs, which profiles of a real
+  512-GPU run showed slower than modelled. The first adds about the same to
+  every config; the second only makes FSDP 512 slower still.
 
 So the practical way to use the ranking is to take a few of the top configs
 and run them on the cluster. What the model gives the practitioner is a clear
