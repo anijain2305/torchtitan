@@ -3732,3 +3732,148 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
         "compute-table-fsdp": by_context(lambda c: compute_table(c, 1)),
         "compute-table-pp8": by_context(lambda c: compute_table(c, 8)),
         "compute-table-pp16": by_context(lambda c: compute_table(c, 16)), "fit-map": by_context(fit_map)})
+
+
+_CHANNEL_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100")
+
+
+def nccl_channels_anim() -> str:
+    """Animated: how NCCL runs an all-gather. One GPU's message is split into
+    chunks, one per channel; each channel is its own ring through every GPU of
+    the group and is driven by one thread block pinned to one SM. Four channels
+    and four GPUs drawn; NCCL runs 32 channels, so 32 of the GB300's 152 SMs.
+    SMIL animation (inline SVG, no script)."""
+    import math as _m
+    w, h = 720, 400
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+           'aria-label="Animation: a message split into four chunks, each moving around its own ring of GPUs, one SM per ring">']
+    # the message, split into one chunk per channel
+    out.append(_text(24, 34, "One GPU's message", 12, INK, "start", weight=600))
+    bx, by, bw, bh = 24, 44, 200, 26
+    for c, col in enumerate(_CHANNEL_COLORS):
+        x = bx + c * (bw / 4)
+        out.append(f'<rect x="{x + 1:.1f}" y="{by}" width="{bw / 4 - 2:.1f}" height="{bh}" rx="4" fill="{col}"/>')
+        out.append(_text(x + bw / 8, by + 17, f"chunk {c}", 10, "#ffffff", "middle", weight=600))
+    out.append(_text(24, 92, "split into one chunk per channel;", 11, INK2))
+    out.append(_text(24, 108, "each channel is its own ring", 11, INK2))
+    out.append(_text(24, 124, "through every GPU of the group,", 11, INK2))
+    out.append(_text(24, 140, "driven by one SM on each GPU", 11, INK2))
+    for c, col in enumerate(_CHANNEL_COLORS):
+        y = 168 + 20 * c
+        out.append(f'<rect x="24" y="{y - 10}" width="12" height="12" rx="2" fill="{col}"/>')
+        out.append(_text(42, y, f"channel {c} = one SM", 11, INK2))
+    out.append(_text(24, 262, "NCCL runs 32 channels:", 11, INK, weight=600))
+    out.append(_text(24, 278, "32 of the GPU's 152 SMs (21%)", 11, INK2))
+    out.append(_text(24, 294, "are busy moving data, which is", 11, INK2))
+    out.append(_text(24, 310, "why overlapped compute slows", 11, INK2))
+    out.append(_text(24, 326, "down (section 4.2.3)", 11, INK2))
+    # the ring: four GPUs around a circle, one concentric loop per channel
+    cx, cy = 480, 196
+    radii = [92 + 13 * c for c in range(4)]
+    for c, (r, col) in enumerate(zip(radii, _CHANNEL_COLORS)):
+        out.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{col}" stroke-width="1.5" opacity="0.35"/>')
+    dur = 6.0
+    for c, (r, col) in enumerate(zip(radii, _CHANNEL_COLORS)):
+        path = f"M {cx},{cy - r} a {r},{r} 0 1,1 0,{2 * r} a {r},{r} 0 1,1 0,{-2 * r}"
+        for k in range(4):  # a chunk leaves each GPU at once: four packets per ring
+            begin = -(k * dur / 4 + c * 0.25)
+            out.append(f'<circle r="5.5" fill="{col}" stroke="{SURFACE}" stroke-width="1.5">'
+                       f'<animateMotion dur="{dur}s" repeatCount="indefinite" begin="{begin:.2f}s" path="{path}"/></circle>')
+    # GPUs with their SM grids; the channel SMs colored
+    gw, gh = 92, 62
+    for g, ang in enumerate((-90, 0, 90, 180)):
+        a = _m.radians(ang)
+        gx = cx + (radii[-1] + 8) * _m.cos(a) - gw / 2
+        gy = cy + (radii[-1] + 8) * _m.sin(a) - gh / 2
+        out.append(f'<rect x="{gx:.1f}" y="{gy:.1f}" width="{gw}" height="{gh}" rx="6" fill="{SURFACE}" stroke="{INK2}" stroke-width="1.2"/>')
+        out.append(_text(gx + gw / 2, gy + 14, f"GPU {g}", 11, INK, "middle", weight=600))
+        for i in range(24):  # 24 squares standing in for the 152 SMs
+            sx = gx + 8 + (i % 8) * 10
+            sy = gy + 22 + (i // 8) * 11
+            fill = _CHANNEL_COLORS[i] if i < 4 else GRID
+            out.append(f'<rect x="{sx:.1f}" y="{sy:.1f}" width="8" height="8" rx="1.5" fill="{fill}"/>')
+    out.append(_text(cx, h - 14, "squares: a GPU's SMs; colored: the SMs NCCL's channels occupy", 10, MUTED, "middle"))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def nic_nvlink_anim() -> str:
+    """Animated: who limits FSDP's ring across NVL domains. The data one NVL
+    domain hands to the next moves over NVLink inside the domain and leaves
+    through the NICs of the group's GPUs there. k = 1 (an expert shard's
+    replicas, one per domain): one NIC carries everything, and packets bunch
+    on the InfiniBand link. k = 8: eight NICs (8 x 100 GB/s) outrun NVLink
+    (about 640 GB/s), so NVLink sets the pace. Packet speed is proportional
+    to the link's bandwidth and the stream runs at the bottleneck's rate, so
+    the densest stretch is the bottleneck. SMIL animation (inline SVG)."""
+    w, h = 720, 440
+    nv_bw, nic_bw = 6.4, 1.0  # hundreds of GB/s per GPU
+    speed = 40.0  # px/s per 100 GB/s
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+           'aria-label="Animation: packets crossing from one NVL domain to the next through one NIC, where they bunch, and through eight NICs, where NVLink is the limit">']
+    panels = [(1, 20, "k = 1 GPU of the group per NVL domain",
+               "1 NIC = 100 GB/s: the NIC is the bottleneck"),
+              (8, 220, "k = 8 GPUs of the group per NVL domain",
+               "8 NICs = 800 GB/s > NVLink's 640: NVLink is the bottleneck")]
+    l1, l2, l3 = 120.0, 240.0, 120.0  # NVLink in A, InfiniBand, NVLink in B (px)
+    x0 = 70
+    for k, top, title, verdict in panels:
+        ph = 170
+        out.append(_text(x0, top + 14, title, 12, INK, "start", weight=600))
+        out.append(_text(x0, top + 30, verdict, 11, INK2))
+        # domain boxes
+        for dx, name in ((x0, "NVL domain A"), (x0 + l1 + l2, "NVL domain B")):
+            out.append(f'<rect x="{dx - 10}" y="{top + 40}" width="{l1 + 20}" height="{ph - 46}" rx="8" fill="none" stroke="{INK2}" stroke-dasharray="4 3"/>')
+            out.append(_text(dx + l1 / 2, top + ph + 6, name, 10, MUTED, "middle"))
+        rate = min(nv_bw, k * nic_bw)  # the stream runs at the bottleneck's rate
+        dots_per_s = 2.2 * rate
+        lanes = k
+        ys = [top + 52 + (ph - 64) * (i + 0.5) / lanes for i in range(lanes)]
+        ymid = top + 40 + (ph - 46) / 2
+        fan = 34.0  # the trunk splits into the NIC lanes this far before the NICs
+        for i, y in enumerate(ys):
+            # a shared NVLink trunk inside each domain (the whole stream), short
+            # fans to each GPU's NIC, then one InfiniBand lane per NIC
+            xa, xb = x0 + l1 - fan, x0 + l1 + l2 + fan
+            path = (f"M {x0},{ymid} L {xa},{ymid} L {x0 + l1},{y} L {x0 + l1 + l2},{y} "
+                    f"L {xb},{ymid} L {x0 + l1 + l2 + l3},{ymid}")
+            if i == 0:
+                out.append(f'<path d="M {x0},{ymid} L {xa},{ymid}" stroke="#2a78d6" stroke-width="3" fill="none" opacity="0.35"/>')
+                out.append(f'<path d="M {xb},{ymid} L {x0 + l1 + l2 + l3},{ymid}" stroke="#2a78d6" stroke-width="3" fill="none" opacity="0.35"/>')
+            out.append(f'<path d="M {xa},{ymid} L {x0 + l1},{y}" stroke="#2a78d6" stroke-width="2" fill="none" opacity="0.35"/>')
+            out.append(f'<path d="M {x0 + l1},{y} L {x0 + l1 + l2},{y}" stroke="#eb6834" stroke-width="2" fill="none" opacity="0.35"/>')
+            out.append(f'<path d="M {x0 + l1 + l2},{y} L {xb},{ymid}" stroke="#2a78d6" stroke-width="2" fill="none" opacity="0.35"/>')
+            out.append(f'<rect x="{x0 + l1 - 7}" y="{y - 6}" width="14" height="12" rx="2" fill="{INK2}"/>')
+            out.append(f'<rect x="{x0 + l1 + l2 - 7}" y="{y - 6}" width="14" height="12" rx="2" fill="{INK2}"/>')
+            segs = [l1 - fan, (fan ** 2 + (y - ymid) ** 2) ** 0.5, l2, (fan ** 2 + (y - ymid) ** 2) ** 0.5, l3 - fan]
+            spd = [nv_bw, nv_bw, nic_bw, nv_bw, nv_bw]
+            times = [L / (speed * v) for L, v in zip(segs, spd)]
+            T = sum(times)
+            total = sum(segs)
+            kp, kt, accL, accT = ["0"], ["0"], 0.0, 0.0
+            for L, t in zip(segs, times):
+                accL += L
+                accT += t
+                kp.append(f"{accL / total:.4f}")
+                kt.append(f"{accT / T:.4f}")
+            kp[-1], kt[-1] = "1", "1"
+            lane_rate = dots_per_s / lanes
+            n = max(1, int(T * lane_rate))
+            for j in range(n):
+                begin = -(j / lane_rate + i / dots_per_s)
+                out.append(f'<circle r="3.6" fill="{INK}"><animateMotion dur="{T:.2f}s" repeatCount="indefinite" '
+                           f'begin="{begin:.2f}s" path="{path}" keyPoints="{";".join(kp)}" keyTimes="{";".join(kt)}" calcMode="linear"/></circle>')
+        out.append(_text(x0 + l1 + l2 / 2, top + 48 if k == 1 else top + 46, "InfiniBand, 100 GB/s per NIC", 10, MUTED, "middle"))
+    # legend
+    ly = h - 12
+    out.append(f'<line x1="{x0}" x2="{x0 + 22}" y1="{ly - 4}" y2="{ly - 4}" stroke="#2a78d6" stroke-width="3"/>')
+    out.append(_text(x0 + 28, ly, "NVLink, about 640 GB/s per GPU", 11, INK2))
+    out.append(f'<line x1="{x0 + 230}" x2="{x0 + 252}" y1="{ly - 4}" y2="{ly - 4}" stroke="#eb6834" stroke-width="3"/>')
+    out.append(_text(x0 + 258, ly, "InfiniBand", 11, INK2))
+    out.append(f'<rect x="{x0 + 340}" y="{ly - 10}" width="12" height="10" rx="2" fill="{INK2}"/>')
+    out.append(_text(x0 + 358, ly, "NIC   (densest packets = bottleneck)", 11, INK2))
+    out.append("</svg>")
+    return "".join(out)
+
+
+FIGURES.update({"nccl-channels-anim": nccl_channels_anim, "nic-nvlink-anim": nic_nvlink_anim})

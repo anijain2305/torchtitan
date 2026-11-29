@@ -204,7 +204,15 @@ A collective's time on its own is its bytes over its link. Inside a 64-GPU NVL
 domain that link is NVLink: NCCL's collectives reach about 640 GB/s per GPU at
 large messages. Across NVL domains it is InfiniBand: each GPU of our cluster
 has two 400 Gb/s NICs, 100 GB/s per direction together (below, "a GPU's NIC"
-means both). Here is each parallelism's communication in turn.
+means both).
+
+NCCL does not send a message as one piece. It splits it into chunks, one per
+**channel**, and each channel is its own ring through every GPU of the group,
+driven by one thread block pinned to one SM on each GPU:
+
+::: figure nccl-channels-anim
+
+Here is each parallelism's communication in turn.
 
 **TP** all-gathers a layer's input before its column-parallel linears and
 reduce-scatters after its row-parallel ones: the microbatch's activations,
@@ -239,6 +247,12 @@ GPUs in each NVL domain has <i>k</i> NICs there, and NCCL spreads the ring's
 traffic over all of them, so:
 
 ::: figure ib-rule-formula
+
+Whichever is slower sets the ring's pace: the NVLink hops inside an NVL domain,
+or the k NICs leaving it. In the animation, packets move at their link's speed,
+so they bunch on the bottleneck:
+
+::: figure nic-nvlink-anim
 
 We checked it on a GB300 cluster with NVL domains of 4 or 8 GPUs, joined by
 InfiniBand at the same 100 GB/s per GPU (one 800 Gb/s NIC each)
