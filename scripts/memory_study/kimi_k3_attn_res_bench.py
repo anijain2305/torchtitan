@@ -21,7 +21,8 @@ the stack plus the block's partial sum (no partial at a block's first layer),
 the feed-forward mix the stack plus the partial. Times are summed kernel time
 (profiler), the same as the study's CUDA-graph kernel time; per step at 8K,
 FSDP 512 + EP 64 runs 4 microbatches of 8,192 tokens. The achieved bandwidth uses
-the post's byte model: (8 n + 6) x D bytes per token per mix over n sources.
+the post's byte model without the remat forward (this benchmark runs forward +
+backward once): (6 n + 4) x D bytes per token per mix over n sources.
 
 Run: PYTHONPATH=.:scripts/memory_study python scripts/memory_study/kimi_k3_attn_res_bench.py
 Writes bench/attn_res_GB300.json.
@@ -97,7 +98,7 @@ def main():
 
             ms = time_ms(step, iters=5, warmup=3, repeats=3)
             n = n_stack + (1 if has_partial else 0)
-            nbytes = (8 * n + 6) * D * T
+            nbytes = (6 * n + 4) * D * T  # forward + backward, no remat replay
             per[f"n{n_stack}{'p' if has_partial else ''}"] = {"count": count, "ms": ms, "bw_frac": nbytes / (ms * 1e-3) / HBM}
             total_ms += count * ms
             total_bytes += count * nbytes
