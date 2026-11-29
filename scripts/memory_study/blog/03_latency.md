@@ -187,27 +187,56 @@ they use, and what compute they can hide behind:
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
 | FSDP | all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward) | NVLink within a PP stage; without PP it spans both NVLink and InfiniBand | the neighbouring layer's compute (one layer ahead) |
-| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels (see below) |
+| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels ([[latency.2.1]]) |
 | TP | all-gather before column-parallel linears, reduce-scatter after row-parallel ones | NVLink | with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it |
 | CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
 | PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
-
-EP is a special case. DistMoE moves the tokens inside its own grouped-GEMM
-kernels, as loads and stores into the other GPUs' memory, so there is no
-separate collective to overlap. In our fake-process-group runs those loads and
-stores land in local HBM, at 8 TB/s; on the cluster, the rows bound for other
-GPUs cross NVLink, at about 900 GB/s per direction. So we keep the measured
-DistMoE time and add the difference: the dispatch and combine bytes that leave
-the GPU, at NVLink speed minus HBM speed, for forward, backward and DistMoE's
-recompute. At 8K with FSDP 512 + EP 64 that is 2.0 s per step. Profiles of a
-real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE about 1.7 s
-slower than our fake-process-group steps, so this simple term lands close.
 
 TP and CP are charged the way TorchTitan runs them: TP with its eager async TP
 linears (`AsyncTensorParallelTransform`), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
 run in sequence with attention. [[ranking.5]] asks what overlapping the rest
 would change.
+
+### EP's Dispatch and Combine
+
+EP needs its own method. DistMoE has no NCCL all-to-all to time: it moves the
+tokens inside its grouped-GEMM kernels, as loads and stores into the other
+GPUs' memory. So there is nothing separate to overlap, and no collective to
+measure. In our fake-process-group runs those loads and stores land in local
+HBM, so the measured DistMoE time already includes moving the bytes, just at
+HBM speed (8 TB/s) instead of NVLink's (about 900 GB/s per direction). We keep
+the measured time and add the difference:
+
+```
+bytes leaving a GPU = local tokens x 16 x 3,584 x 2 B x (EP - 1) / EP
+time per direction  = bytes / NVLink - bytes / HBM
+```
+
+Each token goes to 16 experts, and DistMoE sends it in Kimi K3's 3,584-wide
+latent, in bf16. With balanced routing, (EP - 1) / EP of those rows go to
+other GPUs. At 8K with FSDP 512 + EP 64, step by step:
+
+- **Bytes:** 8,192 x 16 x 3,584 x 2 B = 0.94 GB per MoE layer and
+  microbatch, of which 0.92 GB leave the GPU.
+- **Time:** 0.92 GB takes 1.03 ms over NVLink and 0.12 ms in HBM: 0.91 ms
+  more, per direction.
+- **Passes:** dispatch and combine, in the forward, the backward, and
+  DistMoE's recompute: 6 x 0.91 = 5.5 ms per MoE layer and microbatch.
+- **Per step:** 92 MoE layers x 4 microbatches x 5.5 ms = **2.0 s**.
+
+Profiles of a real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE
+about 1.7 s slower than our fake-process-group steps, so this simple term lands
+close. It is slightly pessimistic: DistMoE overlaps part of the transfer with
+its GEMMs, and we charge all of it.
+
+An EP group larger than an NVL domain is where it bites. With PP 4, each
+stage's 128 GPUs span two 64-GPU NVL domains, so half of each GPU's rows
+cross InfiniBand, at about 90 GB/s instead of 900: the same term comes to
+about **12 s per step** at 8K. That alone takes PP 4 out of contention in
+[[ranking]].
+
+> INSIGHT: When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows.
 
 ### Overlap Is Not Free
 
@@ -325,7 +354,7 @@ So the model times FSDP's collectives across NVL domains as:
 
 While they overlap compute, they slow it down like collectives inside an NVL
 domain (measured with NVL domains of 8: about 1.3x on the compute, 1.7x on the collective),
-with the same formulas as in [[latency.2.1]].
+with the same formulas as in [[latency.2.2]].
 
 **PP's hops** go from one GPU to one GPU, so through one NIC: 90% of its line
 rate in our measurements, at any number of NVL domains. The NIC moves the data
@@ -334,7 +363,7 @@ GEMMs on both the sending and the receiving GPU slow down about 1.1x
 (memory-bound work barely at all; we charge 1.1x on all of it). Whether a hop's time
 ends up on the critical path depends on the pipeline schedule: with plain
 1F1B it mostly does, with interleaving it mostly does not ([[latency.3]]). Either
-way, the compute that runs meanwhile pays the penalty of [[latency.2.1]]
+way, the compute that runs meanwhile pays the penalty of [[latency.2.2]]
 at 1.1x (the hop's own slowdown, at most 1.2x, we leave out):
 
 ::: figure hop-formulas
