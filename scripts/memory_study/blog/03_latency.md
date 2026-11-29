@@ -56,7 +56,8 @@ bandwidth they use. Most of them are the usual suspects, but two stand out:
 
 The attention residuals' 2% was exactly the kind of red flag this roofline
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
-Triton kernel: it reaches 34% in the step, 17x faster.
+Triton kernel: it reaches 34% in the step, 17x faster. For most other local
+regions, `torch.compile` was enough.
 
 The elementwise row needed a better byte model rather than better kernels. The
 step runs about 12 adds of the whole residual stream per layer, not 2: most of
@@ -67,10 +68,7 @@ the row reaches 61%; the adds alone run at 89%. A few kernels that are not
 memory-bound at all, MLA's cuDNN backward helpers, DistMoE's routing and
 scaling and KDA's gates (about 0.7 s together), are left out of the table.
 
-> CAVEAT: These memory-bound kernels likely have room to improve, and the model **deliberately** takes them as they are. So it is not a target for optimizing them: speed them up, and the step can run faster than the model predicts. That may sound odd for a roofline, but it is our choice: the goal here is not to optimize compute, but to rank the parallelism configs that fit in memory. To optimize these kernels, compare them with the full-bandwidth roofline instead.
-
-For many of these local regions we use `torch.compile` instead of writing
-custom kernels.
+> CAVEAT: These memory-bound kernels likely have room to improve, and the model takes them as they are: speed them up, and the step can run faster than the model predicts. That is **deliberate**: the goal here is to rank the parallelism configs that fit in memory, not to optimize compute.
 
 With the roofline check passing for the memory-bound ops, we turn to the
 compute-bound ones.
