@@ -54,6 +54,14 @@ from torchtitan.trainer import Trainer
 # FSDPModule.get_all_gather_copy_in_stream.
 from torch.distributed.fsdp import FSDPModule as _FSDPModule
 
+# TODO: remove with the cluster env's PyTorch nightly (2026-10-30): its FSDP
+# reset iterates FSDPCommContext.reduce_scatter_states, which the pipeline
+# schedule can reach before FSDP's lazy init creates it. Empty until then.
+from torch.distributed.fsdp._fully_shard._fsdp_param_group import FSDPCommContext as _FSDPCommContext
+
+if not hasattr(_FSDPCommContext, "reduce_scatter_states"):
+    _FSDPCommContext.reduce_scatter_states = ()
+
 if not hasattr(_FSDPModule, "get_all_gather_copy_in_stream"):
 
     def _get_all_gather_copy_in_stream(self) -> torch.Stream:
@@ -318,7 +326,10 @@ def _generic_parallelism():
                                 context_parallel_degree=cp, tensor_parallel_degree=tp)
     else:
         dp = 512 // (pp * tp * cp)
-        par = ParallelismConfig(pipeline_parallel_degree=pp, pipeline_parallel_schedule="1F1B",
+        lps = os.environ.get("KIMI_K3_PP_LAYERS_PER_STAGE")  # interleaving: layers per virtual stage
+        par = ParallelismConfig(pipeline_parallel_degree=pp,
+                                pipeline_parallel_schedule=os.environ.get("KIMI_K3_PP_SCHEDULE", "1F1B"),
+                                pipeline_parallel_layers_per_stage=int(lps) if lps else None,
                                 num_pp_microbatches=base.GLOBAL_TOKENS // seq // dp,
                                 data_parallel_shard_degree=-1, expert_parallel_degree=512 // pp,
                                 context_parallel_degree=cp, tensor_parallel_degree=tp)
