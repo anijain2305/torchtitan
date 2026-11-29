@@ -7,7 +7,7 @@ transport. The chart runs TorchTitan's transports, chain for plain 1F1B and
 cache for interleaving ([[latency.3]]); whether direct would change anything is
 [[ranking.4]]'s question. For PP, each bar shows the rank that sets the pace,
 usually the last (it also runs the LM head), so its compute is a little above
-[[latency.1.4]]'s, which averages over the stages. The chart splits
+the average stage's. The chart splits
 each step into parts (hover a row for the numbers; the buttons filter by
 family and schedule, and sort by the parts the sections below look at):
 

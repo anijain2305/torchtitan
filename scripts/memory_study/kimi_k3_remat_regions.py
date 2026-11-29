@@ -173,6 +173,12 @@ def _measured_block(region_name, fn, *a, **kw):
 # first step is measured. These runs only measure memory and time, so skip it.
 if int(os.environ.get("KIMI_K3_CP", "1")) > 1:
     torch._assert_async = lambda *a, **kw: None
+    # The fake collectives give CP's KDA kernel garbage, so step 1's gradients are
+    # NaN; skip the update so the weights stay finite and later steps (the
+    # profiled one) still run. Only kernel times and memory are measured here.
+    from torchtitan.components.optim.optimizer import OptimizersContainer as _Opt
+
+    _Opt.step = lambda self, *a, **kw: None
 
 # KIMI_K3_INVENTORY_PLAIN=1: no instrumentation (CUDA-graphed runs; event
 # timing inside a graph capture is not meaningful).

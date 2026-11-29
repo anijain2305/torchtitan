@@ -131,94 +131,41 @@ The per-shape measurements behind these numbers are in [[methodology.6]].
 
 ### The Optimizer Step
 
-Every step ends with the optimizer: DistMuon, Muon over the sharded parameters.
-Muon orthogonalizes each weight matrix with a few Newton-Schulz iterations, so
-it needs whole matrices, and how much it has to move depends on how they are
-sharded:
+Every step ends with DistMuon, Muon over the sharded parameters. Muon
+orthogonalizes whole weight matrices, but there is little to move: a GPU's
+shard of the routed experts (98% of the parameters) is two whole experts, which
+it orthogonalizes in place, and the dense weights need only about 0.2 GB each
+way per GPU. So the optimizer is almost all compute, about the same per GPU in
+every config. Measured in fake-process-group steps at 8K, its GPU work is
+0.8 s per step without PP and 0.5 s with it.
 
-- **Routed experts, 98% of the parameters: nothing to move.** FSDP shards each
-  group's 14 experts along the expert dimension, so a GPU's shard of the
-  gradient, momentum and weights is two whole experts, and it orthogonalizes
-  them where they are.
-- **Dense weights: a small redistribution.** They are sharded by rows, so
-  DistMuon gathers each matrix (or each head's block) to one GPU, runs
-  Newton-Schulz there and sends the update back: about 0.2 GB each way per GPU
-  per step, a few milliseconds.
+> CAVEAT: Run eagerly, as TorchTitan does today, FSDP 512's optimizer step takes 3.1 s: for all 93 layers it launches about 700,000 small kernels, and the GPU waits on the CPU. A PP rank holds a fraction of the layers, so the CPU keeps up. Once the step can be captured in a CUDA graph, FSDP 512 gets those 2.3 s back; either way, the ranking does not change.
 
-So the optimizer is almost all compute, and about the same per GPU in every
-config: each GPU holds about 1/512 of the parameters either way. Measured in
-fake-process-group steps at 8K:
+### Putting the Compute Together
 
-| Optimizer step | GPU work (the model) | Eager, as TorchTitan runs it today |
+Two configs at 8K show how these pieces add up, without communication and with
+the same remat (full) for both:
+
+| Per GPU per step, 8K | FSDP 512 + EP 64 | PP 8, first stage |
 |---|---|---|
-| FSDP 512, EP 64 | 0.8 s | 3.1 s |
-| PP 4, first stage | 0.5 s | 0.5 s |
+| GEMMs and attention | 11.3 s | 11.9 s |
+| Recompute (full remat) | 4.4 s | 4.6 s |
+| Memory-bound kernels | 3.4 s | 3.6 s |
+| FSDP's weight work (copies, weight quantization) | 2.0 s | 0.1 s |
+| Optimizer | 0.8 s | 0.5 s |
+| **Total** | **21.9 s** | **20.6 s** |
 
-The FLOPs are about the same, but without PP the work comes as many more,
-smaller kernels (all 93 layers' parameters), which keep the GPU less busy.
-The model charges the GPU work, 0.8 s per step without PP and 0.5 s with it
-(PP 8 and 16 hold fewer layers per GPU; we take PP 4's time for them too), on
-top of the forward and backward below.
+The difference is FSDP's weight work. FSDP 512 re-gathers every layer for every
+microbatch, and copies and re-quantizes it each time; PP's ZeRO-1 gathers the
+stage once per step, so that work nearly disappears. The rest is about the same
+(the first stage holds 12 of the 93 layers, a little more than average). CP, TP
+and EP change these numbers through the shapes of [[latency.1.2]], and each
+config's own numbers show up in the [[ranking]].
 
-> CAVEAT: Today FSDP 512's optimizer step takes 3.1 s, because DistMuon runs eagerly: for all 93 layers' parameters it launches about 700,000 small kernels, and the GPU waits on the CPU that launches them. A PP rank holds a quarter of the layers or fewer, so the CPU keeps up. The step cannot be captured in a CUDA graph yet (among other things, its learning rate is a Python number, baked into a capture); once it can, FSDP 512 gets those 2.3 s back. Either way, it does not change the ranking.
-
-### Step Time per Config, Sans Communication
-
-Now the forward and backward per GPU, still without communication, pipeline
-bubbles or the optimizer step, with full remat as the reference (each config's
-own remat pick is charged in [[latency.4]]). Red
-cells show how much slower a config is than the same family with no split (CP 1,
-TP 1). Hatched rows do not fit in memory.
-
-**FSDP 512, EP 64:**
-
-::: figure compute-table-fsdp
-
-**Without PP, CP and TP are expensive.** Nearly all of the slowdown is
-memory-bound work, and most of that is FSDP's: it re-gathers, copies and
-re-quantizes every layer's expert weights each microbatch, and CP and TP multiply the
-microbatches. At 8K, CP 4 grows the memory-bound work from 5.4 to 11.7 s.
-
-**PP 8 (EP 64 per stage):**
-
-::: figure compute-table-pp8
-
-**PP's ZeRO-1 removes that cost.** The stage's weights stay gathered for the
-whole step, so the weight work happens once: with TP 2 at 8K, PP 8 needs
-19.5 s against 22.6 s for FSDP 512, and CP and TP cost far less. What they still cost is
-smaller shapes: KDA under CP and TP, and the experts at CP 4 or TP 4.
-
-**PP 16 (EP 32 per stage):**
-
-::: figure compute-table-pp16
-
-**Small shapes cost up to a second and a half.** PP 16 with CP 4 or TP 4 runs its
-experts at 35% of peak (EP 32 leaves each expert 1,200 rows), and at 8K TP 4 more
-than doubles KDA's time.
-
-### Checking Against a Measured Step
-
-A fake-process-group step measures exactly this part: its collectives do no
-work, so the GPU time is compute and memory-bound work only. One GPU holds a
-single rank of every FSDP 512 + EP 64 config except 32K without a split, so we
-ran them all (PP needs one GPU per stage, so its configs are not here):
-
-::: figure sweep-table
-
-- **Within 8% everywhere**: 3% over at 8K without a split, 6-8% over at 32K
-  with CP 2, CP 4 or TP 2.
-- **Optimistic where KDA splits or the microbatches multiply** (CP 4 and TP 4
-  at 8K, TP 4 at 32K), by 4-5%: those configs run KDA at its least efficient
-  and redo FSDP's weight work more often, and those kernels run a little slower
-  than calibrated.
-- **The order holds at 8K**, which is what the ranking needs. At 32K the four
-  splits sit within about 3 s and the model swaps one: it puts TP 4 third, the
-  measurement last.
-
-The experts are not an independent check here: their times come from these
-same runs ([[latency.1.2]]).
-
-> NOTE: Why build a compute model at all, if a fake-process-group run measures the step directly? Because the step is not one number once communication enters. Each collective overlaps a different part of the compute: FSDP's gathers the next layer's GEMMs, DistMoE's dispatch the expert GEMMs, and TP's and CP's sit between the ops that wait for them. To tell whether a collective is really hidden, and which compute it slows down, we need the time of each op, not one total.
+Where a config fits on one GPU, these times come straight from its
+fake-process-group step. Where it does not (PP 8 and PP 16, ZeRO-1 + EP 128 +
+TP), we use the measured per-layer times of the config with the same shapes and
+adjust only what differs: the experts' rows per expert, and FSDP's weight work.
 
 ## Communication Latency Model
 
