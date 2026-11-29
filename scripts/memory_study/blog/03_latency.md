@@ -100,8 +100,10 @@ and report the share of peak it reaches:
 
 - **The dense GEMMs do not care.** They reach 65-68% of bf16 peak at every
   split. Their rows are a microbatch's tokens on the GPU, sequence length over
-  CP, whatever the number of GPUs, and our configs never go below 2,048; their
-  weights are wide (7,168 and 12,288). Below about 1,000 rows they would fall
+  CP, whatever the number of GPUs, and our configs never go below 2,048. Most of
+  their work is in wide weights: 91% of a KDA layer's dense FLOPs (73% of an
+  MLA layer's) are in linears whose sides are all at least 6,144, such as the
+  7,168 x 12,288 projections. Below about 1,000 rows they would fall
   off fast: 64% at 1,024 rows, 52% at 512, 34% at 256, and much sooner with
   TP's narrower weights (31% at 1,024 rows with TP 8).
 - **MLA reaches 42-45% at 8K and 52-53% at 32K.** Its softmax costs time but no
