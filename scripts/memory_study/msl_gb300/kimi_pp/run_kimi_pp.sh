@@ -26,13 +26,21 @@ for n in $names; do
     KIMI_K3_PP_SCHEDULE=$sched ${lps:+KIMI_K3_PP_LAYERS_PER_STAGE=$lps} KIMI_K3_INVENTORY_PLAIN=1 \
     KIMI_K3_INVENTORY_POLICY=$policy KIMI_K3_INVENTORY_RECOMPUTE="$rec" ${off:+KIMI_K3_INVENTORY_OFFLOAD="$off"} \
     ${slot:+KIMI_K3_INVENTORY_DM_SLOT=$slot} KIMI_K3_INVENTORY_LAYERS=93 KIMI_K3_INVENTORY_STEPS=$steps \
-    KIMI_K3_INVENTORY_PROFILE=$name NGPU=512 \
+    ${PROF:+KIMI_K3_INVENTORY_PROFILE=$name} NGPU=512 \
     timeout 3000 torchrun --nnodes $NN --nproc-per-node 4 --node-rank $NODE_RANK --master-addr $MASTER --master-port $port \
       --log-dir /tmp/logs_$name --tee 3 -m torchtitan.train --module kimi_k3_remat_regions --config remat_generic \
       --comm-backend real_pp_fake_spmd > /tmp/run_$name.log 2>&1
   echo "=== $name exit $? node $NODE_RANK"
   sed 's/\x1b\[[0-9;]*m//g' /tmp/run_$name.log | grep -E "step: *[0-9]+ |OutOfMemory|Error|Traceback" | grep -v Warning | cut -c1-300 | tail -8
   sed 's/\x1b\[[0-9;]*m//g' /tmp/run_$name.log | grep -E -m6 -B2 -A6 "Assertion|device-side assert" | cut -c1-300
+  for f in /tmp/logs_$name/*/attempt_*/*/stderr.log; do  # a crashed rank's native frames
+    grep -q "Segfault encountered" $f && { echo "  segfault in $f"; grep -A12 "Segfault encountered" $f | grep -v _PyEval | head -8 | cut -c1-200; }
+  done
+  if [ -z "$PROF" ]; then
+    for l in 0 1 2 3; do
+      python $WS/print_result.py "$name" $(( (NODE_RANK * 4 + l) * 512 / (NN * 4) )) none "$NODE_RANK" /tmp/logs_$name $((NN * 4)) 2>&1 | tail -1
+    done
+  fi
   for tr in $(ls outputs/profiling/$name/iteration_*/rank*_trace.json.gz 2>/dev/null | sort -V); do
     r=$(basename $tr | sed 's/rank\([0-9]*\)_trace.json.gz/\1/')
     python $WS/print_result.py "$name" "$r" "$tr" "$NODE_RANK" /tmp/logs_$name $((NN * 4)) 2>&1 | tail -1

@@ -20,4 +20,4 @@ cp $H/*.sh $H/*.py $H/configs.txt $W/ && cp ~/local/offload_design/mast/jobs/{gp
 SA="hpcIdentity=pytorch_distributed,hpcClusterUuid=MastGenAICluster,rmAttribution=msl_infra_pytorch_dct,hpcJobOncall=pytorch_distributed,localityConstraints=region;ofn,jobPriority=LOW,conda_fbpkg_name=metaconda_demo,activate_conda=True,workspace_dir=/packages/metaconda_demo/conda/msl_ws"
 cd $W
 torchx run $2 --scheduler msl_conda --scheduler_args "$SA" $W/raw_sh_env.py:raw_sh_env --num_replicas $1 \
-  --env "DISABLE_OILFS=1${CONFIGS:+,CONFIGS=$CONFIGS}" --script "bash run_kimi_pp.sh"
+  --env "DISABLE_OILFS=1${CONFIGS:+,CONFIGS=$CONFIGS}${PROF:+,PROF=$PROF}" --script "bash run_kimi_pp.sh"
