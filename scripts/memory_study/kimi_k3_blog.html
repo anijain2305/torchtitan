@@ -1833,10 +1833,10 @@ group, and check the memory-bound ones against a roofline. It leaves out
 communication, so let's bring that in.</p>
 <h2 id="sec-latency-2">4.2 Communication Latency Model</h2>
 
-<p>Now we add communication. At best, a
-collective costs nothing: it is hidden, overlapped with compute that does not
-depend on it. So first, which collectives each parallelism adds, which link
-they use, and what compute they can hide behind:</p>
+<p>Now we add communication. At best, a collective costs nothing: it is hidden,
+overlapped with compute that does not depend on it. So first, which collectives
+each parallelism adds, which link they use, and what compute they can hide
+behind:</p>
 <table>
 <thead>
 <tr>
@@ -1857,7 +1857,7 @@ they use, and what compute they can hide behind:</p>
 <td>EP</td>
 <td>token dispatch and combine, per MoE layer and pass</td>
 <td>NVLink (EP 64 fits in one NVL domain)</td>
-<td>nothing separate: DistMoE moves the tokens inside its own kernels (<a href="#sec-latency-2-1">Section 4.2.1</a>)</td>
+<td>nothing separate: DistMoE moves the tokens inside its own kernels (<a href="#sec-latency-2-2">Section 4.2.2</a>)</td>
 </tr>
 <tr>
 <td>TP</td>
@@ -1879,108 +1879,33 @@ they use, and what compute they can hide behind:</p>
 </tr>
 </tbody>
 </table>
-<p>TP and CP are charged the way TorchTitan runs them: TP with its eager async TP
-linears (<code>AsyncTensorParallelTransform</code>), which overlap three of TP's four
-collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
-run in sequence with attention. <a href="#sec-ranking-5">Section 5.5</a> asks what overlapping the rest
-would change.</p>
-<h3 id="sec-latency-2-1">4.2.1 EP&#x27;s Dispatch and Combine</h3>
+<p>We build the model in two steps. First, each collective's time on its own,
+<i>t</i><sub>comm</sub>: the collectives on NVLink and InfiniBand
+(<a href="#sec-latency-2-1">Section 4.2.1</a>), and EP's dispatch and combine, which need their own method
+(<a href="#sec-latency-2-2">Section 4.2.2</a>). Then what overlapping a collective with compute really costs
+(<a href="#sec-latency-2-3">Section 4.2.3</a>).</p>
+<h3 id="sec-latency-2-1">4.2.1 Estimating a Collective&#x27;s Time</h3>
 
-<p>EP needs its own method. DistMoE has no NCCL all-to-all to time: it moves the
-tokens inside its grouped-GEMM kernels, as loads and stores into the other
-GPUs' memory. So there is nothing separate to overlap, and no collective to
-measure. In our fake-process-group runs those loads and stores land in local
-HBM, so the measured DistMoE time already includes moving the bytes, just at
-HBM speed (8 TB/s) instead of NVLink's (about 900 GB/s per direction). We keep
-the measured time and add the difference:</p>
-<pre><code>bytes leaving a GPU = local tokens x 16 x 3,584 x 2 B x (EP - 1) / EP
-time per direction  = bytes / NVLink - bytes / HBM
-</code></pre>
-<p>Each token goes to 16 experts, and DistMoE sends it in Kimi K3's 3,584-wide
-latent, in bf16. With balanced routing, (EP - 1) / EP of those rows go to
-other GPUs. At 8K with FSDP 512 + EP 64, step by step:</p>
-<ul>
-<li><strong>Bytes:</strong> 8,192 x 16 x 3,584 x 2 B = 0.94 GB per MoE layer and
-  microbatch, of which 0.92 GB leave the GPU.</li>
-<li><strong>Time:</strong> 0.92 GB takes 1.03 ms over NVLink and 0.12 ms in HBM: 0.91 ms
-  more, per direction.</li>
-<li><strong>Passes:</strong> dispatch and combine, in the forward, the backward, and
-  DistMoE's recompute: 6 x 0.91 = 5.5 ms per MoE layer and microbatch.</li>
-<li><strong>Per step:</strong> 92 MoE layers x 4 microbatches x 5.5 ms = <strong>2.0 s</strong>.</li>
-</ul>
-<p>Profiles of a real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE
-about 1.7 s slower than our fake-process-group steps, so this simple term lands
-close. It is slightly pessimistic: DistMoE overlaps part of the transfer with
-its GEMMs, and we charge all of it.</p>
-<p>An EP group larger than an NVL domain is where it bites. With PP 4, each
-stage's 128 GPUs span two 64-GPU NVL domains, so half of each GPU's rows
-cross InfiniBand, at about 90 GB/s instead of 900: the same term comes to
-about <strong>12 s per step</strong> at 8K. That alone takes PP 4 out of contention in
-<a href="#sec-ranking">Section 5</a>.</p>
-<div class="rule" id="insight-latency-2"><div class="rule-label">Nugget</div><p>When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows.</p></div>
-
-<h3 id="sec-latency-2-2">4.2.2 Overlap Is Not Free</h3>
-
-<p>But in reality, "hides behind" does not mean free. An NCCL collective is a
-kernel: each of its channels is one thread block pinned to one SM, and every
-byte it moves is read from HBM on one GPU and written on another. So the
-overlapped compute gets fewer SMs and less memory bandwidth, and the collective
-itself slows down too. For SPMD collectives, every rank runs the kernel, so every GPU pays.</p>
-<p>We measured it on 16 GPUs connected by NVLink, as the GPUs of one 64-GPU NVL domain
-are (<a href="#sec-methodology-5">Appendix B.5</a>): each collective running back to back on a side stream
-while a GEMM, or a memory-bound kernel, runs on the main stream:</p>
-<div class="figure"><table class="dtable"><tr><th>1 GB collective</th><th>Bus bandwidth alone</th><th>NCCL SMs</th><th>GEMM slowdown</th><th>Memory-bound slowdown</th><th>Collective slowdown</th></tr>
-<tr><td>All-gather</td><td>635 GB/s</td><td>32</td><td>1.30x</td><td>1.29x</td><td>1.4-1.7x</td></tr>
-<tr><td>Reduce-scatter</td><td>639 GB/s</td><td>32</td><td>1.30x</td><td>1.23x</td><td>1.7x</td></tr>
-<tr><td>All-to-all</td><td>612 GB/s</td><td>32</td><td>1.30x</td><td>1.27x</td><td>1.8-2.2x</td></tr>
-</table></div>
-
-<ul>
-<li><strong>The slowdown follows the collective's share of the SMs.</strong> NCCL runs 32
-  channels (21% of the GPU's 152 SMs), and both the GEMM and the memory-bound
-  kernel run about 1.3x slower while a collective is active: close to the
-  1 / (1 - 0.21) = 1.27 that losing those SMs alone predicts.</li>
-<li><strong>The collective slows down as well</strong>, 1.4-2.2x when it shares the GPU with
-  compute. A collective that looks hidden by its solo time may not be.</li>
-</ul>
-<p>So an overlapped collective costs two penalties. With <i>t</i><sub>comm</sub>
-the collective's time alone, <i>t</i><sub>compute</sub> the time alone of the
-compute it hides behind, and the measured slowdowns (compute 1.3x; collective
-1.6x, the middle of the all-gather's and reduce-scatter's, the collectives
-FSDP runs):</p>
-<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>T</i><sub>overlap</sub></span><span class="f-eq">=</span><span class="f-rhs">min(1.6 &times; <i>t</i><sub>comm</sub>, 1.3 &times; <i>t</i><sub>compute</sub>)</span><span class="f-note">wall time the two run together, both slowed down</span></div><div class="f-row f-pen"><span class="f-lhs">Compute penalty</span><span class="f-eq">=</span><span class="f-rhs"><i>T</i><sub>overlap</sub> &minus; <i>T</i><sub>overlap</sub> / 1.3</span><span class="f-note">the extra time the overlapped compute took</span></div><div class="f-row f-pen"><span class="f-lhs">Collective penalty</span><span class="f-eq">=</span><span class="f-rhs">max(0, <i>t</i><sub>comm</sub> &minus; <i>T</i><sub>overlap</sub> / 1.6) &minus; max(0, <i>t</i><sub>comm</sub> &minus; <i>t</i><sub>compute</sub>)</span><span class="f-note">what is left of the collective after the compute ends, beyond what would be exposed anyway</span></div></div></div>
-
-<ul>
-<li><strong>Compute penalty</strong>: the compute runs 1.3x slower while the collective runs
-  alongside it.</li>
-<li><strong>Collective penalty</strong>: the collective runs 1.6x slower while it overlaps.
-  That is free as long as it still finishes within the compute (itself
-  stretched 1.3x); otherwise its remainder runs afterwards, alone and at full
-  speed. The last term, max(0, <i>t</i><sub>comm</sub> &minus;
-  <i>t</i><sub>compute</sub>), would be exposed even without any slowdown, so
-  the model counts it as plain exposed time.</li>
-</ul>
-<p>Two examples:</p>
-<div class="figure"><table class="dtable"><tr><th><i>t</i><sub>comm</sub></th><th><i>t</i><sub>compute</sub></th><th><i>T</i><sub>overlap</sub></th><th>Compute penalty</th><th>Collective penalty</th><th>Total</th></tr>
-<tr><td>1 ms</td><td>10 ms</td><td>1.60 ms</td><td>0.37 ms</td><td>0.00 ms</td><td><b>10.37 ms</b></td></tr>
-<tr><td>10 ms</td><td>10 ms</td><td>13.00 ms</td><td>3.00 ms</td><td>1.88 ms</td><td><b>14.88 ms</b></td></tr>
-</table></div>
-
-<p>In the first, the collective finishes at 1.6 ms, when the compute has done
-1.23 ms of its work: 0.37 ms of penalty. In the second, the compute finishes
-first, at 13 ms; the collective has done 8.13 ms of its work by then, and its
-last 1.88 ms run alone.</p>
-<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not.</p></div>
-
-<h3 id="sec-latency-2-3">4.2.3 Crossing NVL Domains</h3>
-
-<p>Only two kinds of traffic leave a 64-GPU NVL domain: <strong>FSDP's</strong> all-gathers
-and reduce-scatters without PP, which span all 512 GPUs, and <strong>PP's</strong> hops
-between stages, which sit in different NVL domains. Both go over InfiniBand.
-Each GPU of our cluster has two 400 Gb/s NICs, 100 GB/s per direction
-together, about 6x slower than NVLink collectives (about 640 GB/s); below, "a
-GPU's NIC" means both.</p>
-<p><strong>One rule covers both.</strong> FSDP gathers each weight from, and reduce-scatters
+<p>A collective's time on its own is its bytes over its link. Inside a 64-GPU NVL
+domain that link is NVLink: NCCL's collectives reach about 640 GB/s per GPU at
+large messages. Across NVL domains it is InfiniBand: each GPU of our cluster
+has two 400 Gb/s NICs, 100 GB/s per direction together (below, "a GPU's NIC"
+means both). Here is each parallelism's communication in turn.</p>
+<p><strong>TP</strong> all-gathers a layer's input before its column-parallel linears and
+reduce-scatters after its row-parallel ones: the microbatch's activations,
+tokens x 7,168 x 2 B, over NVLink. At 8K with TP 2 that is 117 MB, about
+0.12 ms per collective, and with the backward's pair about 0.5 ms per layer
+and microbatch.</p>
+<p><strong>CP</strong> runs MLA's Ulysses all-to-alls around attention and passes KDA's
+recurrent state between ranks, both over NVLink and small next to the layer.</p>
+<p><strong>PP</strong> sends each hop from one GPU to one GPU, so through one NIC: 90% of its
+line rate in our measurements, at any number of NVL domains. <a href="#sec-latency-3">Section 4.3</a>
+covers what a hop carries.</p>
+<p><strong>EP</strong> moves its tokens inside DistMoE's kernels, so it needs its own method
+(<a href="#sec-latency-2-2">Section 4.2.2</a>).</p>
+<p><strong>FSDP</strong> stays on NVLink inside a PP stage. Without PP it spans all 512 GPUs
+and crosses NVL domains, which is where its time goes.
+FSDP gathers each weight from, and reduce-scatters
 its gradient over, the GPUs that shard it: its <strong>FSDP group</strong>. NCCL runs these
 collectives as a ring through every GPU of the FSDP group: over NVLink inside
 an NVL domain, through NICs between NVL domains. An FSDP group with <i>k</i>
@@ -2051,27 +1976,118 @@ ring over 512 GPUs takes 511 sequential steps of a few microseconds each (we
 measured 2.2 us over NVLink, 6.5 us across InfiniBand), about 2 ms per
 collective however little data it moves. The expert gather, with less data,
 takes 2.5 times longer. Together the two take 13.9 ms, about as long as the
-layer's forward (13.9 ms with its memory-bound work), so they barely hide, and
-they slow that compute down the whole time. This is what holds FSDP 512 back
-in <a href="#sec-ranking">Section 5</a>.</p>
-<div class="rule" id="insight-latency-4"><div class="rule-label">Nugget</div><p>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.</p></div>
+layer's forward (13.9 ms with its memory-bound work), so they barely hide;
+and as <a href="#sec-latency-2-3">Section 4.2.3</a> shows, hiding is not free either. This is what holds
+FSDP 512 back in <a href="#sec-ranking">Section 5</a>.</p>
+<div class="rule" id="insight-latency-2"><div class="rule-label">Nugget</div><p>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.</p></div>
 
 <p>So the model times FSDP's collectives across NVL domains as:</p>
 <div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>n</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs in the FSDP group</span><span class="f-note">512 / TP for dense weights, 8 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>k</i></span><span class="f-eq">=</span><span class="f-rhs">number of GPUs of the FSDP group in each NVL domain</span><span class="f-note">so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard</span></div><div class="f-row f-def"><span class="f-lhs"><i>eff</i></span><span class="f-eq">=</span><span class="f-rhs">0.92 for <i>k</i> &gt; 1, 0.82 for <i>k</i> = 1</span><span class="f-note">the fraction of a NIC's line rate the ring reaches, as measured</span></div><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>setup</sub></span><span class="f-eq">=</span><span class="f-rhs">(<i>n</i> &minus; 1) &times; 4 &micro;s</span><span class="f-note">setup cost: the ring's n &minus; 1 sequential steps; we measured 2.2 &micro;s per step over NVLink and 6.5 &micro;s across InfiniBand, and a ring over 8 NVL domains is mostly NVLink steps</span></div><div class="f-row f-pen"><span class="f-lhs"><i>t</i><sub>comm</sub></span><span class="f-eq">=</span><span class="f-rhs">bytes &times; (<i>n</i> &minus; 1) / <i>n</i> / min(NVLink, <i>k</i> &times; 100 GB/s &times; <i>eff</i>) + <i>t</i><sub>setup</sub></span><span class="f-note">the transfer, plus the setup cost</span></div></div></div>
 
-<p>While they overlap compute, they slow it down like collectives inside an NVL
-domain (measured with NVL domains of 8: about 1.3x on the compute, 1.7x on the collective),
-with the same formulas as in <a href="#sec-latency-2-2">Section 4.2.2</a>.</p>
-<p><strong>PP's hops</strong> go from one GPU to one GPU, so through one NIC: 90% of its line
-rate in our measurements, at any number of NVL domains. The NIC moves the data
-itself, so the hop costs the compute little: NCCL takes one SM per side, and
-GEMMs on both the sending and the receiving GPU slow down about 1.1x
-(memory-bound work barely at all; we charge 1.1x on all of it). Whether a hop's time
-ends up on the critical path depends on the pipeline schedule: with plain
-1F1B it mostly does, with interleaving it mostly does not (<a href="#sec-latency-3">Section 4.3</a>). Either
-way, the compute that runs meanwhile pays the penalty of <a href="#sec-latency-2-2">Section 4.2.2</a>
-at 1.1x (the hop's own slowdown, at most 1.2x, we leave out):</p>
+<h3 id="sec-latency-2-2">4.2.2 EP&#x27;s Dispatch and Combine</h3>
+
+<p>EP needs its own method. DistMoE has no NCCL all-to-all to time: it moves the
+tokens inside its grouped-GEMM kernels, as loads and stores into the other
+GPUs' memory. So there is nothing separate to overlap, and no collective to
+measure. In our fake-process-group runs those loads and stores land in local
+HBM, so the measured DistMoE time already includes moving the bytes, just at
+HBM speed (8 TB/s) instead of NVLink's (about 900 GB/s per direction). We keep
+the measured time and add the difference:</p>
+<pre><code>bytes leaving a GPU = local tokens x 16 x 3,584 x 2 B x (EP - 1) / EP
+time per direction  = bytes / NVLink - bytes / HBM
+</code></pre>
+<p>Each token goes to 16 experts, and DistMoE sends it in Kimi K3's 3,584-wide
+latent, in bf16. With balanced routing, (EP - 1) / EP of those rows go to
+other GPUs. At 8K with FSDP 512 + EP 64, step by step:</p>
+<ul>
+<li><strong>Bytes:</strong> 8,192 x 16 x 3,584 x 2 B = 0.94 GB per MoE layer and
+  microbatch, of which 0.92 GB leave the GPU.</li>
+<li><strong>Time:</strong> 0.92 GB takes 1.03 ms over NVLink and 0.12 ms in HBM: 0.91 ms
+  more, per direction.</li>
+<li><strong>Passes:</strong> dispatch and combine, in the forward, the backward, and
+  DistMoE's recompute: 6 x 0.91 = 5.5 ms per MoE layer and microbatch.</li>
+<li><strong>Per step:</strong> 92 MoE layers x 4 microbatches x 5.5 ms = <strong>2.0 s</strong>.</li>
+</ul>
+<p>Profiles of a real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE
+about 1.7 s slower than our fake-process-group steps, so this simple term lands
+close. It is slightly pessimistic: DistMoE overlaps part of the transfer with
+its GEMMs, and we charge all of it.</p>
+<p>An EP group larger than an NVL domain is where it bites. With PP 4, each
+stage's 128 GPUs span two 64-GPU NVL domains, so half of each GPU's rows
+cross InfiniBand, at about 90 GB/s instead of 900: the same term comes to
+about <strong>12 s per step</strong> at 8K. That alone takes PP 4 out of contention in
+<a href="#sec-ranking">Section 5</a>.</p>
+<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows.</p></div>
+
+<h3 id="sec-latency-2-3">4.2.3 Overlap Is Not Free</h3>
+
+<p>But in reality, "hides behind" does not mean free. An NCCL collective is a
+kernel: each of its channels is one thread block pinned to one SM, and every
+byte it moves is read from HBM on one GPU and written on another. So the
+overlapped compute gets fewer SMs and less memory bandwidth, and the collective
+itself slows down too. For SPMD collectives, every rank runs the kernel, so every GPU pays.</p>
+<p>We measured it on 16 GPUs connected by NVLink, as the GPUs of one 64-GPU NVL domain
+are (<a href="#sec-methodology-5">Appendix B.5</a>): each collective running back to back on a side stream
+while a GEMM, or a memory-bound kernel, runs on the main stream:</p>
+<div class="figure"><table class="dtable"><tr><th>1 GB collective</th><th>Bus bandwidth alone</th><th>NCCL SMs</th><th>GEMM slowdown</th><th>Memory-bound slowdown</th><th>Collective slowdown</th></tr>
+<tr><td>All-gather</td><td>635 GB/s</td><td>32</td><td>1.30x</td><td>1.29x</td><td>1.4-1.7x</td></tr>
+<tr><td>Reduce-scatter</td><td>639 GB/s</td><td>32</td><td>1.30x</td><td>1.23x</td><td>1.7x</td></tr>
+<tr><td>All-to-all</td><td>612 GB/s</td><td>32</td><td>1.30x</td><td>1.27x</td><td>1.8-2.2x</td></tr>
+</table></div>
+
+<ul>
+<li><strong>The slowdown follows the collective's share of the SMs.</strong> NCCL runs 32
+  channels (21% of the GPU's 152 SMs), and both the GEMM and the memory-bound
+  kernel run about 1.3x slower while a collective is active: close to the
+  1 / (1 - 0.21) = 1.27 that losing those SMs alone predicts.</li>
+<li><strong>The collective slows down as well</strong>, 1.4-2.2x when it shares the GPU with
+  compute. A collective that looks hidden by its solo time may not be.</li>
+</ul>
+<p>So an overlapped collective costs two penalties. With <i>t</i><sub>comm</sub>
+the collective's time alone, <i>t</i><sub>compute</sub> the time alone of the
+compute it hides behind, and the measured slowdowns (compute 1.3x; collective
+1.6x, the middle of the all-gather's and reduce-scatter's, the collectives
+FSDP runs):</p>
+<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>T</i><sub>overlap</sub></span><span class="f-eq">=</span><span class="f-rhs">min(1.6 &times; <i>t</i><sub>comm</sub>, 1.3 &times; <i>t</i><sub>compute</sub>)</span><span class="f-note">wall time the two run together, both slowed down</span></div><div class="f-row f-pen"><span class="f-lhs">Compute penalty</span><span class="f-eq">=</span><span class="f-rhs"><i>T</i><sub>overlap</sub> &minus; <i>T</i><sub>overlap</sub> / 1.3</span><span class="f-note">the extra time the overlapped compute took</span></div><div class="f-row f-pen"><span class="f-lhs">Collective penalty</span><span class="f-eq">=</span><span class="f-rhs">max(0, <i>t</i><sub>comm</sub> &minus; <i>T</i><sub>overlap</sub> / 1.6) &minus; max(0, <i>t</i><sub>comm</sub> &minus; <i>t</i><sub>compute</sub>)</span><span class="f-note">what is left of the collective after the compute ends, beyond what would be exposed anyway</span></div></div></div>
+
+<ul>
+<li><strong>Compute penalty</strong>: the compute runs 1.3x slower while the collective runs
+  alongside it.</li>
+<li><strong>Collective penalty</strong>: the collective runs 1.6x slower while it overlaps.
+  That is free as long as it still finishes within the compute (itself
+  stretched 1.3x); otherwise its remainder runs afterwards, alone and at full
+  speed. The last term, max(0, <i>t</i><sub>comm</sub> &minus;
+  <i>t</i><sub>compute</sub>), would be exposed even without any slowdown, so
+  the model counts it as plain exposed time.</li>
+</ul>
+<p>Two examples:</p>
+<div class="figure"><table class="dtable"><tr><th><i>t</i><sub>comm</sub></th><th><i>t</i><sub>compute</sub></th><th><i>T</i><sub>overlap</sub></th><th>Compute penalty</th><th>Collective penalty</th><th>Total</th></tr>
+<tr><td>1 ms</td><td>10 ms</td><td>1.60 ms</td><td>0.37 ms</td><td>0.00 ms</td><td><b>10.37 ms</b></td></tr>
+<tr><td>10 ms</td><td>10 ms</td><td>13.00 ms</td><td>3.00 ms</td><td>1.88 ms</td><td><b>14.88 ms</b></td></tr>
+</table></div>
+
+<p>In the first, the collective finishes at 1.6 ms, when the compute has done
+1.23 ms of its work: 0.37 ms of penalty. In the second, the compute finishes
+first, at 13 ms; the collective has done 8.13 ms of its work by then, and its
+last 1.88 ms run alone.</p>
+<p><strong>Across NVL domains</strong>, FSDP's collectives slow the compute down the same way
+(measured with NVL domains of 8: about 1.3x on the compute, 1.7x on the
+collective), with the same formulas.</p>
+<p><strong>PP's hops</strong> cost the compute little: the NIC moves the data itself, so NCCL
+takes one SM per side, and GEMMs on both the sending and the receiving GPU slow
+down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it).
+Whether a hop's time ends up on the critical path depends on the pipeline
+schedule: with plain 1F1B it mostly does, with interleaving it mostly does not
+(<a href="#sec-latency-3">Section 4.3</a>). Either way, the compute that runs meanwhile pays the same
+penalty at 1.1x (the hop's own slowdown, at most 1.2x, we leave out):</p>
 <div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>hop</sub></span><span class="f-eq">=</span><span class="f-rhs">bytes / (0.9 &times; 100 GB/s) = bytes / 90 GB/s</span><span class="f-note">a hop's time: one GB200 NIC at 90% of its line rate, as measured</span></div><div class="f-row f-def"><span class="f-lhs"><i>T</i><sub>overlap</sub></span><span class="f-eq">=</span><span class="f-rhs">min(<i>t</i><sub>hop</sub>, 1.1 &times; <i>t</i><sub>compute</sub>)</span><span class="f-note">the hop's time, whenever the GPU has compute to run</span></div><div class="f-row f-pen"><span class="f-lhs">Compute penalty</span><span class="f-eq">=</span><span class="f-rhs"><i>T</i><sub>overlap</sub> &minus; <i>T</i><sub>overlap</sub> / 1.1</span><span class="f-note">on the sending and the receiving GPU alike</span></div></div></div>
+
+<p>TP and CP are charged the way TorchTitan runs them: TP with its eager async TP
+linears (<code>AsyncTensorParallelTransform</code>), which overlap three of TP's four
+collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
+run in sequence with attention. <a href="#sec-ranking-5">Section 5.5</a> asks what overlapping the rest
+would change.</p>
+<div class="rule" id="insight-latency-4"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not.</p></div>
 
 <h2 id="sec-latency-3">4.3 Pipelines: Hops and Schedules</h2>
 
@@ -2524,7 +2540,7 @@ points to an inaccuracy in the model.</p>
 <hr class="section-sep">
 <h1 id="sec-insights">Appendix A: Insights</h1>
 
-<ol class="insights"><li>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 304 GB per GPU for the two layers in flight (242 GB of gradients plus 61.8 GB of compute weights), more than a GPU holds, before counting a single activation. <a href="#insight-memory-1">(Section 3)</a></li><li>PP makes ZeRO-1 affordable. The persistent shards stay at 1/512, but everything ZeRO-1 keeps unsharded for the whole step, the compute weights and the gradients, shrinks to one stage's worth. That is how PP avoids FSDP's per-microbatch communication, and why TorchTitan's FSDP defaults to ZeRO-1 under PP. <a href="#insight-memory-2">(Section 3)</a></li><li>Offloading is free as long as it hides behind compute, and that free budget is best spent on the bytes most expensive to recompute. <a href="#insight-memory-3">(Section 3)</a></li><li>With linear attention, CP communicates far less than TP. A linear-attention layer like KDA hands only a small recurrent state to the other CP ranks, however long the sequence, while TP communicates activations around every dense layer. <a href="#insight-memory-4">(Section 3)</a></li><li>Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast. <a href="#insight-latency-1">(Section 4)</a></li><li>When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows. <a href="#insight-latency-2">(Section 4)</a></li><li>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not. <a href="#insight-latency-3">(Section 4)</a></li><li>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC. <a href="#insight-latency-4">(Section 4)</a></li><li>Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs. <a href="#insight-ranking-1">(Section 5)</a></li><li>Interleaving shrinks the bubble by about <code>v</code> and its extra work in flight hides the hops, at the price of memory; but once chunks shrink to a layer or two, the imbalance between them brings the bubble back. <a href="#insight-ranking-2">(Section 5)</a></li><li>TP or CP depends on how often the weights move. When FSDP gathers every layer every microbatch, TP wins: it shrinks the dense weights that dominate FSDP's traffic once EP has split the experts. When the weights move once per step (ZeRO-1 under PP), TP's advantage is gone, and with async TP hiding most of its communication, the two come out even. <a href="#insight-ranking-3">(Section 5)</a></li></ol>
+<ol class="insights"><li>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 304 GB per GPU for the two layers in flight (242 GB of gradients plus 61.8 GB of compute weights), more than a GPU holds, before counting a single activation. <a href="#insight-memory-1">(Section 3)</a></li><li>PP makes ZeRO-1 affordable. The persistent shards stay at 1/512, but everything ZeRO-1 keeps unsharded for the whole step, the compute weights and the gradients, shrinks to one stage's worth. That is how PP avoids FSDP's per-microbatch communication, and why TorchTitan's FSDP defaults to ZeRO-1 under PP. <a href="#insight-memory-2">(Section 3)</a></li><li>Offloading is free as long as it hides behind compute, and that free budget is best spent on the bytes most expensive to recompute. <a href="#insight-memory-3">(Section 3)</a></li><li>With linear attention, CP communicates far less than TP. A linear-attention layer like KDA hands only a small recurrent state to the other CP ranks, however long the sequence, while TP communicates activations around every dense layer. <a href="#insight-memory-4">(Section 3)</a></li><li>Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast. <a href="#insight-latency-1">(Section 4)</a></li><li>Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC. <a href="#insight-latency-2">(Section 4)</a></li><li>When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows. <a href="#insight-latency-3">(Section 4)</a></li><li>Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not. <a href="#insight-latency-4">(Section 4)</a></li><li>Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs. <a href="#insight-ranking-1">(Section 5)</a></li><li>Interleaving shrinks the bubble by about <code>v</code> and its extra work in flight hides the hops, at the price of memory; but once chunks shrink to a layer or two, the imbalance between them brings the bubble back. <a href="#insight-ranking-2">(Section 5)</a></li><li>TP or CP depends on how often the weights move. When FSDP gathers every layer every microbatch, TP wins: it shrinks the dense weights that dominate FSDP's traffic once EP has split the experts. When the weights move once per step (ZeRO-1 under PP), TP's advantage is gone, and with async TP hiding most of its communication, the two come out even. <a href="#insight-ranking-3">(Section 5)</a></li></ol>
 <hr class="section-sep">
 <h1 id="sec-methodology">Appendix B: Methodology</h1>
 
@@ -2836,7 +2852,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 <aside class="fit-tree" aria-hidden="true"><svg class="fit-tree-svg" viewBox="0 0 300 454" width="300" role="img" aria-label="which configs fit their weight footprint in one GPU so far"><text x="0" y="14" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">What fits so far</text><text x="0" y="28" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">per GPU vs 288 GB: weights, then + activations</text><g class="ft-row ft-over" data-step="dp"><rect class="ft-hl" x="-4" y="32" width="308" height="26" rx="5" fill="transparent"/><text x="4" y="50" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Data parallel</text><title>Data parallel: 33.4 TB per GPU, over 288 GB</title><text x="206" y="50" font-size="12" fill="#e34948" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">✗ 33.4 TB</text><rect x="214" y="41" width="56" height="8" rx="4" fill="#e1e0d9"/><rect x="214" y="41" width="56.0" height="8" rx="4" fill="#e34948"/><text x="274" y="50" font-size="12" fill="#e34948" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">»</text></g><g class="ft-row ft-over" data-step="zero1"><rect class="ft-hl" x="-4" y="62" width="308" height="26" rx="5" fill="transparent"/><path d="M4 52 V76 H16" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="20" y="80" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">ZeRO-1</text><title>ZeRO-1: 14.0 TB per GPU, over 288 GB</title><text x="206" y="80" font-size="12" fill="#e34948" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">✗ 14.0 TB</text><rect x="214" y="71" width="56" height="8" rx="4" fill="#e1e0d9"/><rect x="214" y="71" width="56.0" height="8" rx="4" fill="#e34948"/><text x="274" y="80" font-size="12" fill="#e34948" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">»</text></g><g class="ft-row ft-over" data-step="tp"><rect class="ft-hl" x="-4" y="92" width="308" height="26" rx="5" fill="transparent"/><path d="M20 82 V106 H32" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="36" y="110" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+ EP 64 + TP</text><title>+ EP 64 + TP: TP 1 603 GB; TP 2 450 GB; TP 4 374 GB; TP 8 336 GB</title><circle cx="164" cy="105" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="164" y="109" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text><circle cx="190" cy="105" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="190" y="109" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2</text><circle cx="216" cy="105" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="216" y="109" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="242" cy="105" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="242" y="109" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text></g><g class="ft-row ft-fit" data-step="tp"><rect class="ft-hl" x="-4" y="122" width="308" height="26" rx="5" fill="transparent"/><path d="M20 82 V136 H32" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="36" y="140" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+ EP 128 + TP</text><title>+ EP 128 + TP: TP 1 496 GB; TP 2 343 GB; TP 4 267 GB; TP 8 229 GB</title><circle cx="164" cy="135" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="164" y="139" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text><circle cx="190" cy="135" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="190" y="139" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2</text><circle cx="216" cy="135" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="216" y="139" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="242" cy="135" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="242" y="139" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text></g><g class="ft-row ft-fit" data-step="pp"><rect class="ft-hl" x="-4" y="152" width="308" height="26" rx="5" fill="transparent"/><path d="M20 82 V166 H32" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="36" y="170" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+ PP</text><title>+ PP: TP 4 164 GB; TP 8 119 GB; TP 16 95.9 GB</title><circle cx="164" cy="165" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="164" y="169" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="190" cy="165" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="190" y="169" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text><circle cx="216" cy="165" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="216" y="169" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text></g><g class="ft-row ft-fit" data-step="acts"><rect class="ft-hl" x="-4" y="182" width="308" height="26" rx="5" fill="transparent"/><path d="M36 172 V196 H48" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="52" y="200" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">acts, 8K</text><title>acts, 8K: TP 4 275 GB; TP 8 279 GB; TP 16 272 GB</title><circle cx="164" cy="195" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="164" y="199" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="190" cy="195" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="190" y="199" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text><circle cx="216" cy="195" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="216" y="199" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text></g><g class="ft-row ft-over" data-step="acts"><rect class="ft-hl" x="-4" y="212" width="308" height="26" rx="5" fill="transparent"/><path d="M36 172 V226 H48" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="52" y="230" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">acts, 32K</text><title>acts, 32K: TP 4 2.88 TB; TP 8 2.88 TB; TP 16 2.88 TB</title><circle cx="164" cy="225" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="164" y="229" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4</text><circle cx="190" cy="225" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="190" y="229" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text><circle cx="216" cy="225" r="7" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="216" y="229" font-size="9" fill="#e34948" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text></g><g class="ft-row ft-fit" data-step="acts"><rect class="ft-hl" x="-4" y="242" width="308" height="26" rx="5" fill="transparent"/><path d="M36 172 V256 H48" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="52" y="260" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">acts, 32K CP4</text><title>acts, 32K CP4: TP 8 279 GB; TP 16 272 GB</title><circle cx="164" cy="255" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="164" y="259" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8</text><circle cx="190" cy="255" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="190" y="259" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16</text></g><g class="ft-row ft-over" data-step="zero2"><rect class="ft-hl" x="-4" y="272" width="308" height="26" rx="5" fill="transparent"/><path d="M4 52 V286 H16" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="20" y="290" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">ZeRO-2</text><title>ZeRO-2: 3.15 TB per GPU, over 288 GB</title><text x="206" y="290" font-size="12" fill="#e34948" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">✗ 3.15 TB</text><rect x="214" y="281" width="56" height="8" rx="4" fill="#e1e0d9"/><rect x="214" y="281" width="56.0" height="8" rx="4" fill="#e34948"/><text x="274" y="290" font-size="12" fill="#e34948" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">»</text></g><g class="ft-row ft-over" data-step="zero3"><rect class="ft-hl" x="-4" y="302" width="308" height="26" rx="5" fill="transparent"/><path d="M4 52 V316 H16" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="20" y="320" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">ZeRO-3 / FSDP</text><title>ZeRO-3 / FSDP: 378 GB per GPU, over 288 GB</title><text x="206" y="320" font-size="12" fill="#e34948" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">✗ 378 GB</text><rect x="214" y="311" width="56" height="8" rx="4" fill="#e1e0d9"/><rect x="214" y="311" width="56.0" height="8" rx="4" fill="#e34948"/><text x="274" y="320" font-size="12" fill="#e34948" text-anchor="start" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">»</text></g><g class="ft-row ft-fit" data-step="ep"><rect class="ft-hl" x="-4" y="332" width="308" height="26" rx="5" fill="transparent"/><path d="M20 322 V346 H32" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="36" y="350" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+ EP 64</text><title>+ EP 64: 86.5 GB per GPU, fits 288 GB</title><text x="206" y="350" font-size="12" fill="#008300" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">✓ 86.5 GB</text><rect x="214" y="341" width="56" height="8" rx="4" fill="#e1e0d9"/><rect x="214" y="341" width="16.8" height="8" rx="4" fill="#008300"/></g><g class="ft-row ft-fit" data-step="acts"><rect class="ft-hl" x="-4" y="362" width="308" height="26" rx="5" fill="transparent"/><path d="M36 352 V376 H48" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="52" y="380" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">acts, 8K</text><title>acts, 8K: TP 1 287 GB; TP C2 284 GB; TP C4 255 GB; TP T2 284 GB; TP T4 284 GB</title><circle cx="164" cy="375" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="164" y="379" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text><circle cx="190" cy="375" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="190" y="379" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">C2</text><circle cx="216" cy="375" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="216" y="379" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">C4</text><circle cx="242" cy="375" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="242" y="379" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">T2</text><circle cx="268" cy="375" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="268" y="379" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">T4</text></g><g class="ft-row ft-fit" data-step="acts"><rect class="ft-hl" x="-4" y="392" width="308" height="26" rx="5" fill="transparent"/><path d="M36 352 V406 H48" fill="none" stroke="#e1e0d9" stroke-width="1.5"/><text x="52" y="410" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">acts, 32K</text><title>acts, 32K: TP 1 263 GB; TP C2 275 GB; TP C4 279 GB; TP T2 285 GB; TP T4 273 GB</title><circle cx="164" cy="405" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="164" y="409" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1</text><circle cx="190" cy="405" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="190" y="409" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">C2</text><circle cx="216" cy="405" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="216" y="409" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">C4</text><circle cx="242" cy="405" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="242" y="409" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">T2</text><circle cx="268" cy="405" r="7" fill="#008300" stroke="#008300" stroke-width="1.5"/><text x="268" y="409" font-size="9" fill="#ffffff" text-anchor="middle" font-weight="700" font-family="system-ui, -apple-system, Segoe UI, sans-serif">T4</text></g><circle cx="6" cy="434" r="5" fill="#008300"/><text x="15" y="438" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">fits</text><circle cx="52" cy="434" r="5" fill="#fcfcfb" stroke="#e34948" stroke-width="1.5"/><text x="61" y="438" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">over (dots: degree; C = CP, T = TP)</text></svg></aside>
-<p class="foot">Draft built 2026-11-29 13:25 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-11-29 13:28 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <script>
 // context toggle: show each context-dependent chart at the selected context
