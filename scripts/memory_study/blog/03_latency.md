@@ -208,12 +208,19 @@ means both). Here is each parallelism's communication in turn.
 
 **TP** all-gathers a layer's input before its column-parallel linears and
 reduce-scatters after its row-parallel ones: the microbatch's activations,
-tokens x 7,168 x 2 B, over NVLink. At 8K with TP 2 that is 117 MB, about
-0.12 ms per collective, and with the backward's pair about 0.5 ms per layer
-and microbatch.
+tokens x 7,168 x 2 B. Its collectives stay inside an NVL domain, so their time
+is the bytes each GPU moves, (TP - 1) / TP of the activation, over the measured
+NVLink bandwidth at that message size. NCCL reaches 640 GB/s only for large
+messages, so we read the measured curve rather than a flat number. At 8K with
+TP 2, the activation is 117 MB: each GPU moves 59 MB at about 500 GB/s,
+0.12 ms per collective, and with the backward's pair about 0.5 ms per layer and
+microbatch. A TP group of 2 to 8 GPUs makes the ring's few steps negligible,
+unlike FSDP's 512-GPU ring below.
 
 **CP** runs MLA's Ulysses all-to-alls around attention and passes KDA's
-recurrent state between ranks, both over NVLink and small next to the layer.
+recurrent state between ranks. They also stay inside an NVL domain and are
+timed the same way: bytes over the measured NVLink bandwidth at that size.
+Both are small next to the layer.
 
 **PP** sends each hop from one GPU to one GPU, so through one NIC: 90% of its
 line rate in our measurements, at any number of NVL domains. [[latency.3]]

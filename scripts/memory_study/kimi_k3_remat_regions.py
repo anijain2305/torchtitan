@@ -189,6 +189,23 @@ if int(os.environ.get("KIMI_K3_CP", "1")) > 1 or int(os.environ.get("KIMI_K3_PP"
     from torchtitan.components.optim.optimizer import OptimizersContainer as _Opt
 
     _Opt.step = lambda self, *a, **kw: None
+    if os.environ.get("KIMI_K3_NAN_PROBE") == "1":
+        # Debug: report which parameters' gradients are non-finite on this rank
+        # (the first layers and modules to go bad), instead of updating.
+        def _probe_step(self, *a, **kw):
+            bad = []
+            for part in self.model_parts:
+                for name, prm in part.named_parameters():
+                    g = prm.grad
+                    if g is None:
+                        continue
+                    g = g.to_local() if hasattr(g, "to_local") else g
+                    if not torch.isfinite(g).all():
+                        bad.append(name)
+            rank = int(os.environ.get("RANK", "0"))
+            print(f"NANPROBE rank {rank}: {len(bad)} non-finite grads; first: {bad[:6]}", flush=True)
+
+        _Opt.step = _probe_step
 
 # KIMI_K3_INVENTORY_PLAIN=1: no instrumentation (CUDA-graphed runs; event
 # timing inside a graph capture is not meaningful).
