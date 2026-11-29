@@ -121,9 +121,10 @@ Every config sits on the flat part. The split configs that use TP all run at
   43% at 8K. The reason is how many rows each expert gets.
 
 Each GPU holds 896 / EP experts, and every token goes to 16 of them, so each
-expert gets `local tokens x 16 / (896 / EP)` rows. That, not the token count,
-is what sets the expert kernels' efficiency: DistMoE at EP 32 and at EP 64
-falls on one curve (so does the bare grouped GEMM).
+expert gets `local tokens x 16 / (896 / EP)` rows. At the same tokens per GPU,
+EP 32 gives each expert half the rows of EP 64, and its kernels run slower
+(left). Against rows per expert, the two fall on one curve (right): rows per
+expert, not the token count, is what sets the expert kernels' efficiency.
 
 ::: figure rows-per-expert-chart
 
