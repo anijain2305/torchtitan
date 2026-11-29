@@ -76,3 +76,34 @@ aggregate NIC bandwidth (0.92 x 4 x line rate). For the study's GB200 setup
 NVLink-bound, not InfiniBand-bound; the step-time model now uses
 `min(NVLink, GPUs per domain x NIC x 0.92)` for collectives across domains and
 `0.90 x NIC` for PP hops.
+
+## Kimi K3 PP 8 runs (2026-11-28/29): real PP, fake SPMD
+
+Scripts: `kimi_pp/` (`submit.sh` packs `msl_titan` + this branch's torchtitan,
+the memory-study harness, the synthetic long-docs dataset and the study's
+pure-Python `dist_moe` / `torch_remat` / `attn_gym`; `run_kimi_pp.sh` runs one
+config per job on 2 hosts = 8 PP ranks with `--comm-backend real_pp_fake_spmd`;
+`collect.py <job>` writes `bench/pp_sweep/<run>.json`).
+
+| Job | Configs | Result |
+|---|---|---|
+| raw-sh-zwz06dqf | 8K no split | missing `outputs/synthetic/long_docs.json` (now shipped) |
+| raw-sh-qrkkbswx | 8K no split, 8K TP 2 | **8K no split OK** (8 ranks); TP 2 at +35% DistMoE buffer OOM on rank 0 |
+| raw-sh-xn79p4rj | 8K no split, TP 2, v 4 | device-side asserts (all hops forced onto IB, see below) |
+| raw-sh-rvvmxnxd | 8K CP 2, 32K CP 4, 32K TP 4 | IBV_WC_RETRY_EXC_ERR, hangs, rendezvous timeouts |
+| raw-sh-mhq1h2zk, raw-sh-m76lsx4p | 32K TP 4, 8K CP 2, 32K CP 4 | 32K TP 4 crashed at step 4 (illegal instruction); 32K CP 4 hung; 8K CP 2 lost to the rendezvous cascade |
+
+Pitfalls:
+- The cluster env's PyTorch nightly (2026-10-30, newest cu130 aarch64) lacks
+  `FSDPCommContext.reduce_scatter_states` before FSDP's lazy init, which the PP
+  schedule reaches: shim in `kimi_k3_remat_regions.py`.
+- Forcing same-host hops through the NIC loopback (`NCCL_P2P_DISABLE=1`,
+  `NCCL_SHM_DISABLE=1`) gave IB retry errors, hangs and device asserts: same-host
+  hops now use NVLink, hops between hosts InfiniBand (`NCCL_MNNVL_ENABLE=0`).
+- Several configs in one job cascade: if one host's run times out, the other
+  starts the next config and times out at rendezvous. One config per job.
+- The profiled step runs about 2x slower (step 2: 1,269 tokens/s per GPU, 25.8 s;
+  profiled step 3: 620): take step times from unprofiled steps, kernel times from
+  the profiled one. A 4th step crashed (illegal instruction) in 32K TP 4: 3 steps.
+- Trace breakdowns: NCCL send/recv kernels (hops, including waiting) get their
+  own class, and `fwd_bwd_busy_no_nccl_s` excludes them.

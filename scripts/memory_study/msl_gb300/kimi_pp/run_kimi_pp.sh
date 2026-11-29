@@ -5,9 +5,11 @@
 cd "$(dirname "$0")"; source ./gpu_env.sh
 WS=$PWD; cd titan
 export PYTHONPATH=$WS/pylib:$PWD:$PWD/scripts/memory_study:$PYTHONPATH PYTORCH_ALLOC_CONF=expandable_segments:True NCCL_DEBUG=WARN
-# Every hop on InfiniBand, as between NVL domains on the target cluster (stages
-# on one host would otherwise use NVLink).
-export NCCL_MNNVL_ENABLE=0 NCCL_P2P_DISABLE=1 NCCL_SHM_DISABLE=1
+# Hops between hosts on InfiniBand (no multi-host NVLink). Hops between stages on
+# one host stay on NVLink: forcing them through the NIC loopback
+# (NCCL_P2P_DISABLE / NCCL_SHM_DISABLE) gave IBV_WC_RETRY_EXC_ERR completions,
+# hangs and device-side asserts here (jobs raw-sh-xn79p4rj, raw-sh-rvvmxnxd).
+export NCCL_MNNVL_ENABLE=0
 export TRITON_LIBCUDA_PATH=/tmp/nvdrv LIBRARY_PATH=/tmp/nvdrv${LIBRARY_PATH:+:$LIBRARY_PATH}
 BIN=$(dirname "$(command -v python)")
 export CC=$BIN/aarch64-conda-linux-gnu-gcc CXX=$BIN/aarch64-conda-linux-gnu-g++
@@ -30,6 +32,7 @@ for n in $names; do
       --comm-backend real_pp_fake_spmd > /tmp/run_$name.log 2>&1
   echo "=== $name exit $? node $NODE_RANK"
   sed 's/\x1b\[[0-9;]*m//g' /tmp/run_$name.log | grep -E "step: *[0-9]+ |OutOfMemory|Error|Traceback" | grep -v Warning | cut -c1-300 | tail -8
+  sed 's/\x1b\[[0-9;]*m//g' /tmp/run_$name.log | grep -E -m6 -B2 -A6 "Assertion|device-side assert" | cut -c1-300
   for tr in $(ls outputs/profiling/$name/iteration_*/rank*_trace.json.gz 2>/dev/null | sort -V); do
     r=$(basename $tr | sed 's/rank\([0-9]*\)_trace.json.gz/\1/')
     python $WS/print_result.py "$name" "$r" "$tr" "$NODE_RANK" /tmp/logs_$name $((NN * 4)) 2>&1 | tail -1
