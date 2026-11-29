@@ -1465,6 +1465,60 @@ def greedy_fit(ctx: str, cp: int, tp: int, pp: int, v: int = 1, zero1: bool = Fa
     return {"states": states, "pick": pick, "back": back, "final": final, "offload": offload}
 
 
+# Configs whose measured run at the greedy pick ran out of memory, and the
+# DistMoE buy-back measured to fit (bench/pick_sweep): (context, CP, TP, PP,
+# sequences per microbatch) -> buy-back. 8K CP 2: the estimate is anchored on
+# CP's step-1 peak, and later steps hold more. 8K with 2 sequences: its estimate
+# is borrowed from 32K CP 2 (same tokens per GPU), 16 GiB low.
+_BUYBACK_CAP = {("8K", 2, 1, 1, 1): 0.45, ("8K", 1, 1, 1, 2): 0.10}
+
+
+def greedy_fit_row(ctx: str, cp: int, tp: int, pp: int, v: int = 1, mb: int = 1, zero1: bool = False) -> dict:
+    """greedy_fit for one row of 3.5 (rows with mb > 1 sequences per microbatch
+    borrow the row with the same tokens per GPU), with the buy-back capped where
+    the measured run needed less (_BUYBACK_CAP)."""
+    src = FIT_MICROBATCH[(ctx, cp, mb)] if mb > 1 else (ctx, cp, tp, pp)
+    g = dict(greedy_fit(*src, v=v, zero1=zero1))
+    cap = _BUYBACK_CAP.get((ctx, cp, tp, pp, mb))
+    if cap is not None and g["back"] > cap:
+        tokens = (8192 if src[0] == "8K" else 32768) / (src[1] * src[2])
+        inflight = _pp_inflight_share(src[3], v) if src[3] > 1 else 1.0
+        g["final"] -= (g["back"] - cap) * inflight * _distmoe_keep_bytes(tokens) / 2**30
+        g["back"] = cap
+    return g
+
+
+def _compute_scale(ctx: str, cp: int, tp: int, mb: int = 1) -> float:
+    """Measured over modeled compute (forward + backward GPU time) of the FSDP
+    512 + EP 64 config with this split, each at its greedy pick
+    (bench/pick_sweep: fake-process-group steps on one GPU). PP and ZeRO-1 rows
+    use the FSDP run with the same split (ZeRO-1 TP 8: TP 4's). Splits without a
+    measured run borrow the same split at the other context, then (for CP) a
+    measured CP run, then the same context's no-split run."""
+    tp_run = 4 if tp == 8 else tp
+    other = "32K" if ctx == "8K" else "8K"
+    # the same split here, then the same split at the other context, then any CP
+    # run if this split has CP (CP's kernels are what differ), then no split here
+    tries = [(ctx, cp, tp_run, mb), (ctx, cp, tp_run, 1), (other, cp, tp_run, 1)]
+    if cp > 1:
+        tries += [(c, k, 1, 1) for c in (ctx, other) for k in (2, 4)]
+    tries.append((ctx, 1, 1, 1))
+    for c, k, t, m in tries:
+        name = f"pick_{c.lower()}_cp{k}_tp{t}" + ("_mb2" if m > 1 else "")
+        path = _Path(__file__).resolve().parent / "bench" / "pick_sweep" / f"{name}.json"
+        if path.exists():
+            return _compute_scale_of(c, k, t, m, _json.loads(path.read_text())["fwd_bwd_busy_s"])
+    return 1.0
+
+
+@_functools.lru_cache(maxsize=None)
+def _compute_scale_of(ctx: str, cp: int, tp: int, mb: int, measured_s: float) -> float:
+    import kimi_k3_step_time as st
+    g = greedy_fit_row(ctx, cp, tp, 1, mb=mb)
+    d = st.StepModel().step(st.Config(ctx, 1, cp, tp, rows=mb, async_tp=ASYNC_TP, **greedy_policy(g)))["detail"]
+    return measured_s / (d["compute"] + d["recompute"] + d["offload"] + d["memory"] + d["weight_prep"])
+
+
 def greedy_policy(g: dict) -> dict:
     """The step model's remat settings (kimi_k3_step_time.Config) of a greedy
     pick: what it recomputes, the share of MoE layers whose DistMoE keeps its
@@ -1519,7 +1573,7 @@ def fit_configs_table(kind: str = "fsdp", context: str | None = None) -> str:
                                     [f"FSDP {dp * cp}", f"EP {64 if pp == 1 else 512 // pp}"]))
         if mb > 1:
             label += f", {mb} sequences per microbatch"
-        g = greedy_fit(*(FIT_MICROBATCH[(ctx, cp, mb)] if mb > 1 else (ctx, cp, tp, pp)), v=v, zero1=zero1)
+        g = greedy_fit_row(ctx, cp, tp, pp, v=v, mb=mb, zero1=zero1)
         cells, done = "", False
         inline = lambda t: f' <span class="subi">{t}</span>' if t else ""
         for key, val, e, note in g["states"]:
@@ -3064,18 +3118,18 @@ def _rank_configs(ctx: str) -> list:
         if c_ != ctx:
             continue
         if pp == 1:
-            out.append((f"FSDP {512 // tp}, EP 64", "fsdp", 1, 1, cp, tp, 1, False, greedy_fit(ctx, cp, tp, 1)))
+            out.append((f"FSDP {512 // tp}, EP 64", "fsdp", 1, 1, cp, tp, 1, False, greedy_fit_row(ctx, cp, tp, 1)))
             for (mc, mcp, mb), src in FIT_MICROBATCH.items():
                 if (mc, mcp, 1, 1) == (ctx, cp, tp, pp):
                     out.append((f"FSDP {512 // tp}, EP 64, {mb} sequences per microbatch", "fsdp", 1, 1, cp, tp, mb,
-                                False, greedy_fit(*src)))
+                                False, greedy_fit_row(ctx, cp, tp, 1, mb=mb)))
             continue
         for v in (1, 2, 4):
-            g = greedy_fit(ctx, cp, tp, pp, v)
+            g = greedy_fit_row(ctx, cp, tp, pp, v)
             sched = "1F1B" if v == 1 else f"interleaved v = {v}"
             out.append((f"PP {pp}, {sched}, EP {512 // pp}", "pp", pp, v, cp, tp, 1, False, g))
     for tp in (4, 8):
-        out.append((f"ZeRO-1, EP 128", "zero1", 1, 1, 1, tp, 1, True, greedy_fit(ctx, 1, tp, 1, zero1=True)))
+        out.append((f"ZeRO-1, EP 128", "zero1", 1, 1, 1, tp, 1, True, greedy_fit_row(ctx, 1, tp, 1, zero1=True)))
     return [x for x in out if x[-1]["pick"] is not None]
 
 
@@ -3108,7 +3162,7 @@ def _ranked(ctx: str, transports: str = "titan", overlap_tp_cp: bool = False) ->
         trs = [None] if P == 1 else ["chain" if v == 1 else "cache"] + (["direct"] if transports == "all" else [])
         for tr in trs:
             r = m.step(st.Config(ctx, P, cp, tp, v, tr, rows=mb, zero1=zero1, async_tp=ASYNC_TP,
-                                 **greedy_policy(g)))
+                                 compute_scale=_compute_scale(ctx, cp, tp, mb), **greedy_policy(g)))
             split = ", ".join(x for x in (f"CP {cp}" if cp > 1 else "", f"TP {tp}" if tp > 1 else "") if x)
             name = fam + (f" ({tr})" if tr == "direct" else "") + (f", {split}" if split else "")
             rows.append({"name": name, "P": P, "v": v, "transport": tr, "cp": cp, "tp": tp, "kind": kind,
@@ -3328,10 +3382,11 @@ def _greedy_config(ctx: str, P: int, cp: int, tp: int, v: int = 1, transport: st
     it does not fit)."""
     import kimi_k3_step_time as st
 
-    g = greedy_fit(ctx, cp, tp, P, v)
+    g = greedy_fit_row(ctx, cp, tp, P, v)
     if g["pick"] is None:
         return None, g
-    return st.Config(ctx, P, cp, tp, v, transport, async_tp=ASYNC_TP, **greedy_policy(g)), g
+    return st.Config(ctx, P, cp, tp, v, transport, async_tp=ASYNC_TP, compute_scale=_compute_scale(ctx, cp, tp),
+                     **greedy_policy(g)), g
 
 
 def transport_compare_table() -> str:

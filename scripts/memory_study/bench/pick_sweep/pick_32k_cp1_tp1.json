@@ -1,0 +1,34 @@
+{
+ "trace": "/home/anijain/local/torchtitan/outputs/profiling/sweep2_pick_32k_cp1_tp1/iteration_3/rank0_trace.json.gz",
+ "fwd_bwd_span_s": 21.450732658203126,
+ "fwd_bwd_busy_s": 20.185127861328127,
+ "optimizer_span_s": 2.26012294921875,
+ "optimizer_busy_s": 0.4405082978515625,
+ "fwd_bwd_by_class_s": {
+  "Dense GEMM bf16": 7.685042478000004,
+  "DistMoE grouped GEMM (+fused dispatch/combine)": 5.476278655000003,
+  "MLA": 2.073905081,
+  "Other elementwise, casts, reductions": 1.9142888689999968,
+  "KDA": 1.3370794850000014,
+  "Attention residuals": 1.0057022530000008,
+  "FSDP buffer copies": 0.4236527100000002,
+  "Norms (RMSNorm, L2)": 0.20831118899999976,
+  "MXFP8 quantize": 0.08208155700000001
+ },
+ "fwd_bwd_by_detailed_class_s": {
+  "Dense GEMM bf16": 7.685042478000004,
+  "DistMoE grouped GEMM": 5.476278655000003,
+  "MLA (incl. cuDNN helpers)": 2.9497318359999998,
+  "KDA (incl. gates)": 1.443558291000001,
+  "Attention residuals: mix": 0.7400079040000009,
+  "Elementwise: adds, accumulation": 0.42714358699999877,
+  "FSDP buffer copies": 0.4236527100000002,
+  "DistMoE helpers": 0.3167128130000001,
+  "Attention residuals: stack concat": 0.22635271399999998,
+  "Norms (RMSNorm, L2)": 0.20831118899999976,
+  "Elementwise: other": 0.14682534200000075,
+  "MXFP8 quantize": 0.08208155700000001,
+  "Elementwise: casts": 0.07249766799999997,
+  "Loss": 0.008145533
+ }
+}

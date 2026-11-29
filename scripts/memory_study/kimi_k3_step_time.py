@@ -182,7 +182,9 @@ class Config:
     async_tp: TorchTitan's eager async TP linears (AsyncTensorParallelTransform)
     on the projections it converts (in Kimi K3 the attention output projection
     and the shared expert's w13 / w2), plus recomputing the attention input's
-    all-gather (attention.tp_gather) instead of keeping its output."""
+    all-gather (attention.tp_gather) instead of keeping its output.
+    compute_scale: multiplies every compute and memory-bound time, so the
+    config's total compute matches its measured fake-process-group step."""
 
     def __init__(
         self,
@@ -201,6 +203,7 @@ class Config:
         offload=False,
         zero1=False,
         async_tp=False,
+        compute_scale=1.0,
     ):
         d = bf._data()
         self.ctx, self.P, self.cp, self.tp = ctx, P, cp, tp
@@ -212,6 +215,7 @@ class Config:
         self.T = bf.CTX_TOKENS[ctx]
         self.remat, self.dm_keep, self.offload, self.zero1 = remat, dm_keep, offload, zero1
         self.async_tp = async_tp and tp > 1
+        self.compute_scale = compute_scale
         self.ep = NUM_GPUS // P if P > 1 else 128 if zero1 else 64
         self.Tm = (
             rows * self.T // cp
@@ -440,7 +444,7 @@ class StepModel:
         out["recompute"] = ((r_dense if c.remat == "full" else 0.0) + (r_attn if c.remat != "none" else 0.0)
                             + (1 - c.dm_keep) * r_dm)
         out["offload"] = off
-        return out
+        return {k: v * c.compute_scale for k, v in out.items()}
 
     def memory_bound(self, c):
         """Memory-bound seconds per GPU per step at the measured bandwidths:
@@ -451,7 +455,7 @@ class StepModel:
         # layer calls the GPU makes (its layers x the microbatches it processes)
         calls = NUM_LAYERS / c.P * c.M
         per_layer_mb = sum(t.values()) / calls
-        return per_layer_mb, once
+        return per_layer_mb * c.compute_scale, once * c.compute_scale
 
     def _memory_bound_parts(self, c):
         """Memory-bound seconds per step by class at the measured bandwidths:
@@ -721,7 +725,7 @@ class StepModel:
                 / c.tp
                 / (bf._interp(self.lm, c.Tm) * 1e12)
             )
-            out["compute"] += t
+            out["compute"] += t * c.compute_scale
         return out
 
     # ------------------------------------------------------------ step
