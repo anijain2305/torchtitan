@@ -2073,8 +2073,8 @@ def rows_per_expert_chart() -> str:
     fake-process-group steps at EP 64 (the FSDP 512 sweep) and EP 32
     (bench/ep32_sweep), one line per EP and context (solid 8K, dashed 32K: at
     the same tokens, 32K runs half the microbatches and comes out about 2
-    points higher). Under the axis: the configs of 3.5 at each token count,
-    and the rows per expert (local tokens x 16 / experts per GPU) of each EP.
+    points higher). Under the axis: the rows per expert (local tokens x 16 /
+    experts per GPU) of each EP.
     log2 x axis."""
     import math as _m
     import re
@@ -2093,7 +2093,7 @@ def rows_per_expert_chart() -> str:
         by.setdefault((32, d["context"]), {}).setdefault(d["local_tokens"], []).append(flops / d["fwd_bwd_by_class_s"][cls] / MXFP8_PEAK)
     meas = {key: sorted((tl, sum(v) / len(v)) for tl, v in pts.items()) for key, pts in by.items()}
     colors = {64: "#eb6834", 32: "#2a78d6"}
-    w, h, l, r, t, bt = 700, 400, 128, 34, 24, 240
+    w, h, l, r, t, bt = 700, 368, 128, 34, 24, 240
     xmin, xmax = 1700, 20000
     X = lambda v: l + (w - l - r) * (_m.log2(v) - _m.log2(xmin)) / (_m.log2(xmax) - _m.log2(xmin))
     ylo, yhi = 0.38, 0.52
@@ -2108,9 +2108,7 @@ def rows_per_expert_chart() -> str:
         out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
         out.append(_text(X(v), bt + 16, f"{v // 1024}K", 11, INK2, "middle", weight=600))
     out.append(_text((l + w - r) / 2, bt + 32, "local tokens per microbatch on a GPU (rows per rank), log2 axis", 10, MUTED, "middle"))
-    rows_lines = [("8K configs", {2048: "CP 4 / TP 4", 4096: "CP 2 / TP 2", 8192: "no split"}, MUTED),
-                  ("32K configs", {8192: "CP 4 / TP 4", 16384: "CP 2 / TP 2"}, MUTED),
-                  ("rows/expert, EP 64", {v: f"{v * 16 * 64 / NUM_EXPERTS / 1000:.1f}K" for v in ticks}, colors[64]),
+    rows_lines = [("rows/expert, EP 64", {v: f"{v * 16 * 64 / NUM_EXPERTS / 1000:.1f}K" for v in ticks}, colors[64]),
                   ("rows/expert, EP 32", {v: f"{v * 16 * 32 / NUM_EXPERTS / 1000:.1f}K" for v in ticks}, colors[32])]
     for k, (name, m, c) in enumerate(rows_lines):
         y = bt + 54 + 16 * k

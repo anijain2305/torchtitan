@@ -129,22 +129,13 @@ Let's look at DistMoE's efficiency for both EPs. The x-axis is tokens per rank
 
 ::: figure rows-per-expert-chart
 
+- **At 8K, EP 64 beats EP 32**, by 3 points at 2K local tokens, shrinking to
+  under half a point at 8K local tokens. Efficiency plateaus at roughly 4,700
+  rows per expert.
+- **At 32K, every config gets at least 4,700 rows per expert**, so both EPs
+  sit on the plateau, within a point of each other.
 
-
-- **At 8K, EP 32 is 3 points below EP 64 at 2K and 4K tokens**: its experts
-  get half the rows. The gap closes as the tokens grow: within a point at 8K
-  tokens, and at 32K (8K to 16K tokens) both sit at 48-49%.
-- **The plateau is about 47% at 8K and 49% at 32K.** At the same local tokens
-  the 32K runs come out about 2 points higher, for both EPs; we have not
-  isolated why. That counts only matmul FLOPs, while DistMoE's kernels also do
-  the SwiGLU, the routing weights, and the dispatch and combine, forward and
-  backward. For comparison, TorchTitan's plain path with torchao's MXFP8
-  grouped GEMM reaches 33% at the same shapes, before the token permutation
-  and the SwiGLU.
-- **Below about 4,700 rows per expert, efficiency falls**: 43-45% at 2,300
-  rows and 40% at 1,200 (EP 32 at 8K with TP 4).
-
-> NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP at the same tokens halves each expert's rows, the same hit as CP 2 or TP 2. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.
+> NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.
 
 **Attention.** MLA reaches 42-45% of bf16 peak at 8K and 52-53% at 32K: its
 softmax costs time but no matmul FLOPs, and fewer heads per GPU barely matter.
