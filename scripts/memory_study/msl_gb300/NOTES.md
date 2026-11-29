@@ -92,6 +92,17 @@ config per job on 2 hosts = 8 PP ranks with `--comm-backend real_pp_fake_spmd`;
 | raw-sh-xn79p4rj | 8K no split, TP 2, v 4 | device-side asserts (all hops forced onto IB, see below) |
 | raw-sh-rvvmxnxd | 8K CP 2, 32K CP 4, 32K TP 4 | IBV_WC_RETRY_EXC_ERR, hangs, rendezvous timeouts |
 | raw-sh-mhq1h2zk, raw-sh-m76lsx4p | 32K TP 4, 8K CP 2, 32K CP 4 | 32K TP 4 crashed at step 4 (illegal instruction); 32K CP 4 hung; 8K CP 2 lost to the rendezvous cascade |
+| raw-sh-p6lvbrd9 | 8K TP 2 (+25% buffer) | **OK**, 8 ranks; unprofiled step 42.5 s |
+| raw-sh-pkv3hdbw, raw-sh-g5r06bzb | 8K interleaved v 4 | task killed (exit 137) before the first step, twice; not run |
+| raw-sh-z79nztdv | 32K TP 4 | **OK**, 8 ranks; unprofiled step 29.3 s |
+| raw-sh-hv62ht0g | 8K CP 2 | illegal memory access (fake CP, as on one GPU); 32K CP 4 not retried |
+| raw-sh-bjgpf4v9 | 8K no split (rerun with the NCCL / step-time fields) | **OK**, 8 ranks; unprofiled step 25.8-26.6 s |
+
+Kernels match the local build (cluster nightly vs local `13552b6`, per layer-microbatch,
+PP 8 rank 3 vs FSDP 8K): KDA, norms, DistMoE, DistMoE helpers within 1%, the
+attention-residual mix 0.72 vs 0.78 s (dense GEMMs and MLA differ with the remat).
+The NIC-loopback errors may have been symptoms of crashes rather than the cause:
+8K CP 2 logged the same IB retry errors after its peer died, with same-host hops on NVLink.
 
 Pitfalls:
 - The cluster env's PyTorch nightly (2026-10-30, newest cu130 aarch64) lacks
