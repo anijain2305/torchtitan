@@ -1,53 +1,44 @@
 # Ranking
 
-And finally without further ado, these are the configs of [[memory.5]] that fit in memory, ranked by step time
-from the model of [[latency]]. For PP, each bar shows the rank that sets the
-pace, usually the last (it also runs the LM head). Hover a row for its numbers,
-or click it to pin them (Unpin or Esc releases). Toggle for 32K at the top right for 32K numbers.
+And finally, without further ado: these are the configs of [[memory.5]] that
+fit in memory, ranked by step time from the model of [[latency]]. For PP, each
+bar shows the rank that sets the pace, usually the last (it also runs the LM
+head). Hover a row for its numbers, or click it to pin them (Unpin or Esc
+releases). The toggle at the top right switches to 32K.
 
 ::: figure ranking-chart
 
 First, the winners:
 
-- **At 8K, interleaved PP 8 at `v = 4` leads.** The TP/CP split that buys back some of the remat/offload does not really offset the TP/CP introduced communications/overhead.
+- **At 8K, interleaved PP 8 at `v = 4` leads.** A TP or CP split buys back
+  some remat and offload, but not enough to pay for the communication and
+  overhead it adds.
 - **At 32K, FSDP 512 without a split wins** (23.7 s): 1.6 s ahead of FSDP 256
-  with TP 2 (25.3 s), and 2.3 s ahead of the best PP, PP 8 interleaved at
-  `v = 4` with TP 4 or CP 4 (26.0 s).
+  with TP 2 (25.3 s), and 2.3 s ahead of the best PP config.
 
-But the chart holds much more than the winners, so let's go through what it
-says, one question at a time.
+Let's look deeper into these rankings, and see whether what we learned explains
+them.
 
-## Why FSDP 512 Without PP Falls Behind
+## The FSDP Conundrum: Behind at 8K, Ahead at 32K
 
 At 8K, even the best FSDP 512 config, with 2 sequences per microbatch, is 2.5 s
-behind the leader, and the others fare much worse. Why?
+behind the leader, and the others fare much worse (click the FSDP + EP 64
+family to see only the FSDP configs). Why?
 
 - **Overlap is not free.** FSDP's collectives almost hide behind each layer's
-  compute, but hiding them means running alongside nearly all of it, and
-  slowing it down the whole time. On top comes the weight prep (copying the
-  gathered weights, quantizing the experts), which FSDP repeats every
-  microbatch and PP's ZeRO-1 does once per step.
-- **Less remat buys FSDP little.** The compute that remat no longer replays was
-  what hid FSDP's collectives. At 8K, the greedy pick saves 2.5 s of compute
-  over full remat, but only 1.2 s of the step: the rest comes back as exposed
-  communication and overlap penalties. Halving the microbatches helps more:
-  with 2 sequences per microbatch, FSDP gathers half as often, and is 1.7 s
-  faster even though it needs full remat.
-- **CP and TP make it much worse.** They multiply the microbatches, and that
-  exposes the communication from both sides: each microbatch has fewer tokens,
-  so less compute to hide behind, and there are more of them, so more
-  all-gathers and reduce-scatters. At CP 4, a layer's forward takes about a
-  third of the time its all-gather does.
-- **TP is less bad than CP.** Both sit at the bottom of the ranking, but TP also
-  splits the dense weights, so FSDP has less to gather.
+  compute, but they take about as long as the compute they hide behind, so
+  they slow it down nearly the whole time. Weight prep makes it worse: FSDP
+  repeats it every microbatch, while ZeRO-1 does it once per step.
+- **CP and TP make it much worse.** They multiply the microbatches: each one
+  has less compute but the same FSDP communication and weight prep, so more of
+  FSDP's communication is exposed.
 
-At 32K, FSDP 512 wins, which may be surprising at first. Without a split, a
-32K step is a single microbatch per GPU, so FSDP gathers and reduce-scatters
-each layer once per step, as ZeRO-1 does, and full remat with the block inputs
-offloaded fits ([[memory.5]]). What is left is the overlap penalty of that one
-round, under a second. PP, on the other hand, now pays for its split: CP 4 to
-fit, exposed CP and a bigger bubble. FSDP 256 with TP 2 follows, 1.6 s
-behind: each microbatch still has long attention to hide behind.
+At 32K, FSDP 512 wins because **the step is just one microbatch**: FSDP gathers
+each layer once per step, as ZeRO-1 does, and the long sequence gives it more
+compute to hide behind. All that is left is a 0.6 s overlap penalty. PP, on the
+other hand, now needs CP 4 or TP 4 to fit. That exposes 0.6-1.4 s of CP or TP
+communication, at least FSDP 512's whole penalty, and adds a 1.2 s bubble on
+top.
 
 ## Why PP 8 Wins Over PP 16 and PP 4
 
