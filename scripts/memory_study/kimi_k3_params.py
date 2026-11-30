@@ -429,7 +429,7 @@ def report_buffers(model: torch.nn.Module) -> None:
 # ---------------------------------------------------------------------------
 # Persistent state: weights, gradients, optimizer states
 # ---------------------------------------------------------------------------
-# Copied from _dist_muon_optimizer in torchtitan_recipes/tests/models/kimi_k3.py
+# Copied from dist_muon_optimizer in torchtitan_recipes/models/kimi_k3.py
 # (importing it needs torchvision for the recipe's multimodal collator). The
 # OptimizersContainer matches with re.search, first match wins: DistMuon takes
 # the matrix projections, AdamW (pattern ".*") everything else.

@@ -69,10 +69,8 @@ from torchtitan.models.kimi_k3 import build_model_config
 from torchtitan.observability.metrics import MetricsProcessor
 from torchtitan.trainer import Trainer
 from torchtitan_recipes.data import c4_document_capacity
-from torchtitan_recipes.tests.models.kimi_k3 import (
-    _dist_muon_optimizer,
-    _KimiK3TrainerConfig,
-)
+from torchtitan_recipes.models.kimi_k3 import dist_muon_optimizer
+from torchtitan_recipes.tests.models.kimi_k3 import _KimiK3TrainerConfig
 
 # Only the recipe import needs them; later find_spec("torchvision") checks (e.g.
 # Hugging Face datasets) must keep seeing torchvision as absent.
@@ -177,7 +175,7 @@ def _kimi_k3(
         optim=Optim.Config(
             # DistMuon rejects TP; TP runs (forward + backward studies only) use AdamW
             optimizer=(
-                _dist_muon_optimizer(
+                dist_muon_optimizer(
                     model_config, muon_lr=8e-4, adamw_lr=8e-4, parallelism=parallelism
                 )
                 if parallelism.tensor_parallel_degree <= 1
@@ -267,14 +265,16 @@ def kimi_k3_fsdp_ep64_8k_distmoe() -> Trainer.Config:
 def _profiled(config: Trainer.Config, name: str) -> Trainer.Config:
     """Profile the last of the 4 steps (after warmup) into
     outputs/profiling/<name>, for a per-op-class breakdown of one step."""
-    from torchtitan.observability.profiler import Profiler
+    from torchtitan.observability.profiler import (
+        KinetoTraceProfiler,
+        MemorySnapshotProfiler,
+        Profiler,
+    )
 
     config.profiler = Profiler.Config(
-        enable_profiling=True,
-        save_traces_folder=f"profiling/{name}",
-        profile_freq=4,
-        profiler_warmup=2,
-        profiler_active=1,
+        trace=KinetoTraceProfiler.Config(
+            save_folder=f"profiling/{name}", freq=4, warmup=2, active=1
+        )
     )
     return config
 
@@ -473,7 +473,11 @@ def _memory_study(
     from torchtitan.models.common.attention.mla import MLAAttention
     from torchtitan.models.common.attention.kda import InnerKDA
     from torchtitan.models.common.dist_moe.runtime import DistMoeRuntime
-    from torchtitan.observability.profiler import Profiler
+    from torchtitan.observability.profiler import (
+        KinetoTraceProfiler,
+        MemorySnapshotProfiler,
+        Profiler,
+    )
 
     transforms = []
     if cp:
@@ -506,9 +510,9 @@ def _memory_study(
         config, [DistMoeTransform(expert_precision=EXPERT_PRECISION)]
     )
     config.profiler = Profiler.Config(
-        enable_memory_snapshot=True,
-        memory_snapshot_freq=3,
-        save_memory_snapshot_folder=f"memory_snapshot/{name}",
+        memory_snapshot=MemorySnapshotProfiler.Config(
+            save_folder=f"memory_snapshot/{name}", freq=3
+        )
     )
     return _long_documents(config)
 
@@ -636,21 +640,23 @@ def _perf(
     """The memory-study config with CUDA graphs on (no CPU launch gaps) and the
     last of 4 steps profiled into outputs/profiling/perf_<name>, for the
     whole-step comparison with the roofline."""
-    from torchtitan.observability.profiler import Profiler
+    from torchtitan.observability.profiler import (
+        KinetoTraceProfiler,
+        MemorySnapshotProfiler,
+        Profiler,
+    )
 
     _register_kda_metadata_pytree()
     config = _memory_study(name, seq_len, parallelism, cp=cp)
     config.training.steps = 4
     config.training.disable_accelerator_graphs = False
     config.profiler = Profiler.Config(
-        enable_profiling=True,
-        save_traces_folder=f"profiling/perf_{name}",
-        profile_freq=4,
-        profiler_warmup=2,
-        profiler_active=1,
-        enable_memory_snapshot=True,
-        memory_snapshot_freq=4,
-        save_memory_snapshot_folder=f"memory_snapshot/perf_{name}",
+        trace=KinetoTraceProfiler.Config(
+            save_folder=f"profiling/perf_{name}", freq=4, warmup=2, active=1
+        ),
+        memory_snapshot=MemorySnapshotProfiler.Config(
+            save_folder=f"memory_snapshot/perf_{name}", freq=4
+        ),
     )
     return config
 
@@ -693,10 +699,8 @@ def perf_fsdp_ep64_32k_cp2_eager() -> Trainer.Config:
     profiled: per-class kernel time is still comparable with the model."""
     config = perf_fsdp_ep64_32k_cp2()
     config.training.disable_accelerator_graphs = True
-    config.profiler.save_traces_folder = "profiling/perf_fsdp_ep64_32k_cp2_eager"
-    config.profiler.enable_memory_snapshot = (
-        False  # the eager 32K step is near the GPU's limit
-    )
+    config.profiler.trace.save_folder = "profiling/perf_fsdp_ep64_32k_cp2_eager"
+    config.profiler.memory_snapshot = None  # the eager 32K step is near the GPU's limit
     return config
 
 
@@ -802,8 +806,8 @@ def optim_timing_8k() -> Trainer.Config:
     _time_dist_muon_steps()
     config = _sweep(8192, 1, 1)
     config.training.steps = 8
-    config.profiler.enable_profiling = False
-    config.profiler.enable_memory_snapshot = False
+    config.profiler.trace = None
+    config.profiler.memory_snapshot = None
     return config
 
 
@@ -813,5 +817,5 @@ def optim_timing_pp4_8k() -> Trainer.Config:
     _time_dist_muon_steps()
     config = mem_pp4_8k()
     config.training.steps = 5
-    config.profiler.enable_memory_snapshot = False
+    config.profiler.memory_snapshot = None
     return config

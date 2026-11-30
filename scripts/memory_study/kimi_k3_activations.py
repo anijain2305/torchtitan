@@ -44,14 +44,15 @@ from torch.multiprocessing.reductions import StorageWeakRef
 from torchtitan.components.loss import cross_entropy_loss
 from torchtitan.config.parallelism import ParallelismConfig
 from torchtitan.config.transform import (
-    MXFP8GroupedLinearConverter,
-    MXFP8LinearConverter,
+    MXFP8GroupedLinearTransform,
+    MXFP8LinearTransform,
 )
+from torchtitan.config.transform.apply import transform_model_config_
 from torchtitan.distributed.activation_remat import (
     DefaultActivationRematConfig,
     FullActivationRematConfig,
 )
-from torchtitan.distributed.local_compile import apply_local_compile
+from torchtitan.distributed.local_compile import LocalCompileConfig
 from torchtitan.models.kimi_k3 import build_model_config
 
 LAYER_RE = re.compile(r"^layers\.(\d+)(?:\.|$)")
@@ -182,23 +183,22 @@ def run(
     # the router and lm_head are not MXFP8 targets.
     # mxfp8="all": every converted linear saves its backward input in MXFP8;
     # mxfp8="bf16": TorchTitan's conservative default, linears save bf16.
-    converters = None
+    cfg = build_model_config(
+        flavor,
+        attn_backend=attn_backend,
+        parallelism=ParallelismConfig(),
+    )
     if mxfp8 != "off":
-        converters = [
-            MXFP8LinearConverter.Config(
+        transforms = [
+            MXFP8LinearTransform(
                 fqns=MXFP8_LINEARS,
                 linears_saving_inputs_for_backward_in_mxfp8=(
                     MXFP8_LINEARS if mxfp8 == "all" else []
                 ),
             ),
-            MXFP8GroupedLinearConverter.Config(),
+            MXFP8GroupedLinearTransform(),
         ]
-    cfg = build_model_config(
-        flavor,
-        attn_backend=attn_backend,
-        converters=converters,
-        parallelism=ParallelismConfig(),
-    )
+        cfg = transform_model_config_(cfg, transforms)
     if attn_res == "triton":
         # The fused Triton attention residual (torchtitan_recipes override): it
         # reads the block stack and the partial sum directly, so it saves no
@@ -245,10 +245,10 @@ def run(
             return real_compile(fn, **{**kwargs, "backend": fake_compile})
 
         with mock.patch.object(torch, "compile", compile_for_fake_tensors):
-            apply_local_compile(regions)
+            LocalCompileConfig(regions=regions).apply()
     else:
         torch._inductor.config.wrap_inductor_compiled_regions = fake
-        apply_local_compile(regions)
+        LocalCompileConfig(regions=regions).apply()
 
     # VarlenInnerAttention activates FlashAttention-4 on Blackwell, which needs
     # the flash_attn package. Under fake tensors no kernel runs: varlen_attn's

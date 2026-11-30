@@ -46,7 +46,7 @@ from torchtitan.distributed.activation_remat import (
     ActivationRematConfig,
     FullActivationRematConfig,
 )
-from torchtitan.observability.profiler import Profiler
+from torchtitan.observability.profiler import KinetoTraceProfiler, Profiler
 from torchtitan.trainer import Trainer
 
 # TODO: remove once the study's PyTorch build (13552b6, Nov 6) is newer than the
@@ -329,13 +329,18 @@ def remat_perf_8k(make=None) -> Trainer.Config:
     steps = os.environ.get("KIMI_K3_INVENTORY_STEPS")
     if steps:  # at 32K a GPU runs one microbatch per step
         config.training.steps = int(steps)
-        config.profiler = replace(config.profiler, profile_freq=int(steps))
+        if config.profiler.trace is not None:
+            config.profiler = replace(config.profiler, trace=replace(config.profiler.trace, freq=int(steps)))
     slot = os.environ.get("KIMI_K3_INVENTORY_DM_SLOT")  # DistMoE activation slot factor
     if slot:
         config.dist_moe_runtime = replace(config.dist_moe_runtime, activation_slot_capacity_factor=float(slot))
     prof = os.environ.get("KIMI_K3_INVENTORY_PROFILE", "remat_perf_8k")
-    config.profiler = replace(config.profiler, save_traces_folder=f"profiling/{prof}",
-                              enable_memory_snapshot=False)
+    config.profiler = replace(
+        config.profiler,
+        trace=None if config.profiler.trace is None
+        else replace(config.profiler.trace, save_folder=f"profiling/{prof}"),
+        memory_snapshot=None,
+    )
     return config
 
 
@@ -379,9 +384,11 @@ def remat_generic() -> Trainer.Config:
     if graphs:
         prof = os.environ.get("KIMI_K3_INVENTORY_PROFILE")
         if prof:
-            config.profiler = replace(config.profiler, enable_profiling=True,
-                                      save_traces_folder=f"profiling/{prof}", enable_memory_snapshot=False,
-                                      profile_freq=config.training.steps)
+            config.profiler = replace(
+                config.profiler,
+                trace=KinetoTraceProfiler.Config(save_folder=f"profiling/{prof}", freq=config.training.steps),
+                memory_snapshot=None,
+            )
     return config
 
 
@@ -421,12 +428,12 @@ def remat_regions_8k(make=None) -> Trainer.Config:
     prof = os.environ.get("KIMI_K3_INVENTORY_PROFILE")  # trace folder name: profile the last step
     if prof:
         last = config.training.steps
-        config.profiler = Profiler.Config(enable_profiling=True, save_traces_folder=f"profiling/{prof}",
-                                          profile_freq=last, profiler_active=1,
+        config.profiler = Profiler.Config(trace=KinetoTraceProfiler.Config(
+                                          save_folder=f"profiling/{prof}", freq=last, active=1,
                                           # KIMI_K3_PROFILE_WARMUP=0 for steps with many kernels (TP 4):
                                           # the warmup step fills the device event buffer, collection
                                           # stops early, and the profiled step comes out empty
-                                          profiler_warmup=int(os.environ.get("KIMI_K3_PROFILE_WARMUP", "1")))
+                                          warmup=int(os.environ.get("KIMI_K3_PROFILE_WARMUP", "1"))))
     else:
         config.profiler = Profiler.Config()
     return config
