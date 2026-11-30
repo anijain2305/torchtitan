@@ -394,11 +394,15 @@ and each would need its own model. We keep to two, both in TorchTitan:
 - **Interleaved 1F1B** splits each stage into `v` chunks to shrink the pipeline
   bubble, at the cost of holding more microbatches at a time.
 
-A pipeline's **bubble** is the time a stage sits idle. It comes from three
-places: the **warmup**, while the first microbatches travel down the pipeline
-and the later stages wait for work; the **cooldown**, while the last ones
-drain and the early stages have nothing left; and the **hops** in between,
-when a stage has to wait for its input to arrive from another one. We build up
+A pipeline's **bubble** is the time a stage sits idle. Some of it comes at the
+edges of the step: the **warmup**, while the first microbatches travel down the
+pipeline and the later stages wait for work, and the **cooldown**, while the
+last ones drain and the early stages have nothing left. The rest comes in the
+steady state: waiting on **hops**, when a stage's input has not arrived yet,
+and **uneven stages**, since the slowest stage sets the pace and the others
+idle the difference on every microbatch. (Real runs add more from routing
+imbalance and straggling GPUs; our model assumes balanced routing and leaves
+those out.) We build up
 the step time piece by piece, with `P` equal stages, `M` microbatches (not the
 GEMM rows `M` of [[latency.1]]), `t` one
 stage's forward and backward for one microbatch, and `h` one hop. (In the real
