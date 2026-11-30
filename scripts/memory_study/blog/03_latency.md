@@ -312,28 +312,26 @@ each GPU's rows to the other domain leave through its own NIC only, and
 InfiniBand is the bottleneck. Those 12 s alone take PP 4 out of contention in
 [[ranking]].
 
+That covers how we estimate each collective's time on its own.
+
 ### Overlap Is Not Free
 
-But in reality, "hides behind" does not mean free. An NCCL collective is a
-kernel: each of its channels is one thread block pinned to one SM, and every
-byte it moves is read from HBM on one GPU and written on another. So the
-overlapped compute gets fewer SMs and less memory bandwidth, and the collective
-itself slows down too. For SPMD collectives, every rank runs the kernel, so every GPU pays.
-
-We measured it on 16 GPUs connected by NVLink, as the GPUs of one 64-GPU NVL domain
-are ([[methodology.5]]): each collective running back to back on a side stream
-while a GEMM, or a memory-bound kernel, runs on the main stream:
+Training frameworks try hard to hide communication behind compute. But hidden
+does not mean free. As the all-gather example showed, a collective occupies SMs,
+which slows down the compute it overlaps, and the collective slows down too. We
+measured both on 16 GPUs connected by NVLink ([[methodology.5]]), overlapping
+each collective with a GEMM or a memory-bound kernel:
 
 ::: figure overlap-table
 
 - **The slowdown follows the collective's share of the SMs.** NCCL runs 32
   channels (21% of the GPU's 152 SMs), and both the GEMM and the memory-bound
-  kernel run about 1.3x slower while a collective is active: close to the
+  kernel run about 1.3x slower while a collective is active. This is close to the
   1 / (1 - 0.21) = 1.27 that losing those SMs alone predicts.
 - **The collective slows down as well**, 1.4-2.2x when it shares the GPU with
   compute. A collective that looks hidden by its solo time may not be.
 
-So an overlapped collective costs two penalties. With <i>t</i><sub>comm</sub>
+So an overlapped collective costs two penalties. We model them as follows. With <i>t</i><sub>comm</sub>
 the collective's time alone, <i>t</i><sub>compute</sub> the time alone of the
 compute it hides behind, and the measured slowdowns (compute 1.3x; collective
 1.6x, the middle of the all-gather's and reduce-scatter's, the collectives
@@ -345,7 +343,7 @@ FSDP runs):
   alongside it.
 - **Collective penalty**: the collective runs 1.6x slower while it overlaps.
   That is free as long as it still finishes within the compute (itself
-  stretched 1.3x); otherwise its remainder runs afterwards, alone and at full
+  stretched 1.3x). Otherwise its remainder runs afterwards, alone and at full
   speed. The last term, max(0, <i>t</i><sub>comm</sub> &minus;
   <i>t</i><sub>compute</sub>), would be exposed even without any slowdown, so
   the model counts it as plain exposed time.
@@ -355,31 +353,26 @@ Two examples:
 ::: figure overlap-examples
 
 In the first, the collective finishes at 1.6 ms, when the compute has done
-1.23 ms of its work: 0.37 ms of penalty. In the second, the compute finishes
+1.23 ms of its work (0.37 ms of penalty). In the second, the compute finishes
 first, at 13 ms; the collective has done 8.13 ms of its work by then, and its
 last 1.88 ms run alone.
 
-**Across NVL domains**, FSDP's collectives slow the compute down the same way
-(measured with NVL domains of 8: about 1.3x on the compute, 1.7x on the
-collective), with the same formulas.
+**Across NVL domains**, we ran the same experiment with FSDP's collectives and
+saw similar slowdowns (about 1.3x on the compute, 1.7x on the collective), so
+the same formulas hold.
 
-**PP's hops** cost the compute little: the NIC moves the data itself, so NCCL
+**PP's hops** cost less. The NIC moves the data itself, so NCCL
 takes one SM per side, and GEMMs on both the sending and the receiving GPU slow
-down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it).
-Whether a hop's time ends up on the critical path depends on the pipeline
-schedule: with plain 1F1B it mostly does, with interleaving it mostly does not
-([[latency.3]]). Either way, the compute that runs meanwhile pays the same
-penalty at 1.1x (the hop's own slowdown, at most 1.2x, we leave out):
+down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it):
 
 ::: figure hop-formulas
 
 TP and CP are charged the way TorchTitan runs them: TP with its eager async TP
 linears (`AsyncTensorParallelTransform`), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
-run in sequence with attention. [[ranking.5]] asks what overlapping the rest
-would change.
+run in sequence with attention.
 
-> INSIGHT: Hiding a collective is not free. While it overlaps compute, both run slower, so a model that only checks whether communication fits behind compute calls configs free that are not.
+> INSIGHT: Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.
 
 ## Pipelines: Hops and Schedules
 
