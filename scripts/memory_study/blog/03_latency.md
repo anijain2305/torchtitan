@@ -204,7 +204,7 @@ every rank holds every share:
 
 ::: figure ring-allgather-anim
 
-This view is simplified. Three details matter for timing it correctly.
+This view is simplified. Two details matter for timing it correctly.
 
 **Detail 1: many rings at once.** One ring cannot fill NVLink or InfiniBand, so
 NCCL runs many rings at once, called channels. It splits each rank's data into
@@ -250,14 +250,6 @@ NICs it can use. With <i>k</i> GPUs of the group in each NVL domain, it gets
 ::: figure ib-rule-formula
 
 > INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.
-
-**Detail 3: ring setup cost.** Each step of the ring also has a fixed cost
-before its data moves, paid once per collective however little data it moves.
-Fitted to our all-gathers on GB300, a step over NVLink costs about 1.2 &micro;s
-and a step that crosses InfiniBand about 38 &micro;s. So the crossings, not the
-ring's length, dominate: FSDP 512's dense ring (511 steps, 8 of them crossing
-InfiniBand) pays about 0.9 ms per collective, and an expert shard's ring (all 8
-steps crossing InfiniBand) about 0.3 ms.
 
 So the model times an all-gather, and a reduce-scatter, which runs the same
 ring, as:

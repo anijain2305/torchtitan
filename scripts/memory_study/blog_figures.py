@@ -2555,7 +2555,7 @@ def hop_formulas() -> str:
 
 def fsdp_ib_formula() -> str:
     """Time of an FSDP collective across NVLink domains: a ring per channel, one
-    NIC per ring at each domain boundary, plus the ring's sequential steps."""
+    NIC per ring at each domain boundary."""
     import kimi_k3_step_time as st
 
     tc, n, k = _v("t", "comm"), "<i>n</i>", "<i>k</i>"
@@ -2566,12 +2566,8 @@ def fsdp_ib_formula() -> str:
          "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "the fraction of a NIC's line rate the ring reaches, as measured"),
-        ("def", _v("t", "setup"),
-         f"({n} &minus; <i>D</i>) &times; {st.RING_STEP_NVLINK_S * 1e6:g} &micro;s + <i>D</i> &times; {st.RING_STEP_IB_S * 1e6:g} &micro;s",
-         "setup cost, once per collective: the ring's NVLink steps plus its <i>D</i> InfiniBand crossings, one per NVL domain it "
-         "spans; fitted to large all-gathers on GB300. FSDP 512: about 0.9 ms for the dense ring, 0.3 ms for an expert shard's"),
-        ("pen", tc, f"bytes &times; ({n} &minus; 1) / {n} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>) "
-                    f"+ {_v('t', 'setup')}", "the transfer, plus the setup cost"),
+        ("pen", tc, f"bytes &times; ({n} &minus; 1) / {n} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
+         "each GPU's share over the slower of NVLink and the group's NICs"),
     ]
     out = ['<div class="formulas">']
     for kind, lhs, rhs, note in rows:
