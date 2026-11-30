@@ -194,9 +194,10 @@ costs.
 First, the cluster as the network sees it. Its 512 GPUs form 8 NVL domains of
 64. Inside a domain, every GPU reaches every other over NVLink: NCCL's
 collectives reach about 640 GB/s per GPU at large messages. Between domains,
-traffic leaves through NICs: each GPU has two 400 Gb/s NICs, 100 GB/s per
-direction together (below, "a GPU's NIC" means both), and an InfiniBand fabric
-joins them all.
+traffic leaves through NICs into an InfiniBand fabric. Each GPU has two NICs of
+50 GB/s per direction; we combine them into one 100 GB/s NIC per GPU, so "a
+GPU's NIC" below means both. A domain has 64 of these links: 6.4 TB/s into the
+fabric when they all run together.
 
 ::: figure cluster-network
 
@@ -239,7 +240,7 @@ bottleneck:
 ::: figure nic-nvlink-anim
 
 We checked the rule on a GB300 cluster with NVL domains of 4 or 8 GPUs, joined
-by InfiniBand at the same 100 GB/s per GPU (one 800 Gb/s NIC each)
+by InfiniBand at the same 100 GB/s per GPU
 ([[methodology.5]]):
 
 ::: figure ib-rule-table

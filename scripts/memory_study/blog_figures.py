@@ -3901,32 +3901,65 @@ def _nvl_domain(out: list, x: float, y: float, gpu_fill, label: str, cell: float
 
 
 def cluster_network() -> str:
-    """Static: the cluster as the network sees it. 8 NVL domains of 64 GPUs;
-    NVLink inside a domain; every GPU's two NICs (100 GB/s per direction
-    together) into one InfiniBand fabric between domains."""
-    w, h = 720, 262
+    """Static: the cluster as the network sees it. 8 NVL domains of 64 GPUs,
+    NVLink inside a domain, and one NIC line per GPU (its two NICs combined,
+    100 GB/s per direction) into one InfiniBand fabric. An inset zooms in on
+    one GPU."""
+    w, h = 720, 372
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
-           'aria-label="512 GPUs in 8 NVL domains of 64, joined inside by NVLink and between domains by every GPU\'s NICs into an InfiniBand fabric">']
-    x0, y0, gap = 14.0, 30.0, 6.0
+           'aria-label="512 GPUs in 8 NVL domains of 64. Inside a domain GPUs talk over NVLink at about 640 GB/s; '
+           'every GPU has one 100 GB/s NIC link into an InfiniBand fabric, 64 links or 6.4 TB/s per domain. An inset zooms in on one GPU.">']
+    x0, y0, gap, bw = 14.0, 30.0, 6.0, 80.0
     out.append(_text(x0, 18, "512 GPUs = 8 NVL domains x 64 GPUs", 12, INK, weight=600))
-    bw = bh = 0.0
+    bh = 0.0
+    zoom_gpu = 0  # the GPU the inset zooms in on, in domain 0
     for d in range(8):
-        bw, bh = _nvl_domain(out, x0 + d * (80.0 + gap), y0, lambda i: _NV_BLUE, f"domain {d}")
-    bw = 80.0
-    fab_y = y0 + bh + 62
+        _, bh = _nvl_domain(out, x0 + d * (bw + gap), y0, lambda i: _NV_BLUE, f"domain {d}")
+    # outline the zoomed GPU
+    cell, pad, cgap = 6.5, 7.0, 2.0
+    zx, zy = x0 + pad, y0 + 18
+    out.append(f'<rect x="{zx - 1.8:.1f}" y="{zy - 1.8:.1f}" width="{cell + 3.6}" height="{cell + 3.6}" rx="2" '
+               f'fill="none" stroke="{INK}" stroke-width="1.4"/>')
+    fab_y, fab_h = y0 + bh + 44, 22.0
+    fab_w = 8 * bw + 7 * gap
+    # one NIC line per GPU: 64 per domain
     for d in range(8):
         bx = x0 + d * (bw + gap)
-        for j in range(6):  # a few of the domain's 128 NIC links
-            lx = bx + 12 + j * (bw - 24) / 5
-            out.append(f'<line x1="{lx:.1f}" y1="{y0 + bh:.1f}" x2="{lx:.1f}" y2="{fab_y:.1f}" stroke="{_IB_ORANGE}" stroke-width="1.3" opacity="0.7"/>')
-    out.append(f'<rect x="{x0}" y="{fab_y}" width="{8 * bw + 7 * gap:.1f}" height="22" rx="5" fill="{_IB_ORANGE}" opacity="0.9"/>')
-    out.append(_text(x0 + (8 * bw + 7 * gap) / 2, fab_y + 15, "InfiniBand fabric", 11, "#ffffff", "middle", weight=600))
-    # legend
-    ly = fab_y + 50
-    out.append(f'<rect x="{x0}" y="{ly - 9}" width="9" height="9" rx="1.5" fill="{_NV_BLUE}"/>')
-    out.append(_text(x0 + 15, ly, "a GPU; inside its NVL domain it reaches every other GPU over NVLink, about 640 GB/s (NCCL, large messages)", 11, INK2))
-    out.append(f'<line x1="{x0}" x2="{x0 + 9}" y1="{ly + 13}" y2="{ly + 13}" stroke="{_IB_ORANGE}" stroke-width="2"/>')
-    out.append(_text(x0 + 15, ly + 17, "NIC links: each GPU has two 400 Gb/s NICs, 100 GB/s per direction together; 128 NICs per NVL domain", 11, INK2))
+        for j in range(64):
+            lx = bx + 8 + j * (bw - 16) / 63
+            out.append(f'<line x1="{lx:.1f}" y1="{y0 + bh:.1f}" x2="{lx:.1f}" y2="{fab_y:.1f}" '
+                       f'stroke="{_IB_ORANGE}" stroke-width="0.7" opacity="0.85"/>')
+        mid = bx + bw / 2
+        out.append(f'<rect x="{mid - 25:.1f}" y="{y0 + bh + 14:.1f}" width="50" height="16" rx="3" fill="{SURFACE}"/>')
+        out.append(_text(mid, y0 + bh + 26, "64 links", 10, INK, "middle", weight=600))
+    out.append(f'<rect x="{x0}" y="{fab_y}" width="{fab_w:.1f}" height="{fab_h}" rx="5" fill="{_IB_ORANGE}"/>')
+    out.append(_text(x0 + fab_w / 2, fab_y + 15, "InfiniBand fabric", 11, "#ffffff", "middle", weight=600))
+    # inset: one GPU
+    iy = fab_y + fab_h + 34
+    ix, iw, ih = 140.0, 450.0, 118.0
+    # dashed callout from the outlined GPU to the inset
+    out.append(f'<line x1="{zx:.1f}" y1="{zy + cell + 2:.1f}" x2="{ix:.1f}" y2="{iy:.1f}" stroke="{INK2}" stroke-dasharray="3 3" stroke-width="1"/>')
+    out.append(f'<rect x="{ix}" y="{iy}" width="{iw}" height="{ih}" rx="8" fill="none" stroke="{INK2}" stroke-dasharray="4 3"/>')
+    out.append(_text(ix + 10, iy + 15, "zoom: one GPU", 10, INK2, weight=600))
+    gx, gy, gw, gh = ix + 160, iy + 46, 100, 46
+    out.append(f'<rect x="{gx}" y="{gy}" width="{gw}" height="{gh}" rx="6" fill="{_NV_BLUE}"/>')
+    out.append(_text(gx + gw / 2, gy + 28, "GPU", 12, "#ffffff", "middle", weight=600))
+    # NVLink to the rest of the domain (left)
+    out.append(f'<line x1="{ix + 18}" y1="{gy + gh / 2}" x2="{gx}" y2="{gy + gh / 2}" stroke="{_NV_BLUE}" stroke-width="5"/>')
+    out.append(_text(ix + 18, gy + gh / 2 - 10, "NVLink: 640 GB/s", 11, INK, weight=600))
+    out.append(_text(ix + 18, gy + gh / 2 + 20, "to the other 63 GPUs", 10, INK2))
+    out.append(_text(ix + 18, gy + gh / 2 + 33, "of its domain", 10, INK2))
+    # one NIC (right), with its link up into the fabric
+    nx, ny, nw, nh = gx + gw + 40, gy + 8, 44, 30
+    out.append(f'<line x1="{gx + gw}" y1="{gy + gh / 2}" x2="{nx}" y2="{gy + gh / 2}" stroke="{INK2}" stroke-width="1.5"/>')
+    out.append(f'<rect x="{nx}" y="{ny}" width="{nw}" height="{nh}" rx="5" fill="{_IB_ORANGE}"/>')
+    out.append(_text(nx + nw / 2, ny + 19, "NIC", 11, "#ffffff", "middle", weight=600))
+    out.append(f'<line x1="{nx + nw / 2}" y1="{ny}" x2="{nx + nw / 2}" y2="{fab_y + fab_h}" stroke="{_IB_ORANGE}" stroke-width="3"/>')
+    out.append(_text(nx + nw + 10, ny + 12, "100 GB/s", 11, INK, weight=600))
+    out.append(_text(nx + nw + 10, ny + 26, "per direction", 10, INK2))
+    # the sum, under the inset
+    sy = iy + ih + 22
+    out.append(_text(w / 2, sy, "Every GPU has one such link: 64 links per domain x 100 GB/s = 6.4 TB/s into the fabric when all run together", 11, INK, "middle"))
     out.append("</svg>")
     return "".join(out)
 
