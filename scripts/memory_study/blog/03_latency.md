@@ -292,14 +292,9 @@ EP's dispatch and combine in three steps:
   runs already moved the same bytes through local HBM, so we subtract that
   time to remove the bias.
 
-```
-bytes leaving a GPU = local tokens x 16 x 3,584 x 2 B x (EP - 1) / EP
-time per direction  = bytes / NVLink - bytes / HBM
-```
+::: figure ep-formula
 
-Each token goes to 16 experts, and DistMoE sends it in Kimi K3's 3,584-wide
-latent, in bf16. With balanced routing, (EP - 1) / EP of those rows go to
-other GPUs. At 8K with FSDP 512 + EP 64:
+At 8K with FSDP 512 + EP 64:
 
 - **Bytes:** 8,192 x 16 x 3,584 x 2 B = 0.94 GB per MoE layer and
   microbatch, of which 0.92 GB leave the GPU.

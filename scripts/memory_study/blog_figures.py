@@ -2582,6 +2582,31 @@ def fsdp_ib_formula() -> str:
     return "".join(out)
 
 
+def ep_formula() -> str:
+    """EP's dispatch and combine: the bytes that leave a GPU, over NVLink, less
+    the time the fake-process-group runs already spent moving them in HBM."""
+    import kimi_k3_step_time as st
+
+    out_b, tdir, tep = _v("bytes", "out"), _v("t", "dir"), _v("t", "EP")
+    rows = [
+        ("def", out_b, "local tokens &times; 16 &times; 3,584 &times; 2 B &times; (EP &minus; 1) / EP",
+         "each token goes to 16 experts, sent in the 3,584-wide latent in bf16; with balanced routing, "
+         "(EP &minus; 1) / EP of the rows go to other GPUs"),
+        ("def", tdir, f"{out_b} / NVLink &minus; {out_b} / HBM",
+         f"one direction (dispatch or combine). NVLink: about {st.NVLINK_GBPS:.0f} GB/s per direction, since DistMoE moves "
+         "tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake-process-group runs already moved them"),
+        ("def", "<i>passes</i>", "2 + the share of MoE layers that recompute",
+         "forward and backward, plus DistMoE's recompute in the layers whose intermediates are not kept"),
+        ("pen", tep, f"2 &times; <i>passes</i> &times; {tdir}", "dispatch and combine, per MoE layer and microbatch"),
+    ]
+    out = ['<div class="formulas">']
+    for kind, lhs, rhs, note in rows:
+        out.append(f'<div class="f-row f-{kind}"><span class="f-lhs">{lhs}</span><span class="f-eq">=</span>'
+                   f'<span class="f-rhs">{rhs}</span><span class="f-note">{note}</span></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
 def ib_rule_formula() -> str:
     """The NIC rule: bandwidth of a ring across NVLink domains."""
     return ('<div class="formulas"><div class="f-row f-pen"><span class="f-lhs">Bandwidth</span>'
@@ -4161,3 +4186,6 @@ def fsdp_placement() -> str:
 
 FIGURES.update({"cluster-network": cluster_network, "ring-allgather-anim": lambda: _finite_anim(ring_allgather_anim()),
                 "fsdp-placement": fsdp_placement})
+
+
+FIGURES.update({"ep-formula": ep_formula})
