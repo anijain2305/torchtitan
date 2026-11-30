@@ -105,6 +105,7 @@ EXTRA_CSS = """
 .rk-chip { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
            padding: 1px 10px; cursor: pointer; color: var(--muted); text-decoration: line-through; }
 .rk-chip.on { color: var(--text-primary); border-color: var(--axis); text-decoration: none; }
+.rk-chip[data-key="fam"] { text-decoration: none; }  /* Family selects, Schedule toggles */
 .rk-sort { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
            padding: 1px 10px; cursor: pointer; color: var(--text-secondary); }
 .rk-sort.on { background: #2a78d6; color: #fff; border-color: #2a78d6; }
@@ -628,15 +629,30 @@ for (const btn of document.querySelectorAll(".rk-sort"))
     }}
   }});
 const rkOn = (key, val) => document.querySelector(`.rk-chip[data-key="${{key}}"][data-val="${{val}}"]`).classList.contains("on");
+const rkApply = () => {{
+  for (const row of document.querySelectorAll(".rk-row[data-fam]"))
+    row.hidden = !rkOn("fam", row.dataset.fam) ||
+      (row.dataset.v !== "0" && !rkOn("v", row.dataset.v));
+}};
+const rkSet = (key, val, on) => {{
+  for (const c of document.querySelectorAll(`.rk-chip[data-key="${{key}}"][data-val="${{val}}"]`)) {{
+    c.classList.toggle("on", on); c.setAttribute("aria-pressed", on);
+  }}
+}};
+const famVals = [...new Set([...document.querySelectorAll('.rk-chip[data-key="fam"]')]
+  .map(c => c.dataset.val).filter(v => v !== "*"))];
 for (const chip of document.querySelectorAll(".rk-chip"))
   chip.addEventListener("click", () => {{
-    const on = !chip.classList.contains("on");
-    for (const c of document.querySelectorAll(`.rk-chip[data-key="${{chip.dataset.key}}"][data-val="${{chip.dataset.val}}"]`)) {{
-      c.classList.toggle("on", on); c.setAttribute("aria-pressed", on);
+    const key = chip.dataset.key, val = chip.dataset.val;
+    if (key === "fam") {{
+      // Family selects: a click shows only that family; clicking it again, or All, shows every family
+      const solo = val !== "*" && !(rkOn("fam", val) && famVals.filter(v => rkOn("fam", v)).length === 1);
+      for (const v of famVals) rkSet("fam", v, !solo || v === val);
+      rkSet("fam", "*", !solo);
+    }} else {{
+      rkSet(key, val, !chip.classList.contains("on"));  // Schedule toggles
     }}
-    for (const row of document.querySelectorAll(".rk-row[data-fam]"))
-      row.hidden = !rkOn("fam", row.dataset.fam) ||
-        (row.dataset.v !== "0" && !rkOn("v", row.dataset.v));
+    rkApply();
   }});
 </script>
 </body>

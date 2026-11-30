@@ -3358,7 +3358,8 @@ def ranking_chart(ctx: str = "8K") -> str:
         return f'<button class="rk-chip on" data-key="{key}" data-val="{val}" aria-pressed="true">{label}</button>'
 
     out = ['<div class="rk-filters">'
-           '<span>Family</span>' + chip("fam", "1", "FSDP + EP 64") + chip("fam", "z", "ZeRO-1 + EP 128")
+           '<span>Family</span>' + '<button class="rk-chip rk-all on" data-key="fam" data-val="*" aria-pressed="true">All</button>'
+           + chip("fam", "1", "FSDP + EP 64") + chip("fam", "z", "ZeRO-1 + EP 128")
            + chip("fam", "4", "PP 4") + chip("fam", "8", "PP 8") + chip("fam", "16", "PP 16")
            + '<span>Schedule</span>' + chip("v", "1", "1F1B") + chip("v", "2", "interleaved v = 2")
            + chip("v", "4", "interleaved v = 4") + "</div>"]
