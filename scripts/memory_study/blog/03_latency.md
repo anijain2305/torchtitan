@@ -376,53 +376,39 @@ run in sequence with attention.
 
 ## Pipelines: Hops and Schedules
 
-One piece of the step time is left: the pipeline itself. Microbatches move
-between stages in hops, and stages wait on each other. A PP config's step
-depends on two choices: the schedule, and how a hop carries Kimi K3's attention
-residuals (the transport).
+So far we know how to model compute and collectives, but there is one more piece
+to the puzzle: pipeline parallelism. PP brings its own overheads, and they
+depend on the schedule, so we model them per schedule.
 
 ### Schedules
 
-We keep to two schedules, both in TorchTitan:
+We look at the two schedules TorchTitan has: **plain 1F1B**, which alternates
+one forward and one backward per stage, and **interleaved 1F1B**, which splits
+each stage into `v` chunks so more work is in flight.
 
-- **Plain 1F1B** alternates one forward and one backward per stage, so a stage
-  never holds more than `P` microbatches: that bounds its activation memory.
-- **Interleaved 1F1B** splits each stage into `v` chunks to shrink the bubble,
-  at the cost of holding more microbatches at a time.
+Let's formalize it. We have `P` equal stages and `M` microbatches in total; `t`
+is one stage's forward and backward for one microbatch, and `h` is one hop.
+Equal stages are just for simplicity: the model itself simulates each config's
+real schedule, with uneven stages and each hop's own bytes.
 
-A pipeline's **bubble** is the time a stage sits idle. Some of it comes at the
-edges of the step: the **warmup**, while the first microbatches travel down the
-pipeline and the later stages wait for work, and the **cooldown**, while the
-last ones drain and the early stages have nothing left. The rest comes in the
-steady state: waiting on **hops**, when a stage's input has not arrived yet,
-and **uneven stages**, since the slowest stage sets the pace and the others
-idle the difference on every microbatch. (Real runs add more from routing
-imbalance and straggling GPUs; our model assumes balanced routing and leaves
-those out.)
+Broadly, a PP step has three phases:
 
-Below, `P` equal stages run `M` microbatches (not the GEMM rows `M` of
-[[latency.1]]); `t` is one stage's forward and backward for one microbatch,
-and `h` one hop. The model itself simulates each config's real schedule, with
-uneven stages and each hop's own bytes ([[latency.3.2]]); equal stages just
-keep the explanation simple.
+- **Warmup:** fill the pipeline. Later ranks sit idle while they wait for the
+  first microbatch to arrive.
+- **Steady state:** every stage has work lined up. The schedule decides how
+  many microbatches are in flight, and runs forwards and backwards to keep the
+  pipeline busy.
+- **Cooldown:** drain the pipeline once all `M` microbatches are scheduled.
 
-**Warmup and cooldown.** The last stage cannot start until the first
-microbatch has gone through the `P - 1` stages before it, and the first stage
-cannot finish until the last backward has come back through them. So every
-stage idles `(P - 1) t`. Interleaving fills and drains the pipeline in chunks
-of `t / v`: `(P - 1) t / v`.
+Warmup and cooldown have natural bubbles, because some ranks are waiting. In the
+steady state, the schedule and how uneven the stages are decide how big the
+bubbles get.
 
-**Hops in plain 1F1B.** Each stage holds only enough microbatches to stay busy
-if the round trip were compute alone, so it waits for every hop. A round trip
-crosses `2 (P - 1)` hops, shared by the `P` stages working in parallel: almost
-two hops per microbatch for the whole step.
+The hops matter too. With plain 1F1B a hop can be fully exposed: a stage waits
+for its input to arrive (the hatched gaps in the first figure). Interleaved 1F1B
+has enough work in flight to hide the hops:
 
 ::: figure pp-hop-timeline
-
-**Hops in interleaved 1F1B.** The extra microbatches in flight cover the hops in
-the steady state. Only while the pipeline fills and drains is there nothing to
-cover them, once: one round trip through all `P v` chunks, `2 (P v - 1)` hops.
-The same work and hops with two chunks per stage (scroll sideways):
 
 ::: figure pp-hop-timeline-interleaved
 
