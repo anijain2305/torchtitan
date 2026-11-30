@@ -2560,8 +2560,10 @@ def fsdp_ib_formula() -> str:
 
     tc, n, k = _v("t", "comm"), "<i>n</i>", "<i>k</i>"
     rows = [
-        ("def", n, "number of GPUs in the FSDP group", "512 / TP for dense weights, 8 for an expert shard"),
-        ("def", k, "number of GPUs of the FSDP group in each NVL domain", "so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard"),
+        ("def", n, "number of GPUs in the group", "FSDP 512: 512 / TP for dense weights, 8 for an expert shard"),
+        ("def", k, "number of GPUs of the group in each NVL domain",
+         "so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard; "
+         "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "the fraction of a NIC's line rate the ring reaches, as measured"),
         ("def", _v("t", "setup"), f"({n} &minus; 1) &times; {st.RING_STEP_S * 1e6:.0f} &micro;s",
@@ -3877,3 +3879,190 @@ def nic_nvlink_anim() -> str:
 
 
 FIGURES.update({"nccl-channels-anim": nccl_channels_anim, "nic-nvlink-anim": nic_nvlink_anim})
+
+
+_NV_BLUE, _IB_ORANGE = "#2a78d6", "#eb6834"
+
+
+def _nvl_domain(out: list, x: float, y: float, gpu_fill, label: str, cell: float = 6.5) -> tuple[float, float]:
+    """One 64-GPU NVL domain: an 8 x 8 grid of GPU squares in a dashed box.
+    gpu_fill(i) gives each GPU's fill (i = 0..63). Returns the box's width and height."""
+    pad, gap = 7.0, 2.0
+    side = 8 * cell + 7 * gap
+    bw, bh = side + 2 * pad, side + 2 * pad + 16
+    out.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="{bw:.1f}" height="{bh:.1f}" rx="7" fill="{SURFACE}" '
+               f'stroke="{INK2}" stroke-dasharray="4 3"/>')
+    out.append(_text(x + bw / 2, y + 12, label, 10, INK2, "middle", weight=600))
+    for i in range(64):
+        gx = x + pad + (i % 8) * (cell + gap)
+        gy = y + 18 + (i // 8) * (cell + gap)
+        out.append(f'<rect x="{gx:.1f}" y="{gy:.1f}" width="{cell}" height="{cell}" rx="1.2" fill="{gpu_fill(i)}"/>')
+    return bw, bh
+
+
+def cluster_network() -> str:
+    """Static: the cluster as the network sees it. 8 NVL domains of 64 GPUs;
+    NVLink inside a domain; every GPU's two NICs (100 GB/s per direction
+    together) into one InfiniBand fabric between domains."""
+    w, h = 720, 262
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+           'aria-label="512 GPUs in 8 NVL domains of 64, joined inside by NVLink and between domains by every GPU\'s NICs into an InfiniBand fabric">']
+    x0, y0, gap = 14.0, 30.0, 6.0
+    out.append(_text(x0, 18, "512 GPUs = 8 NVL domains x 64 GPUs", 12, INK, weight=600))
+    bw = bh = 0.0
+    for d in range(8):
+        bw, bh = _nvl_domain(out, x0 + d * (80.0 + gap), y0, lambda i: _NV_BLUE, f"domain {d}")
+    bw = 80.0
+    fab_y = y0 + bh + 62
+    for d in range(8):
+        bx = x0 + d * (bw + gap)
+        for j in range(6):  # a few of the domain's 128 NIC links
+            lx = bx + 12 + j * (bw - 24) / 5
+            out.append(f'<line x1="{lx:.1f}" y1="{y0 + bh:.1f}" x2="{lx:.1f}" y2="{fab_y:.1f}" stroke="{_IB_ORANGE}" stroke-width="1.3" opacity="0.7"/>')
+    out.append(f'<rect x="{x0}" y="{fab_y}" width="{8 * bw + 7 * gap:.1f}" height="22" rx="5" fill="{_IB_ORANGE}" opacity="0.9"/>')
+    out.append(_text(x0 + (8 * bw + 7 * gap) / 2, fab_y + 15, "InfiniBand fabric", 11, "#ffffff", "middle", weight=600))
+    # legend
+    ly = fab_y + 50
+    out.append(f'<rect x="{x0}" y="{ly - 9}" width="9" height="9" rx="1.5" fill="{_NV_BLUE}"/>')
+    out.append(_text(x0 + 15, ly, "a GPU; inside its NVL domain it reaches every other GPU over NVLink, about 640 GB/s (NCCL, large messages)", 11, INK2))
+    out.append(f'<line x1="{x0}" x2="{x0 + 9}" y1="{ly + 13}" y2="{ly + 13}" stroke="{_IB_ORANGE}" stroke-width="2"/>')
+    out.append(_text(x0 + 15, ly + 17, "NIC links: each GPU has two 400 Gb/s NICs, 100 GB/s per direction together; 128 NICs per NVL domain", 11, INK2))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def ring_allgather_anim() -> str:
+    """Animated: a ring all-gather on 4 GPUs. Each GPU starts with its own
+    share; at every step each GPU passes one share to the next GPU, all at
+    once; after n - 1 = 3 steps every GPU holds all 4. SMIL animation."""
+    import math as _m
+    n, step, hold = 4, 1.6, 2.4
+    period = (n - 1) * step + hold
+    w, h = 720, 330
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+           'aria-label="Animation: four GPUs in a ring; at each step every GPU passes one share to the next; after three steps every GPU holds all four shares">']
+    cx, cy, R = 470, 165, 112
+    gw, gh = 108, 58
+    pos = []
+    for g in range(n):
+        a = _m.radians(-90 + 90 * g)
+        pos.append((cx + R * _m.cos(a), cy + R * _m.sin(a)))
+    # ring arrows, clockwise
+    for g in range(n):
+        (x1, y1), (x2, y2) = pos[g], pos[(g + 1) % n]
+        out.append(f'<path d="M {x1:.1f},{y1:.1f} A {R},{R} 0 0,1 {x2:.1f},{y2:.1f}" fill="none" stroke="{GRID}" stroke-width="7"/>')
+    # GPUs with one slot per share
+    for g, (x, y) in enumerate(pos):
+        bx, by = x - gw / 2, y - gh / 2
+        out.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{gw}" height="{gh}" rx="7" fill="{SURFACE}" stroke="{INK2}" stroke-width="1.2"/>')
+        out.append(_text(x, by + 15, f"GPU {g}", 11, INK, "middle", weight=600))
+        for j in range(n):
+            sx, sy = bx + 9 + j * 23, by + 24
+            out.append(f'<rect x="{sx:.1f}" y="{sy:.1f}" width="19" height="24" rx="3" fill="none" stroke="{GRID}" stroke-width="1.2"/>')
+            s = (g - j) % n  # the step at which share j arrives at GPU g (0 = own share)
+            fill = f'<rect x="{sx:.1f}" y="{sy:.1f}" width="19" height="24" rx="3" fill="{_CHANNEL_COLORS[j]}"'
+            if s == 0:
+                out.append(fill + "/>")
+            else:
+                t = s * step / period
+                out.append(fill + ' opacity="0"><animate attributeName="opacity" values="0;1" '
+                           f'keyTimes="0;{t:.4f}" calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></rect>')
+    # packets: at step s, GPU g sends share (g - s + 1) mod n to GPU g + 1
+    for s in range(1, n):
+        t0, t1 = (s - 1) * step / period, (s * step - 0.15) / period
+        for g in range(n):
+            j = (g - s + 1) % n
+            (x1, y1), (x2, y2) = pos[g], pos[(g + 1) % n]
+            path = f"M {x1:.1f},{y1:.1f} A {R},{R} 0 0,1 {x2:.1f},{y2:.1f}"
+            out.append(f'<circle r="7" fill="{_CHANNEL_COLORS[j]}" stroke="{SURFACE}" stroke-width="1.5" opacity="0">'
+                       f'<animate attributeName="opacity" values="0;1;0" keyTimes="0;{t0:.4f};{t1:.4f}" calcMode="discrete" '
+                       f'dur="{period}s" repeatCount="indefinite"/>'
+                       f'<animateMotion path="{path}" keyPoints="0;0;1;1" keyTimes="0;{t0:.4f};{t1:.4f};1" calcMode="linear" '
+                       f'dur="{period}s" repeatCount="indefinite"/></circle>')
+    # step counter
+    labels = ["step 1 of 3", "step 2 of 3", "step 3 of 3", "done: every GPU holds all 4 shares"]
+    for i, lab in enumerate(labels):
+        t0 = i * step / period
+        t1 = (i + 1) * step / period if i < n - 1 else 1.0
+        vals, keys = ("0;1;0", f"0;{t0:.4f};{t1:.4f}") if i else ("1;0", f"0;{t1:.4f}")
+        out.append(f'<text x="{cx}" y="{cy + 5}" font-size="12" fill="{INK}" text-anchor="middle" font-weight="600" {FONT} opacity="{1 if i == 0 else 0}">'
+                   f'{html.escape(lab if i < n - 1 else "done")}<animate attributeName="opacity" values="{vals}" keyTimes="{keys}" '
+                   f'calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></text>')
+    # explanation
+    tx = 24
+    out.append(_text(tx, 40, "Ring all-gather, 4 GPUs", 12, INK, weight=600))
+    for i, line in enumerate(["Each GPU starts with its own share.",
+                              "At every step, each GPU passes one",
+                              "share to the next GPU, all at once.",
+                              "",
+                              "After n - 1 steps every GPU holds",
+                              "every share: here 3 steps.",
+                              "",
+                              "Each GPU sends (n - 1) / n of the",
+                              "gathered data, over its own link,",
+                              "so the time is that data over the",
+                              "link's bandwidth, plus n - 1 steps'",
+                              "fixed cost."]):
+        out.append(_text(tx, 64 + 17 * i, line, 11, INK2))
+    for j in range(n):
+        out.append(f'<rect x="{tx + j * 64}" y="{h - 26}" width="11" height="11" rx="2" fill="{_CHANNEL_COLORS[j]}"/>')
+        out.append(_text(tx + 15 + j * 64, h - 16, f"GPU {j}'s", 10, INK2))
+    out.append(_text(tx, h - 34, "shares, by the GPU they started on:", 10, MUTED))
+    out.append("</svg>")
+    return "".join(out)
+
+
+def fsdp_placement() -> str:
+    """Static: FSDP 512 + EP 64 has both cases of the NIC rule. Dense weights:
+    FSDP group of all 512 GPUs, 64 per NVL domain, 64 NICs out of each domain:
+    NVLink limits. An expert shard: FSDP group of its 8 replicas, one per NVL
+    domain, one NIC out of each: InfiniBand limits."""
+    import kimi_k3_step_time as st
+    one = st.IB_GBPS * st.IB_COLL_EFF_ONE_NIC
+    w, h = 720, 470
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
+           'aria-label="Two FSDP groups in FSDP 512 plus EP 64: dense weights use all 64 GPUs of every NVL domain and so 64 NICs; an expert shard uses one GPU per NVL domain and so one NIC">']
+    x0, gap, bw = 14.0, 6.0, 80.0
+    panels = [
+        (24, "Dense weights: FSDP group = all 512 GPUs, k = 64 per NVL domain",
+         "64 NICs per domain = 6.4 TB/s, ten times NVLink's 640 GB/s: NVLink sets the pace",
+         lambda d, i: _NV_BLUE, 6),
+        (250, "An expert shard: FSDP group = its 8 replicas, k = 1 per NVL domain",
+         f"one NIC per domain, about {one:.0f} GB/s: InfiniBand sets the pace, 8x slower than NVLink",
+         lambda d, i: _IB_ORANGE if i == 27 else GRID, 1),
+    ]
+    for top, title, verdict, fill, nics in panels:
+        out.append(_text(x0, top, title, 12, INK, weight=600))
+        out.append(_text(x0, top + 16, verdict, 11, INK2))
+        y0 = top + 26
+        bh = 0.0
+        for d in range(8):
+            _, bh = _nvl_domain(out, x0 + d * (bw + gap), y0, (lambda dd: (lambda i: fill(dd, i)))(d), f"domain {d}")
+        fab_y = y0 + bh + 40
+        for d in range(8):
+            bx = x0 + d * (bw + gap)
+            if nics == 1:  # the one GPU of the group in this domain, down to its NIC
+                gx = bx + 7 + 3 * 8.5 + 3.25
+                gy = y0 + 18 + 3 * 8.5 + 6.5
+                out.append(f'<line x1="{gx:.1f}" y1="{gy:.1f}" x2="{gx:.1f}" y2="{fab_y:.1f}" stroke="{_IB_ORANGE}" stroke-width="2.4"/>')
+            else:
+                for j in range(nics):
+                    lx = bx + 12 + j * (bw - 24) / (nics - 1)
+                    out.append(f'<line x1="{lx:.1f}" y1="{y0 + bh:.1f}" x2="{lx:.1f}" y2="{fab_y:.1f}" stroke="{_IB_ORANGE}" stroke-width="1.3" opacity="0.7"/>')
+        out.append(f'<rect x="{x0}" y="{fab_y}" width="{8 * bw + 7 * gap:.1f}" height="18" rx="4" fill="{_IB_ORANGE}" opacity="{0.9 if nics == 1 else 0.35}"/>')
+        out.append(_text(x0 + (8 * bw + 7 * gap) / 2, fab_y + 13,
+                         "InfiniBand: 64 NICs per domain" if nics > 1 else "InfiniBand: 1 NIC per domain", 10,
+                         "#ffffff" if nics == 1 else INK, "middle", weight=600))
+    ly = h - 10
+    out.append(f'<rect x="{x0}" y="{ly - 9}" width="9" height="9" rx="1.5" fill="{_NV_BLUE}"/>')
+    out.append(_text(x0 + 14, ly, "GPU in the dense FSDP group", 11, INK2))
+    out.append(f'<rect x="{x0 + 200}" y="{ly - 9}" width="9" height="9" rx="1.5" fill="{_IB_ORANGE}"/>')
+    out.append(_text(x0 + 214, ly, "GPU holding one expert shard's replica", 11, INK2))
+    out.append(f'<rect x="{x0 + 450}" y="{ly - 9}" width="9" height="9" rx="1.5" fill="{GRID}"/>')
+    out.append(_text(x0 + 464, ly, "other GPUs (other shards)", 11, INK2))
+    out.append("</svg>")
+    return "".join(out)
+
+
+FIGURES.update({"cluster-network": cluster_network, "ring-allgather-anim": ring_allgather_anim,
+                "fsdp-placement": fsdp_placement})

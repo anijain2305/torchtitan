@@ -179,10 +179,13 @@ communication, so let's bring that in.
 
 ## Communication Latency Model
 
-Now we add communication. At best, a collective costs nothing: it is hidden,
-overlapped with compute that does not depend on it. So first, which collectives
-each parallelism adds, which link they use, and what compute they can hide
-behind:
+For communication we model two things: how long each collective takes on its
+own, and how much a collective and the compute it overlaps slow each other
+down. For both, small benchmarks on a cluster measure what NVLink and
+InfiniBand actually deliver, and those numbers feed the rankings.
+
+Each parallelism adds its own collectives, on its own link, with its own
+compute to hide behind:
 
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
@@ -192,38 +195,125 @@ behind:
 | CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
 | PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
 
-We build the model in two steps. First, each collective's time on its own,
-<i>t</i><sub>comm</sub>: the collectives on NVLink and InfiniBand
-([[latency.2.1]]), and EP's dispatch and combine, which need their own method
-([[latency.2.2]]). Then what overlapping a collective with compute really costs
-([[latency.2.3]]).
+[[latency.2.1]] estimates each collective's time on its own,
+<i>t</i><sub>comm</sub>; [[latency.2.2]] does the same for EP's dispatch and
+combine, which need their own method; [[latency.2.3]] adds what overlapping
+costs.
 
 ### Estimating a Collective's Time
 
-A collective's time on its own is its bytes over its link. Inside a 64-GPU NVL
-domain that link is NVLink: NCCL's collectives reach about 640 GB/s per GPU at
-large messages. Across NVL domains it is InfiniBand: each GPU of our cluster
-has two 400 Gb/s NICs, 100 GB/s per direction together (below, "a GPU's NIC"
-means both).
+First, the cluster as the network sees it. Its 512 GPUs form 8 NVL domains of
+64. Inside a domain, every GPU reaches every other over NVLink: NCCL's
+collectives reach about 640 GB/s per GPU at large messages. Between domains,
+traffic leaves through NICs: each GPU has two 400 Gb/s NICs, 100 GB/s per
+direction together (below, "a GPU's NIC" means both), and an InfiniBand fabric
+joins them all.
 
-NCCL does not send a message as one piece. It splits it into chunks, one per
-**channel**, and each channel is its own ring through every GPU of the group,
-driven by one thread block pinned to one SM on each GPU:
+::: figure cluster-network
+
+At its core, a collective sends data between ranks. Its time depends on how
+much data each GPU sends, how wide the pipe is (NVLink or InfiniBand), and the
+topology the data moves in.
+
+Take an all-gather, which FSDP and TP use. NCCL runs ours as a ring: the ranks
+form a loop, and at every step each rank passes one share to the next, all at
+once. After <i>n</i> &minus; 1 steps every rank holds every share:
+
+::: figure ring-allgather-anim
+
+Three details matter for timing it correctly.
+
+**Many rings at once.** One ring cannot fill NVLink or InfiniBand, so NCCL runs
+several. It splits each rank's data into chunks, one per **channel**, and each
+channel is its own ring through every GPU of the group. The catch: each channel
+is driven by one thread block pinned to one SM. NCCL typically runs 32
+channels, so an all-gather occupies 32 of the GPU's 152 SMs ([[latency.2.3]]
+shows what that costs the compute beside it).
 
 ::: figure nccl-channels-anim
 
-Here is each parallelism's communication in turn.
+**Who is the bottleneck: NVLink or InfiniBand?** Before this study I assumed
+InfiniBand, at 100 GB/s per NIC against NVLink's 640 GB/s. But what counts is
+the total NIC bandwidth a group can use, not one NIC's. Every GPU has its own
+NIC, so when the parallelism config spreads a group over many GPUs of each NVL
+domain, its rings leave through many NICs at once: a group with all 64 GPUs of
+each domain has 64 NICs there, 6.4 TB/s, ten times NVLink. When the config
+leaves a group only a few GPUs per domain, it gets only that many NICs, and
+InfiniBand becomes the limit. With <i>k</i> GPUs of the group in each NVL
+domain:
+
+::: figure ib-rule-formula
+
+In the animation, packets move at their link's speed, so they bunch on the
+bottleneck:
+
+::: figure nic-nvlink-anim
+
+We checked the rule on a GB300 cluster with NVL domains of 4 or 8 GPUs, joined
+by InfiniBand at the same 100 GB/s per GPU (one 800 Gb/s NIC each)
+([[methodology.5]]):
+
+::: figure ib-rule-table
+
+What sets the bandwidth is <i>k</i>, how many of each NVL domain's GPUs (so
+NICs) the group uses, not how many GPUs the NVL domain has: <i>k</i> GPUs per
+NVL domain give about <i>k</i> NICs' worth, whatever the number of NVL domains.
+
+FSDP 512 + EP 64 has both cases. The dense weights are sharded over all 512
+GPUs, so their FSDP group has 64 GPUs in every NVL domain, and 64 NICs to leave
+through: NVLink is the limit. The experts' FSDP degree is only 8: EP 64 spreads
+them over an NVL domain's 64 GPUs, so each expert shard's FSDP group is its 8
+replicas, one per NVL domain. That ring has no NVLink hop at all and leaves each
+domain through a single NIC: InfiniBand is the limit.
+
+::: figure fsdp-placement
+
+The difference is not how much data each moves but how many NICs carry it. EP
+keeps the experts' share of a GPU's gathers small: per layer and microbatch
+(FSDP 512, 8K), a GPU receives 1.26 GB of dense weights and 0.81 GB of its
+expert shard, about 60 / 40. Yet the expert gather, with less data, takes 2.5
+times longer:
+
+| Per layer and microbatch | Received per GPU | NICs per NVL domain | All-gather |
+|---|---|---|---|
+| Dense weights | 1.26 GB | 64: NVLink speed | 4.0 ms |
+| Expert shard | 0.81 GB | 1: about 82 GB/s | 9.9 ms |
+
+The other cases on GB200:
+
+::: figure gb200-ib-table
+
+**Ring setup cost.** Each step of the ring also has a fixed cost before its data
+moves: we measured 2.2 us per step over NVLink and 6.5 us across InfiniBand.
+Small for one step, but a ring over 512 GPUs takes 511 sequential steps, about
+2 ms per collective however little data it moves: half of the dense gather's
+4.0 ms above. Together the two gathers take 13.9 ms, about as long as the
+layer's forward (13.9 ms with its memory-bound work), so they barely hide; and
+as [[latency.2.3]] shows, hiding is not free either. This is what holds
+FSDP 512 back in [[ranking]].
+
+> INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.
+
+So the model times an all-gather, and a reduce-scatter, which runs the same
+ring, as:
+
+::: figure fsdp-ib-formula
+
+Here is how each parallelism's communication maps onto it.
+
+**FSDP** is the case above. Inside a PP stage its group sits in one NVL domain,
+so only NVLink counts.
 
 **TP** all-gathers a layer's input before its column-parallel linears and
 reduce-scatters after its row-parallel ones: the microbatch's activations,
-tokens x 7,168 x 2 B. Its collectives stay inside an NVL domain, so their time
-is the bytes each GPU moves, (TP - 1) / TP of the activation, over the measured
-NVLink bandwidth at that message size. NCCL reaches 640 GB/s only for large
-messages, so we read the measured curve rather than a flat number. At 8K with
-TP 2, the activation is 117 MB: each GPU moves 59 MB at about 500 GB/s,
-0.12 ms per collective, and with the backward's pair about 0.5 ms per layer and
-microbatch. A TP group of 2 to 8 GPUs makes the ring's few steps negligible,
-unlike FSDP's 512-GPU ring below.
+tokens x 7,168 x 2 B. Its group stays inside an NVL domain, so its time is the
+bytes each GPU moves, (TP - 1) / TP of the activation, over the measured NVLink
+bandwidth at that message size. NCCL reaches 640 GB/s only for large messages,
+so we read the measured curve rather than a flat number. At 8K with TP 2, the
+activation is 117 MB: each GPU moves 59 MB at about 500 GB/s, 0.12 ms per
+collective, and with the backward's pair about 0.5 ms per layer and microbatch.
+A TP group of 2 to 8 GPUs makes the ring's few steps negligible, unlike FSDP's
+512-GPU ring.
 
 **CP** runs MLA's Ulysses all-to-alls around attention and passes KDA's
 recurrent state between ranks. They also stay inside an NVL domain and are
@@ -236,70 +326,6 @@ covers what a hop carries.
 
 **EP** moves its tokens inside DistMoE's kernels, so it needs its own method
 ([[latency.2.2]]).
-
-**FSDP** stays on NVLink inside a PP stage. Without PP it spans all 512 GPUs
-and crosses NVL domains, which is where its time goes.
-FSDP gathers each weight from, and reduce-scatters
-its gradient over, the GPUs that shard it: its **FSDP group**. NCCL runs these
-collectives as a ring through every GPU of the FSDP group: over NVLink inside
-an NVL domain, through NICs between NVL domains. An FSDP group with <i>k</i>
-GPUs in each NVL domain has <i>k</i> NICs there, and NCCL spreads the ring's
-traffic over all of them, so:
-
-::: figure ib-rule-formula
-
-Whichever is slower sets the ring's pace: the NVLink hops inside an NVL domain,
-or the k NICs leaving it. In the animation, packets move at their link's speed,
-so they bunch on the bottleneck:
-
-::: figure nic-nvlink-anim
-
-We checked it on a GB300 cluster with NVL domains of 4 or 8 GPUs, joined by
-InfiniBand at the same 100 GB/s per GPU (one 800 Gb/s NIC each)
-([[methodology.5]]):
-
-::: figure ib-rule-table
-
-What sets the bandwidth is <i>k</i>, how many of each NVL domain's GPUs (so
-NICs) the FSDP group uses, not how many GPUs the NVL domain has: <i>k</i> GPUs per
-NVL domain give about <i>k</i> NICs' worth, whatever the number of NVL domains.
-
-**What it means on GB200:**
-
-::: figure gb200-ib-table
-
-- **FSDP's dense weights are fine.** Every NVL domain holds 64 / TP GPUs of
-  their FSDP group, so its NICs together outrun NVLink.
-- **FSDP's experts are not.** EP 64 spreads the experts over an NVL domain's
-  64 GPUs, so each expert shard's FSDP group is just its 8 replicas, one per
-  NVL domain: its ring runs through a single NIC per NVL domain.
-
-The difference is not how much data each moves but how many NICs carry it.
-EP keeps the experts' share of a GPU's gathers small: per layer and
-microbatch (FSDP 512, 8K), a GPU receives 1.26 GB of dense weights and 0.81 GB
-of its expert shard, about 60 / 40. But the dense weights come from an FSDP
-group of 512 GPUs, 64 in every NVL domain, so 64 NICs per NVL domain carry
-them; the expert shard comes from 8 GPUs, one per NVL domain, so one NIC does:
-
-| Per layer and microbatch | Received per GPU | NICs per NVL domain | All-gather |
-|---|---|---|---|
-| Dense weights | 1.26 GB | 64: NVLink speed | 4.0 ms |
-| Expert shard | 0.81 GB | 1: about 82 GB/s | 9.9 ms |
-
-Half of the dense gather's 4.0 ms is not transfer at all but **setup cost**: a
-ring over 512 GPUs takes 511 sequential steps of a few microseconds each (we
-measured 2.2 us over NVLink, 6.5 us across InfiniBand), about 2 ms per
-collective however little data it moves. The expert gather, with less data,
-takes 2.5 times longer. Together the two take 13.9 ms, about as long as the
-layer's forward (13.9 ms with its memory-bound work), so they barely hide;
-and as [[latency.2.3]] shows, hiding is not free either. This is what holds
-FSDP 512 back in [[ranking]].
-
-> INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.
-
-So the model times FSDP's collectives across NVL domains as:
-
-::: figure fsdp-ib-formula
 
 ### EP's Dispatch and Combine
 
