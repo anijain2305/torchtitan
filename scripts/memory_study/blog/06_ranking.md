@@ -1,45 +1,11 @@
 # Ranking
 
-Each config's step time comes from the latency model of [[latency]], put
-together in [[latency.4]]. The configs of [[memory.5]]'s tables that fit in memory, ranked by step time
-(the toggle switches context). For PP, each config also names its schedule and its hop
-transport. The chart runs TorchTitan's transports, chain for plain 1F1B and
-cache for interleaving ([[latency.3]]); whether direct would change anything is
-[[ranking.4]]'s question. For PP, each bar shows the rank that sets the pace,
-usually the last (it also runs the LM head), so its compute is a little above
-the average stage's. The chart splits
-each step into parts (hover a row for the numbers; the buttons filter by
-family and schedule, and sort by the parts the sections below look at):
-
-- **Compute**, from the compute model ([[latency.1]]): GEMMs and
-  attention; **recompute**, what the config's remat and DistMoE replay in
-  backward; offload's slowdown; the memory-bound kernels that scale with tokens (norms, casts, the
-  attention-residual mix); and **weight prep**,
-  the work that scales with each gather of the weights: FSDP's copies of the
-  gathered weights and of the gradients into their buffers, and the expert
-  weights' MXFP8 quantization. FSDP 512 (ZeRO-3) repeats it every microbatch, so it grows
-  with the microbatch count (CP and TP); PP's ZeRO-1 does it once per step.
-- **Communication**, colored by parallelism: solid where it is exposed (it does
-  not fit behind the compute it overlaps), hatched for the compute slowdown
-  while it overlaps, cross-hatched for the collective's own slowdown when that
-  makes it outlast the compute ([[latency.2]]). CP is exposed in full;
-  of TP, only the gather before attention is (async TP hides the rest).
-- **Pipeline**, from the schedule simulation ([[latency.3]]): the **bubble**'s
-  warmup and cooldown (filling and draining, plus uneven chunks), about
-  `(P - 1) t / v`; the **hops**, the part of the bubble the hops add on top
-  (most of their time with plain 1F1B, little with interleaving); and
-  **ZeRO-1**, the
-  stage's FSDP all-gather of its weights before the first forward and
-  reduce-scatter of its gradients after the last backward. Under PP each rank
-  keeps its stage's weights gathered and its gradients unsharded for the whole
-  step (ZeRO-1: only the master weights and optimizer state stay sharded),
-  instead of gathering and reduce-scattering every layer every microbatch
-  (ZeRO-3, as FSDP 512 does), so this happens once per step, with nothing to
-  hide behind ([[memory.2.4]]).
-- **Optimizer**: DistMuon's step, at the GPU time it needs ([[latency.1.3]]).
-
-The bars share one axis at both contexts; the four slowest 8K configs and the
-slowest 32K one run past it (marked &raquo;).
+These are the configs of [[memory.5]] that fit in memory, ranked by step time
+from the model of [[latency]]. For PP, each bar shows the rank that sets the
+pace, usually the last (it also runs the LM head). Hover a row for its numbers;
+the buttons filter by family and schedule and sort by the parts the sections
+below discuss, and the toggle switches context. The bars share one axis at both
+contexts; the slowest configs run past it (marked &raquo;).
 
 ::: figure ranking-chart
 
