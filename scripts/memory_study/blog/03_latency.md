@@ -376,23 +376,19 @@ run in sequence with attention.
 
 ## Pipelines: Hops and Schedules
 
-With compute and communication modelled, one piece of the step time is left:
-the pipeline itself. A PP step
-is more than each stage's work: microbatches move between stages in hops, and
-stages wait on each other. This subsection builds the step time of a PP config
-from two choices: the pipeline schedule (plain or interleaved 1F1B), and how
-a hop carries Kimi K3's attention residuals (the transport).
+One piece of the step time is left: the pipeline itself. Microbatches move
+between stages in hops, and stages wait on each other. A PP config's step
+depends on two choices: the schedule, and how a hop carries Kimi K3's attention
+residuals (the transport).
 
 ### Schedules
 
-Every pipeline schedule trades peak memory, bubble and step time differently,
-and each would need its own model. We keep to two, both in TorchTitan:
+We keep to two schedules, both in TorchTitan:
 
 - **Plain 1F1B** alternates one forward and one backward per stage, so a stage
-  never holds more than `P` microbatches at a time: that bounds its activation
-  memory.
-- **Interleaved 1F1B** splits each stage into `v` chunks to shrink the pipeline
-  bubble, at the cost of holding more microbatches at a time.
+  never holds more than `P` microbatches: that bounds its activation memory.
+- **Interleaved 1F1B** splits each stage into `v` chunks to shrink the bubble,
+  at the cost of holding more microbatches at a time.
 
 A pipeline's **bubble** is the time a stage sits idle. Some of it comes at the
 edges of the step: the **warmup**, while the first microbatches travel down the
@@ -402,49 +398,37 @@ steady state: waiting on **hops**, when a stage's input has not arrived yet,
 and **uneven stages**, since the slowest stage sets the pace and the others
 idle the difference on every microbatch. (Real runs add more from routing
 imbalance and straggling GPUs; our model assumes balanced routing and leaves
-those out.) We build up
-the step time piece by piece, with `P` equal stages, `M` microbatches (not the
-GEMM rows `M` of [[latency.1]]), `t` one
-stage's forward and backward for one microbatch, and `h` one hop. (In the real
-pipeline both change from stage to stage: the stages are uneven, and a hop's
-bytes depend on the transport ([[latency.3.2]]) and where it sits in the pipeline.
-Our model represents that: for every config it simulates the schedule itself,
-each chunk's forward and backward with its compute, communication and
-penalties, each hop with its own bytes. Equal stages and hops here just keep
-the explanation simple.)
+those out.)
 
-**Warmup and cooldown.** Each stage has `M t` of work. But the last stage
-cannot start until the first microbatch has gone through the `P - 1` stages
-before it, and the first stage cannot finish until the last microbatch's
-backward has come back through them. Every stage idles `(P - 1) t` in total,
-split differently: the last stage waits `(P - 1)` forwards at the start and
-`(P - 1)` backwards at the end, while the first stage does all its waiting at
-the start, until the first backward comes back. Interleaving splits each stage into `v` chunks of `t / v`, so the
-pipeline fills and drains in chunk-sized steps: `(P - 1) t / v`.
+Below, `P` equal stages run `M` microbatches (not the GEMM rows `M` of
+[[latency.1]]); `t` is one stage's forward and backward for one microbatch,
+and `h` one hop. The model itself simulates each config's real schedule, with
+uneven stages and each hop's own bytes ([[latency.3.2]]); equal stages just
+keep the explanation simple.
 
-**Hops in plain 1F1B.** Every microbatch's round trip, down the pipeline and
-back, crosses `2 (P - 1)` hops. Plain 1F1B lets each stage hold only as many
-microbatches as keep it busy while that trip runs, if the trip were compute
-only. So the stages end up waiting for every hop: `2 (P - 1)` per microbatch,
-shared by the `P` stages that work in parallel, or `2 (P - 1) / P` hops per
-microbatch, almost two, for the whole step (plus `2 (P - 2)` more while the
-pipeline fills and drains).
+**Warmup and cooldown.** The last stage cannot start until the first
+microbatch has gone through the `P - 1` stages before it, and the first stage
+cannot finish until the last backward has come back through them. So every
+stage idles `(P - 1) t`. Interleaving fills and drains the pipeline in chunks
+of `t / v`: `(P - 1) t / v`.
+
+**Hops in plain 1F1B.** Each stage holds only enough microbatches to stay busy
+if the round trip were compute alone, so it waits for every hop. A round trip
+crosses `2 (P - 1)` hops, shared by the `P` stages working in parallel: almost
+two hops per microbatch for the whole step.
 
 ::: figure pp-hop-timeline
 
-**Hops in interleaved 1F1B.** This schedule keeps more microbatches in flight on
-each stage, and that extra work covers the hops in the steady state: by the
-time a stage runs out of other work, the data it waits for has arrived. Only
-while the pipeline fills and drains is there nothing to cover them, and then
-they cost one microbatch's round trip through all `P v` chunks: `2 (P v - 1)`
-hops, once. The same work and hops, with two chunks per stage (the subscript;
-scroll sideways):
+**Hops in interleaved 1F1B.** The extra microbatches in flight cover the hops in
+the steady state. Only while the pipeline fills and drains is there nothing to
+cover them, once: one round trip through all `P v` chunks, `2 (P v - 1)` hops.
+The same work and hops with two chunks per stage (scroll sideways):
 
 ::: figure pp-hop-timeline-interleaved
 
-**Adding it up**, the step is the sum of four parts (they match the schedule
-simulation exactly for equal stages; [[methodology.7]] shows why the hops
-behave this way):
+**Adding it up**, the step has four parts (they match the schedule simulation
+exactly for equal stages; [[methodology.7]] shows why the hops behave this
+way):
 
 ::: figure bubble-formulas
 
@@ -458,19 +442,16 @@ earlier stages finished ([[setup]]). How they get there is the hop's
 **transport**. TorchTitan uses one for each schedule:
 
 - **chain** (plain 1F1B): every hop carries the hidden state and the whole
-  block stack so far, so the hops grow along the pipeline: at PP 8 the hop
-  into the last stage carries nearly three times the bytes of the hop into the
-  second. The backward mirrors it, with the blocks' gradients.
+  block stack so far, so hops grow along the pipeline: at PP 8 the hop into the
+  last stage carries nearly three times the bytes of the hop into the second.
 - **cache** (interleaved 1F1B): a rank comes back for later chunks of the same
-  microbatch, so it keeps the blocks it received for its earlier chunks, and a
-  hop carries only the hidden state and the blocks the receiving rank has not
-  seen yet.
+  microbatch, so it keeps the blocks it already received, and a hop carries only
+  the hidden state and the blocks the receiver has not seen.
 
 ::: figure transport-diagram-titan
 
-The transport sets the hop time `h` of [[latency.3.1]]: chain's grows along the
-pipeline, cache's stays small after the first lap. [[ranking.4]] asks whether
-a transport TorchTitan does not have would do better.
+[[ranking.4]] asks whether a transport TorchTitan does not have would do
+better.
 
 ## Putting It Together
 
