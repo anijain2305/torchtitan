@@ -2683,8 +2683,9 @@ def pp_hop_timeline(v: int = 1) -> str:
     tmax = max(o[5] for o in ops)
     lab, lane, gap = 80, 30, 34
     top = 78 if v == 1 else 30  # room for the callout above stage 0
-    # interleaved: a fixed scale wide enough to read each chunk, scrolled
-    w = 960 if v == 1 else int(lab + 20 + 56 * tmax)
+    # interleaved: chunks are half as wide, so a larger scale than plain 1F1B's
+    # (~21 px per unit) keeps them readable; it scrolls a little
+    w = 960 if v == 1 else int(lab + 20 + 30 * tmax)
     xs = lambda t: lab + (w - lab - 20) * t / tmax
     ys = lambda st: top + st * (lane + gap)
     hgt = top + P * (lane + gap) + 30
@@ -2718,10 +2719,13 @@ def pp_hop_timeline(v: int = 1) -> str:
         out.append(f'<rect x="{xs(a0):.1f}" y="{y}" width="{xs(b0) - xs(a0):.1f}" height="{lane}" fill="{fill}" '
                    f'stroke="{c}" stroke-width="1.5" rx="3"/>')
         ink = "#ffffff" if kind == "F" else INK
-        sub = f'<tspan font-size="8" dy="3">{ch}</tspan>' if v > 1 else ""
-        fs = 12 if v == 1 else 11
+        if v == 1:
+            label, fs = f"{kind}{i}", 12
+        else:  # chunks are narrow: forwards (solid) show only microbatch and chunk
+            label = (f"{i}" if kind == "F" else f"B{i}") + f'<tspan font-size="7" dy="2.5">{ch}</tspan>'
+            fs = 9
         out.append(f'<text x="{(xs(a0) + xs(b0)) / 2:.1f}" y="{y + lane / 2 + 4}" font-size="{fs}" fill="{ink}" '
-                   f'text-anchor="middle" font-weight="600">{kind}{i}{sub}</text>')
+                   f'text-anchor="middle" font-weight="600">{label}</text>')
     # the part of a stage's idle time spent waiting for a hop in flight: from
     # when it was free (or the hop left) until the hop arrives
     waits = {(st, kind, i, c): (a0, wt) for st, kind, i, c, a0, _, wt in ops}
@@ -2739,6 +2743,10 @@ def pp_hop_timeline(v: int = 1) -> str:
         y1 = ys(dst) + (0 if dst > src else lane)
         out.append(f'<line x1="{xs(sent):.1f}" y1="{y0}" x2="{xs(arr):.1f}" y2="{y1}" stroke="{c}" '
                    f'stroke-width="2.5" marker-end="url(#pph-arr-{v}-{i % len(colors)})"/>')
+        if used - arr > 1e-6:  # arrived early: the data waits on the receiving stage until it is used
+            yw = y1 + (1 if dst > src else -1) * (3 + 3 * (i % 3))  # offset per microbatch so waits don't overlap
+            out.append(f'<line x1="{xs(arr):.1f}" y1="{yw}" x2="{xs(used):.1f}" y2="{yw}" stroke="{c}" '
+                       f'stroke-width="1.6" stroke-dasharray="2 3" opacity="0.9"/>')
     if v == 1:
         # callout on stage 0's gap between F5 and B2: why it cannot run F6 there
         f5 = next(o for o in ops if o[0] == 0 and o[1] == "F" and o[2] == 5)
@@ -2767,7 +2775,8 @@ def pp_hop_timeline(v: int = 1) -> str:
            '<span><span style="display: inline-block; width: 14px; height: 12px; border-radius: 2px; '
            'border: 1.2px solid #52514e; background: repeating-linear-gradient(45deg, #ffffff 0 2px, '
            '#52514e 2px 4px); vertical-align: -1px"></span> waiting for that microbatch\'s hop</span>'
-           '<span>arrows: hops (0.5)</span></div>')
+           '<span>arrows: hops (0.5)</span>'
+           '<span>dotted: arrived early, waiting to be used</span></div>')
     svg = "".join(out)
     if v > 1:
         svg = f'<div style="overflow-x: auto; padding-bottom: 6px">{svg}</div>'
