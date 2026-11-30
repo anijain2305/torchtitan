@@ -443,7 +443,7 @@ schedules:
 Since stages send less, cache lowers the hop overhead, as we will see in
 [[ranking.4]].
 
-## Putting It Together
+## Assembling the Step Time
 
 We have the foundation: compute latency, communication latency and the
 pipeline overhead. Now let's glue these pieces together to estimate the step
