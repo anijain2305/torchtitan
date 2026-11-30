@@ -445,9 +445,12 @@ Since stages send less, cache lowers the hop overhead, as we will see in
 
 ## Putting It Together
 
-The step time adds up each parallelism's collectives on top of the compute of
-[[latency.1]]. Each parallelism has its own collectives, on its own link,
-with its own compute to hide behind:
+We have the foundation: compute latency, communication latency and the
+pipeline overhead. Now let's glue these pieces together to estimate the step
+time.
+
+The main piece is overlapping compute and communication wherever possible, and
+each parallelism has a different window to hide in:
 
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
@@ -457,25 +460,17 @@ with its own compute to hide behind:
 | CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
 | PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
 
-Without PP (FSDP 512 + EP 64), every microbatch
-runs all 93 layers: FSDP's all-gather and reduce-scatter of the next layer
-overlap the current layer's compute, with the penalties of [[latency.2]];
-EP's dispatch and combine run inside DistMoE's expert GEMMs; TP runs
-TorchTitan's async TP linears, which hide most of its collectives behind their
-GEMMs, and gathers the attention input again in backward instead of keeping it
-(so TP cuts the activations as much as CP); CP's collectives are exposed in
-full. The step is one microbatch's time, times the
-number of microbatches. With PP, the schedule simulation of [[latency.3]] gives the
-step from each chunk's time and each hop, and ZeRO-1 adds the stage's
-all-gather and reduce-scatter once per step; so does ZeRO-1 + EP 128 + TP,
-without a pipeline. Every config then runs the optimizer step
-([[latency.1.3]]).
+Our step model uses this table to work out how much of each collective is
+exposed, and the overlap penalties of [[latency.2.2]]. Then:
 
-Each config runs the remat and offload its greedy path picked ([[memory.5]]),
-so the model charges only what that pick recomputes: the dense layers' replay
-under full remat, the attention kernels' replay when attention is recomputed,
-and DistMoE's recompute in the MoE layers whose buffer was not bought back.
-Each of these, and offload's slowdown, is calibrated on the measured 8K steps
-of [[memory.4.1]] and scaled with each config's shapes.
+- **Without PP** (FSDP 512 + EP 64), the step is one microbatch's time through
+  all 93 layers, times the number of microbatches.
+- **With PP**, the schedule simulation of [[latency.3]] builds the step from
+  each chunk's time and each hop. ZeRO-1 adds the stage's all-gather and
+  reduce-scatter once per step.
+- Every config then runs the optimizer step ([[latency.1.3]]).
+
+Each config also runs the remat and offload settings it picked in [[memory.5]],
+so the compute model charges what those recompute and offload cost.
 
 ## Notes
