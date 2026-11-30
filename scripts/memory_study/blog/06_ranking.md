@@ -1,29 +1,25 @@
 # Ranking
 
-These are the configs of [[memory.5]] that fit in memory, ranked by step time
+And finally without further ado, these are the configs of [[memory.5]] that fit in memory, ranked by step time
 from the model of [[latency]]. For PP, each bar shows the rank that sets the
 pace, usually the last (it also runs the LM head). Hover a row for its numbers,
-or click it to pin them (Unpin or Esc releases); the buttons filter by family and schedule and sort by the parts the sections
-below discuss, and the toggle switches context. The bars share one axis at both
-contexts; the slowest configs run past it (marked &raquo;).
+or click it to pin them (Unpin or Esc releases). Toggle for 32K at the top right for 32K numbers.
 
 ::: figure ranking-chart
 
 First, the winners:
 
-- **At 8K, interleaved PP 8 at `v = 4` leads, and the split barely matters:**
-  19.0 s with TP 2, 19.1 s with CP 2 or without a split. It offloads,
-  recomputes attention (or only DistMoE, with TP 2), and buys back part of
-  DistMoE's buffer.
-- **At 32K, two very different configs tie** within 0.3 s: FSDP 512 without a
-  split (23.1 s), and PP 8 interleaved with CP 4 (23.4 s).
+- **At 8K, interleaved PP 8 at `v = 4` leads.** The TP/CP split that buys back some of the remat/offload does not really offset the TP/CP introduced communications/overhead.
+- **At 32K, FSDP 512 without a split wins** (23.7 s): 1.6 s ahead of FSDP 256
+  with TP 2 (25.3 s), and 2.3 s ahead of the best PP, PP 8 interleaved at
+  `v = 4` with TP 4 or CP 4 (26.0 s).
 
 But the chart holds much more than the winners, so let's go through what it
 says, one question at a time.
 
 ## Why FSDP 512 Without PP Falls Behind
 
-At 8K, even the best FSDP 512 config, with 2 sequences per microbatch, is 3 s
+At 8K, even the best FSDP 512 config, with 2 sequences per microbatch, is 2.5 s
 behind the leader, and the others fare much worse. Why?
 
 - **Overlap is not free.** FSDP's collectives almost hide behind each layer's
@@ -32,11 +28,11 @@ behind the leader, and the others fare much worse. Why?
   gathered weights, quantizing the experts), which FSDP repeats every
   microbatch and PP's ZeRO-1 does once per step.
 - **Less remat buys FSDP little.** The compute that remat no longer replays was
-  what hid FSDP's collectives. At 8K, the greedy pick saves 2.6 s of compute
-  over full remat, but only 0.8 s of the step: the rest comes back as exposed
+  what hid FSDP's collectives. At 8K, the greedy pick saves 2.5 s of compute
+  over full remat, but only 1.2 s of the step: the rest comes back as exposed
   communication and overlap penalties. Halving the microbatches helps more:
-  with 2 sequences per microbatch, FSDP gathers half as often, and wins 3.6 s
-  even though it needs full remat.
+  with 2 sequences per microbatch, FSDP gathers half as often, and is 1.7 s
+  faster even though it needs full remat.
 - **CP and TP make it much worse.** They multiply the microbatches, and that
   exposes the communication from both sides: each microbatch has fewer tokens,
   so less compute to hide behind, and there are more of them, so more
@@ -50,8 +46,8 @@ At 32K, FSDP 512 wins, which may be surprising at first. Without a split, a
 each layer once per step, as ZeRO-1 does, and full remat with the block inputs
 offloaded fits ([[memory.5]]). What is left is the overlap penalty of that one
 round, under a second. PP, on the other hand, now pays for its split: CP 4 to
-fit, exposed CP and a bigger bubble. FSDP 512 with a split follows close
-behind, since each microbatch still has long attention to hide behind.
+fit, exposed CP and a bigger bubble. FSDP 256 with TP 2 follows, 1.6 s
+behind: each microbatch still has long attention to hide behind.
 
 ## Why PP 8 Wins Over PP 16 and PP 4
 
@@ -81,11 +77,11 @@ GPUs per stage instead of 64, so the stage's SPMD mesh, and with it EP, halves
 > INSIGHT: Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs.
 
 At 32K the same holds: both need a 4-way split to fit, and with CP 4 PP 16 is
-1.1 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys memory that PP 8
+0.9 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys memory that PP 8
 does not need.
 
 **And PP 4?** It holds twice the layers per stage, so it fits only at 8K, and
-it is the slowest PP of all: 25.4 s at best. The reason is the mirror image of
+it is the slowest PP of all: 30.3 s at best. The reason is the mirror image of
 PP 16's: with 128 GPUs per stage, EP grows to 128, and that spans two NVLink
 domains. Half of DistMoE's dispatch and combine then crosses InfiniBand, much
 much slower than NVLink: about 12 s of extra dispatch and combine time per
@@ -98,9 +94,9 @@ is the bubble:
 
 | PP 8 at 8K | Step | Bubble | Hops | DistMoE buffer bought back |
 |---|---|---|---|---|
-| 1F1B (chain) | 21.9 s | 3.5 s | 0.3 s | 30% |
-| Interleaved, `v = 2` (cache) | 19.8 s | 1.4 s | 0.1 s | 20% |
-| Interleaved, `v = 4` (cache) | 19.1 s | 0.5 s | 0.1 s | 25% |
+| 1F1B (chain) | 23.1 s | 3.8 s | 0.4 s | 30% |
+| Interleaved, `v = 2` (cache) | 20.8 s | 1.4 s | 0.1 s | 20% |
+| Interleaved, `v = 4` (cache) | 20.1 s | 0.6 s | 0.2 s | 25% |
 
 - **The bubble shrinks by about `v`,** as [[latency.3.1]] predicts.
 - **The hops barely matter.** With 100 GB/s NICs a hop is short, so even plain
@@ -108,8 +104,8 @@ is the bubble:
 - **The cost is memory:** the first rank holds more chunks in flight, so less
   of DistMoE's buffer can be bought back, and a little more is recomputed.
 - **More is not always better.** With PP 16, `v = 4` leaves chunks of one or
-  two layers, and the bubble grows back: at both contexts it is more than a
-  second slower than `v = 2`.
+  two layers, and the bubble grows back: it is 1 s slower than `v = 2` at 8K
+  and 2 s slower at 32K.
 
 > INSIGHT: Interleaving shrinks the bubble by about `v` and its extra work in flight hides the hops, at the price of memory; but once chunks shrink to a layer or two, the imbalance between them brings the bubble back.
 
@@ -154,7 +150,8 @@ both like FSDP, overlapped with the same NVLink penalties:
 - **Not much moves:** half a second for CP 4 at 32K and a tenth of a second at
   8K; TP gains up to 0.7 s at 32K, since its attention gather and the backward
   re-gather are the part async TP leaves exposed.
-- **The 32K near-tie flips:** PP 8 with CP 4 or TP 4 edges ahead of FSDP 512.
+- **The 32K order holds:** even overlapped, the best PP (PP 8 with TP 4,
+  25.3 s) stays 1.6 s behind FSDP 512.
 
 So CP's exposed communication is not what makes it slow. Its real costs are
 elsewhere: folding in the earlier ranks' recurrent state makes KDA's CP kernel
@@ -169,10 +166,10 @@ The ranking says it depends on whether FSDP's communication is the bottleneck:
 
 | Config | TP | CP | Faster |
 |---|---|---|---|
-| 8K, FSDP + EP 64, degree 2 | 40.3 s | 46.1 s | TP, by 5.8 s |
-| 32K, FSDP + EP 64, degree 4 | 24.6 s | 27.7 s | TP, by 3.1 s |
-| 8K, PP 8 interleaved `v = 4`, degree 2 | 19.0 s | 19.1 s | tie |
-| 32K, PP 8 interleaved `v = 4`, degree 4 | 23.6 s | 23.4 s | tie |
+| 8K, FSDP + EP 64, degree 2 | 39.4 s | 42.7 s | TP, by 3.3 s |
+| 32K, FSDP + EP 64, degree 4 | 26.7 s | 27.7 s | TP, by 1.0 s |
+| 8K, PP 8 interleaved `v = 4`, degree 2 | 21.0 s | 21.2 s | tie |
+| 32K, PP 8 interleaved `v = 4`, degree 4 | 26.0 s | 26.0 s | tie |
 
 - **When FSDP's communication is the bottleneck, TP helps memory and speed.**
   Without PP, FSDP gathers and reduce-scatters every layer every microbatch.
@@ -216,7 +213,7 @@ So the practical way to use the ranking is to take a few of the top configs
 and run them on the cluster. What the model gives the practitioner is a clear
 picture of what to expect and why: absolute times will be off, and the order
 of near-ties may change, but the big picture should hold. PP beats FSDP 512 at
-8K, FSDP 512 catches up at 32K once a step is a single microbatch, interleaving
+8K, FSDP 512 wins at 32K once a step is a single microbatch, interleaving
 (at least `v = 2`) beats plain 1F1B, PP 8 beats PP 16 and PP 4, and the
 transport hardly matters. If a run disagrees with that, it
 points to an inaccuracy in the model.
