@@ -98,8 +98,7 @@ EXTRA_CSS = """
 .f-note { grid-column: 3; color: var(--muted); font-size: 13px; }
 .dtable caption { caption-side: bottom; text-align: left; color: var(--text-secondary); font-size: 13px;
                   padding-top: 6px; }
-.rk-chart { font-size: 12px; width: min(1180px, calc(100vw - 48px)); position: relative; left: 50%;
-            transform: translateX(-50%); }
+.rk-chart { font-size: 12px; width: min(1180px, calc(100vw - 48px)); }  /* left edge on the text column */
 .rk-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 4px 0 8px; }
 .rk-filters > span { color: var(--muted); margin: 0 2px 0 12px; }
 .rk-filters > span:first-child { margin-left: 0; }
