@@ -3924,7 +3924,7 @@ def nic_nvlink_anim() -> str:
     return "".join(out)
 
 
-ANIM_REPEATS = 5
+ANIM_REPEATS = 1
 
 
 def _finite_anim(svg: str) -> str:
