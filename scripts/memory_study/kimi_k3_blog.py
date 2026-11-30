@@ -144,6 +144,12 @@ EXTRA_CSS = """
 #rk-tip { position: fixed; pointer-events: none; background: #fcfcfb; border: 1px solid rgba(11, 11, 11, 0.16);
           border-radius: 8px; padding: 8px 12px; font: 12px/1.55 system-ui, -apple-system, "Segoe UI", sans-serif;
           max-width: 420px; z-index: 10; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.16); color: #0b0b0b; }
+#rk-tip.pinned { position: absolute; pointer-events: auto; border-color: #2a78d6; }
+#rk-tip .rk-unpin { float: right; margin: -2px -4px 4px 12px; font: 12px system-ui, sans-serif; color: #555;
+                    background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 1px 8px; cursor: pointer; }
+#rk-tip .rk-unpin:hover { color: #111; border-color: #888; }
+.rk-row.rk-pinned { outline: 2px solid #2a78d6; outline-offset: -1px; background: var(--wash); }
+.rk-row[data-tip] { cursor: pointer; }
 #rk-tip i { font-style: normal; font-weight: 600; display: inline-block; margin-top: 6px; }
 #rk-tip .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 6px;
               vertical-align: -1px; }
@@ -571,16 +577,43 @@ for (const btn of document.querySelectorAll(".ctx-toggle button")) btn.addEventL
 // ranking chart: hover tooltip and filters (FSDP rows follow the family filter only)
 const tip = document.createElement("div");
 tip.id = "rk-tip"; tip.hidden = true; document.body.append(tip);
+// click a row to pin its breakdown (it stays, scrolls with the page, ignores hover); Unpin, Esc,
+// or clicking the row again releases it
+let pinned = null;
+const place = (row, e) => {{
+  const r = row.getBoundingClientRect(), x = e && e.clientX ? e.clientX : r.left + r.width / 2;
+  const left = Math.min(x + 16, window.innerWidth - tip.offsetWidth - 8);
+  const top = r.bottom + 6 + tip.offsetHeight > window.innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6;
+  const dx = pinned ? window.scrollX : 0, dy = pinned ? window.scrollY : 0;  // pinned: page coordinates
+  tip.style.left = (left + dx) + "px"; tip.style.top = (top + dy) + "px";
+}};
+const unpin = () => {{
+  if (!pinned) return;
+  pinned.classList.remove("rk-pinned"); pinned = null;
+  tip.classList.remove("pinned"); tip.hidden = true;
+}};
+const pin = (row, e) => {{
+  if (pinned) pinned.classList.remove("rk-pinned");
+  pinned = row; row.classList.add("rk-pinned");
+  tip.innerHTML = '<button class="rk-unpin" type="button">&#10005; Unpin</button>' + row.dataset.tip;
+  tip.classList.add("pinned"); tip.hidden = false;
+  tip.querySelector(".rk-unpin").addEventListener("click", unpin);
+  place(row, e);
+}};
+document.addEventListener("keydown", e => {{ if (e.key === "Escape") unpin(); }});
 for (const row of document.querySelectorAll(".rk-row[data-tip]")) {{
   const show = e => {{
+    if (pinned) return;
     tip.innerHTML = row.dataset.tip; tip.hidden = false;
-    const r = row.getBoundingClientRect(), x = e && e.clientX ? e.clientX : r.left + r.width / 2;
-    const left = Math.min(x + 16, window.innerWidth - tip.offsetWidth - 8);
-    const top = r.bottom + 6 + tip.offsetHeight > window.innerHeight ? r.top - tip.offsetHeight - 6 : r.bottom + 6;
-    tip.style.left = left + "px"; tip.style.top = top + "px";
+    place(row, e);
   }};
+  const hide = () => {{ if (!pinned) tip.hidden = true; }};
   row.addEventListener("mousemove", show); row.addEventListener("focus", () => show());
-  row.addEventListener("mouseleave", () => tip.hidden = true); row.addEventListener("blur", () => tip.hidden = true);
+  row.addEventListener("mouseleave", hide); row.addEventListener("blur", hide);
+  row.addEventListener("click", e => pinned === row ? unpin() : pin(row, e));
+  row.addEventListener("keydown", e => {{
+    if (e.key === "Enter" || e.key === " ") {{ e.preventDefault(); pinned === row ? unpin() : pin(row); }}
+  }});
 }}
 // sort ascending, the biggest last; both contexts' charts follow the same choice
 for (const btn of document.querySelectorAll(".rk-sort"))

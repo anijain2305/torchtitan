@@ -2,8 +2,8 @@
 
 These are the configs of [[memory.5]] that fit in memory, ranked by step time
 from the model of [[latency]]. For PP, each bar shows the rank that sets the
-pace, usually the last (it also runs the LM head). Hover a row for its numbers;
-the buttons filter by family and schedule and sort by the parts the sections
+pace, usually the last (it also runs the LM head). Hover a row for its numbers,
+or click it to pin them (Unpin or Esc releases); the buttons filter by family and schedule and sort by the parts the sections
 below discuss, and the toggle switches context. The bars share one axis at both
 contexts; the slowest configs run past it (marked &raquo;).
 
