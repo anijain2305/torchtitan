@@ -3742,68 +3742,100 @@ _CHANNEL_COLORS = ("#2a78d6", "#eb6834", "#1baf7a", "#eda100")
 
 
 def nccl_channels_anim() -> str:
-    """Animated: how NCCL runs an all-gather. Same colors as the ring
-    all-gather figure: a color is a share, by the GPU it started on. Each
-    share is split into chunks, one per channel; each channel is its own ring
-    (a gray lane) through every GPU of the group, driven by one SM on each
-    GPU. Four channels and four GPUs drawn; NCCL runs 32 channels, so 32 of the
-    GB300's 152 SMs. SMIL animation (inline SVG, no script)."""
+    """Animated: the ring all-gather of the previous figure, as NCCL runs it.
+    Same GPUs, colors (a share, by the GPU it started on) and step timing.
+    Each share is split into 4 chunks, one per channel; each channel is its
+    own ring (a gray lane). In every step, each lane carries one chunk of the
+    share, staggered, so the received share fills chunk by chunk. A static
+    grid on the left shows the SMs the channels occupy. SMIL animation."""
     import math as _m
-    w, h = 720, 400
+    n, nch, step, hold, lag = 4, 4, 1.6, 2.4, 0.15
+    period = (n - 1) * step + hold
+    travel = step - 0.2 - (nch - 1) * lag
+    w, h = 720, 360
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
-           'aria-label="Animation: each GPU\'s share split into four chunks, one per channel; each channel is a ring through all four GPUs, driven by one SM per GPU">']
-    # GPU 0's share, split into one chunk per channel (GPU 0's color, as in the ring figure)
-    out.append(_text(24, 34, "GPU 0's share, split into chunks", 12, INK, "start", weight=600))
-    bx, by, bw, bh = 24, 44, 200, 26
-    for c in range(4):
-        x = bx + c * (bw / 4)
-        out.append(f'<rect x="{x + 1:.1f}" y="{by}" width="{bw / 4 - 2:.1f}" height="{bh}" rx="4" fill="{_CHANNEL_COLORS[0]}"/>')
-        out.append(_text(x + bw / 8, by + 17, f"chunk {c}", 10, "#ffffff", "middle", weight=600))
-    out.append(_text(24, 92, "Every GPU splits its share the same way.", 11, INK2))
-    out.append(_text(24, 108, "Chunk c travels on channel c: its own", 11, INK2))
-    out.append(_text(24, 124, "ring through every GPU (a gray lane),", 11, INK2))
-    out.append(_text(24, 140, "so the rings move data in parallel.", 11, INK2))
-    out.append(_text(24, 168, "colors: shares, by the GPU they started on", 11, INK2))
-    for g in range(4):
-        out.append(f'<rect x="{24 + 60 * g}" y="178" width="12" height="12" rx="2" fill="{_CHANNEL_COLORS[g]}"/>')
-        out.append(_text(40 + 60 * g, 188, f"GPU {g}'s", 10, INK2))
-    out.append(f'<rect x="24" y="206" width="12" height="12" rx="2" fill="{INK}"/>')
-    out.append(_text(42, 216, "an SM driving one channel", 11, INK2))
-    out.append(_text(24, 262, "NCCL runs 32 channels:", 11, INK, weight=600))
-    out.append(_text(24, 278, "32 of the GPU's 152 SMs (21%)", 11, INK2))
-    out.append(_text(24, 294, "are busy moving data, which is", 11, INK2))
-    out.append(_text(24, 310, "why overlapped compute slows", 11, INK2))
-    out.append(_text(24, 326, "down (section 4.2.3)", 11, INK2))
-    # the channels: one gray concentric lane per channel
-    cx, cy = 480, 196
-    radii = [92 + 13 * c for c in range(4)]
-    for c, r in enumerate(radii):
-        out.append(f'<circle cx="{cx}" cy="{cy}" r="{r}" fill="none" stroke="{GRID}" stroke-width="5"/>')
-    # lane labels on the diagonal between GPU 0 and GPU 1
-    for c, r in enumerate(radii):
-        a = _m.radians(-45)
-        out.append(_text(cx + r * _m.cos(a) + 2, cy + r * _m.sin(a) + 3, f"ch {c}", 8, MUTED, "start"))
-    dur = 6.0
-    for c, r in enumerate(radii):
-        path = f"M {cx},{cy - r} a {r},{r} 0 1,1 0,{2 * r} a {r},{r} 0 1,1 0,{-2 * r}"
-        for k in range(4):  # every GPU sends a chunk of its share at once; colored by that GPU
-            begin = -(k * dur / 4 + c * 0.25)
-            out.append(f'<circle r="5.5" fill="{_CHANNEL_COLORS[k]}" stroke="{SURFACE}" stroke-width="1.5">'
-                       f'<animateMotion dur="{dur}s" repeatCount="indefinite" begin="{begin:.2f}s" path="{path}"/></circle>')
-    # GPUs with their SM grids; the four channel SMs dark
-    gw, gh = 92, 62
-    for g, ang in enumerate((-90, 0, 90, 180)):
-        a = _m.radians(ang)
-        gx = cx + (radii[-1] + 8) * _m.cos(a) - gw / 2
-        gy = cy + (radii[-1] + 8) * _m.sin(a) - gh / 2
-        out.append(f'<rect x="{gx:.1f}" y="{gy:.1f}" width="{gw}" height="{gh}" rx="6" fill="{SURFACE}" stroke="{INK2}" stroke-width="1.2"/>')
-        out.append(_text(gx + gw / 2, gy + 14, f"GPU {g}", 11, INK, "middle", weight=600))
-        for i in range(24):  # 24 squares standing in for the 152 SMs
-            sx = gx + 8 + (i % 8) * 10
-            sy = gy + 22 + (i // 8) * 11
-            fill = INK if i < 4 else GRID
-            out.append(f'<rect x="{sx:.1f}" y="{sy:.1f}" width="8" height="8" rx="1.5" fill="{fill}"/>')
-    out.append(_text(cx, h - 14, "squares: a GPU's SMs; dark: the 4 SMs running the 4 channels", 10, MUTED, "middle"))
+           'aria-label="Animation: the ring all-gather with four channels. Each share is split into four chunks that travel on four rings at once, so each received share fills chunk by chunk; 32 of a GPU\'s 152 SMs drive NCCL\'s 32 channels">']
+    cx, cy, R = 470, 175, 112
+    offs = [-18, -6, 6, 18]
+    gw, gh = 112, 62
+    ang = [_m.radians(-90 + 90 * g) for g in range(n)]
+
+    def arc(c, g):
+        r = R + offs[c]
+        a1, a2 = ang[g], ang[(g + 1) % n]
+        x1, y1 = cx + r * _m.cos(a1), cy + r * _m.sin(a1)
+        x2, y2 = cx + r * _m.cos(a2), cy + r * _m.sin(a2)
+        return f"M {x1:.1f},{y1:.1f} A {r},{r} 0 0,1 {x2:.1f},{y2:.1f}"
+
+    # channel lanes
+    for c in range(nch):
+        out.append(f'<circle cx="{cx}" cy="{cy}" r="{R + offs[c]}" fill="none" stroke="{GRID}" stroke-width="4"/>')
+    for c in range(nch):
+        r = R + offs[c]
+        out.append(_text(cx + r * _m.cos(_m.radians(-45)) + 3, cy + r * _m.sin(_m.radians(-45)) + 3, f"ch {c}", 8, MUTED))
+    # GPUs: one slot per share, each slot 4 chunk strips (one per channel)
+    sw, sh, strip = 21, 30, 6.0
+    for g in range(n):
+        x, y = cx + R * _m.cos(ang[g]), cy + R * _m.sin(ang[g])
+        bx, by = x - gw / 2, y - gh / 2
+        out.append(f'<rect x="{bx:.1f}" y="{by:.1f}" width="{gw}" height="{gh}" rx="7" fill="{SURFACE}" stroke="{INK2}" stroke-width="1.2"/>')
+        out.append(_text(x, by + 15, f"GPU {g}", 11, INK, "middle", weight=600))
+        for j in range(n):
+            sx, sy = bx + 9 + j * 25, by + 23
+            s_arr = (g - j) % n  # the step at which share j reaches GPU g
+            for c in range(nch):
+                yy = sy + c * (strip + 2)
+                out.append(f'<rect x="{sx:.1f}" y="{yy:.1f}" width="{sw}" height="{strip}" rx="1.5" fill="none" stroke="{GRID}" stroke-width="1"/>')
+                fill = f'<rect x="{sx:.1f}" y="{yy:.1f}" width="{sw}" height="{strip}" rx="1.5" fill="{_CHANNEL_COLORS[j]}"'
+                if s_arr == 0:
+                    out.append(fill + "/>")
+                else:
+                    t = ((s_arr - 1) * step + c * lag + travel) / period
+                    out.append(fill + ' opacity="0"><animate attributeName="opacity" values="0;1" '
+                               f'keyTimes="0;{t:.4f}" calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></rect>')
+    # packets: at step s, GPU g sends share (g - s + 1) mod n to GPU g + 1, one chunk per channel
+    for s_ in range(1, n):
+        for c in range(nch):
+            t0 = ((s_ - 1) * step + c * lag) / period
+            t1 = ((s_ - 1) * step + c * lag + travel) / period
+            for g in range(n):
+                j = (g - s_ + 1) % n
+                out.append(f'<circle r="4.5" fill="{_CHANNEL_COLORS[j]}" stroke="{SURFACE}" stroke-width="1.2" opacity="0">'
+                           f'<animate attributeName="opacity" values="0;1;0" keyTimes="0;{t0:.4f};{t1:.4f}" calcMode="discrete" '
+                           f'dur="{period}s" repeatCount="indefinite"/>'
+                           f'<animateMotion path="{arc(c, g)}" keyPoints="0;0;1;1" keyTimes="0;{t0:.4f};{t1:.4f};1" calcMode="linear" '
+                           f'dur="{period}s" repeatCount="indefinite"/></circle>')
+    # step counter
+    labels = ["step 1 of 3", "step 2 of 3", "step 3 of 3", "done"]
+    for i, lab in enumerate(labels):
+        t0 = i * step / period
+        t1 = (i + 1) * step / period if i < n - 1 else 1.0
+        vals, keys = ("0;1;0", f"0;{t0:.4f};{t1:.4f}") if i else ("1;0", f"0;{t1:.4f}")
+        out.append(f'<text x="{cx}" y="{cy + 5}" font-size="12" fill="{INK}" text-anchor="middle" font-weight="600" {FONT} opacity="{1 if i == 0 else 0}">'
+                   f'{html.escape(lab)}<animate attributeName="opacity" values="{vals}" keyTimes="{keys}" '
+                   f'calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></text>')
+    # explanation
+    tx = 24
+    out.append(_text(tx, 40, "The same all-gather, 4 channels", 12, INK, weight=600))
+    for i, line in enumerate(["Each share is split into 4 chunks,",
+                              "one per channel. Each channel is its",
+                              "own ring (a gray lane), so in every",
+                              "step 4 chunks move at once and the",
+                              "received share fills chunk by chunk."]):
+        out.append(_text(tx, 64 + 17 * i, line, 11, INK2))
+    # SMs: one GPU's 152 SMs, the 32 that drive NCCL's channels dark
+    gy0 = 168
+    out.append(_text(tx, gy0, "Each channel runs on one SM per GPU.", 11, INK2))
+    out.append(_text(tx, gy0 + 17, "NCCL runs 32: one GPU's 152 SMs,", 11, INK2))
+    out.append(_text(tx, gy0 + 34, "dark = busy moving data:", 11, INK2))
+    for i in range(152):
+        sx = tx + (i % 19) * 9
+        sy = gy0 + 46 + (i // 19) * 9
+        out.append(f'<rect x="{sx}" y="{sy}" width="7" height="7" rx="1.2" fill="{INK if i < 32 else GRID}"/>')
+    for j in range(n):
+        out.append(f'<rect x="{tx + j * 64}" y="{h - 26}" width="11" height="11" rx="2" fill="{_CHANNEL_COLORS[j]}"/>')
+        out.append(_text(tx + 15 + j * 64, h - 16, f"GPU {j}'s", 10, INK2))
+    out.append(_text(tx, h - 34, "shares, by the GPU they started on:", 10, MUTED))
     out.append("</svg>")
     return "".join(out)
 
