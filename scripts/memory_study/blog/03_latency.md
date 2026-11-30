@@ -191,20 +191,20 @@ Let's look at our cluster from the network's point of view.
 ::: figure cluster-network
 
 Its 512 GPUs form 8 NVL domains of 64. Inside a domain, every GPU reaches every
-other over NVLink: NCCL's collectives reach about 640 GB/s per GPU at large
-messages. Between domains, traffic leaves through NICs into an InfiniBand
-fabric. Each GPU has two NICs of 50 GB/s per direction; to keep things simple we
+other over NVLink, where NCCL's collectives reach about 640 GB/s per GPU at large
+messages. Between domains, traffic leaves through NICs into an InfiniBand (IB)
+fabric. Each GPU has two NICs of 50 GB/s per direction. To keep things simple, we
 combine them into one 100 GB/s NIC per GPU. An NVL domain has 64 of these
-links, 6.4 TB/s into the fabric when they all run together.
+links, sending 6.4 TB/s into the IB fabric when they all run together.
 
-To see how to estimate a collective's time, take an all-gather. For our
+To see how to estimate a collective's time, let's take an all-gather. For our
 workload NCCL runs it as a ring: the ranks form a loop, and at every step each
 rank passes one share to the next, all at once. After <i>n</i> &minus; 1 steps
 every rank holds every share:
 
 ::: figure ring-allgather-anim
 
-This view is simplified. Two details matter for timing it correctly.
+However, this view is simplified. Two details matter for timing it correctly.
 
 **Detail 1: many rings at once.** One ring cannot fill NVLink or InfiniBand, so
 NCCL runs many rings at once, called channels. It splits each rank's data into
@@ -215,7 +215,7 @@ the group.
 
 The catch: each channel is driven by one thread block pinned to one SM. NCCL
 typically runs 32 channels, so an all-gather occupies 32 of the GPU's 152 SMs.
-This is what slows down the compute it overlaps ([[latency.2.3]]).
+This is what slows down the compute it overlaps ([[latency.2.2]]).
 
 **Detail 2: who is the bottleneck, NVLink or InfiniBand?** Before this study I
 assumed InfiniBand, since one NIC is slower than NVLink. But what matters is
@@ -249,50 +249,48 @@ NICs it can use. With <i>k</i> GPUs of the group in each NVL domain, it gets
 
 ::: figure ib-rule-formula
 
-> INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic, not by how much data there is: k GPUs of a group in each NVL domain give it k NICs there. Placement that leaves a group one GPU per domain puts its whole ring on a single NIC.
+> INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic. With EP, the FSDP-sharded experts have very few NICs for their FSDP collectives, so InfiniBand bounds them. The dense weights are sharded across all NVL domains, with many NICs for their collectives, so NVLink is the slower link.
 
 So the model times an all-gather, and a reduce-scatter, which runs the same
 ring, as:
 
 ::: figure fsdp-ib-formula
 
+A reduce-scatter also does the reduction, which can make it somewhat slower than
+an all-gather; we skip that for simplicity.
+
 Here is how each parallelism's communication maps onto it.
 
-**FSDP** is the case above. Inside a PP stage its group sits in one NVL domain,
-so only NVLink counts.
+**FSDP** is the case above.
 
-**TP** all-gathers a layer's input before its column-parallel linears and
-reduce-scatters after its row-parallel ones: the microbatch's activations,
-tokens x 7,168 x 2 B. Its group stays inside an NVL domain, so its time is the
-bytes each GPU moves, (TP - 1) / TP of the activation, over the measured NVLink
-bandwidth at that message size. NCCL reaches 640 GB/s only for large messages,
-so we read the measured curve rather than a flat number. At 8K with TP 2, the
-activation is 117 MB: each GPU moves 59 MB at about 500 GB/s, 0.12 ms per
-collective, and with the backward's pair about 0.5 ms per layer and microbatch.
-A TP group of 2 to 8 GPUs makes the ring's few steps negligible, unlike FSDP's
-512-GPU ring.
+**TP**'s collectives are all-gathers and reduce-scatters too, so the same
+formula covers them. Its group stays inside an NVL domain, so only NVLink
+counts. The one addition: NVLink reaches 640 GB/s only for large messages, so we
+measured NCCL's NVLink bandwidth over a range of message sizes and read it at
+each collective's size.
 
-**CP** runs MLA's Ulysses all-to-alls around attention and passes KDA's
-recurrent state between ranks. They also stay inside an NVL domain and are
-timed the same way: bytes over the measured NVLink bandwidth at that size.
-Both are small next to the layer.
+**CP**'s collectives also stay inside an NVL domain: MLA's all-to-alls and KDA's
+recurrent state passed between ranks. We take the bytes each moves over the
+measured NVLink bandwidth at that size.
 
-**PP** sends each hop from one GPU to one GPU, so through one NIC: 90% of its
-line rate in our measurements, at any number of NVL domains. [[latency.3]]
-covers what a hop carries.
+**PP** sends each hop from one GPU to one GPU, through one NIC: 90% of its line
+rate in our measurements, at any number of NVL domains. [[latency.3]] covers
+what a hop carries.
 
-**EP** moves its tokens inside DistMoE's kernels, so it needs its own method
-([[latency.2.2]]).
+**EP** needs a little more work, because of how DistMoE works. DistMoE overlaps
+compute and communication at a fine grain inside a persistent kernel: it moves
+tokens with loads and stores into the other GPUs' memory, not with an NCCL
+collective. Our compute model runs DistMoE with the fake process group, where
+those peer loads and stores become reads and writes to local HBM. So we time
+EP's dispatch and combine in three steps:
 
-### EP's Dispatch and Combine
-
-EP needs its own method. DistMoE has no NCCL all-to-all to time: it moves the
-tokens inside its grouped-GEMM kernels, as loads and stores into the other
-GPUs' memory. So there is nothing separate to overlap, and no collective to
-measure. In our fake-process-group runs those loads and stores land in local
-HBM, so the measured DistMoE time already includes moving the bytes, just at
-HBM speed (8 TB/s) instead of NVLink's (about 900 GB/s per direction). We keep
-the measured time and add the difference:
+- Compute the bytes that dispatch and combine move under balanced routing.
+- From DistMoE's activation budget, find how many layers recompute, and so how
+  many dispatches and combines run again.
+- Divide the bytes by NVLink's bandwidth, about 900 GB/s per direction. (NCCL's
+  640 GB/s does not apply: these are DistMoE's own loads and stores.) The fake
+  runs already moved the same bytes through local HBM, so we subtract that
+  time to remove the bias.
 
 ```
 bytes leaving a GPU = local tokens x 16 x 3,584 x 2 B x (EP - 1) / EP
@@ -301,7 +299,7 @@ time per direction  = bytes / NVLink - bytes / HBM
 
 Each token goes to 16 experts, and DistMoE sends it in Kimi K3's 3,584-wide
 latent, in bf16. With balanced routing, (EP - 1) / EP of those rows go to
-other GPUs. At 8K with FSDP 512 + EP 64, step by step:
+other GPUs. At 8K with FSDP 512 + EP 64:
 
 - **Bytes:** 8,192 x 16 x 3,584 x 2 B = 0.94 GB per MoE layer and
   microbatch, of which 0.92 GB leave the GPU.
@@ -311,18 +309,13 @@ other GPUs. At 8K with FSDP 512 + EP 64, step by step:
   DistMoE's recompute: 6 x 0.91 = 5.5 ms per MoE layer and microbatch.
 - **Per step:** 92 MoE layers x 4 microbatches x 5.5 ms = **2.0 s**.
 
-Profiles of a real 512-GPU run on GB200 (same NVLink bandwidth) showed DistMoE
-about 1.7 s slower than our fake-process-group steps, so this simple term lands
-close. It is slightly pessimistic: DistMoE overlaps part of the transfer with
-its GEMMs, and we charge all of it.
-
-An EP group larger than an NVL domain is where it bites. With PP 4, each
-stage's 128 GPUs span two 64-GPU NVL domains, so half of each GPU's rows
-cross InfiniBand, at about 90 GB/s instead of 900: the same term comes to
-about **12 s per step** at 8K. That alone takes PP 4 out of contention in
+An EP group larger than an NVL domain sends part of its dispatch and combine
+over InfiniBand, where it gets slow. With PP 4, each stage's EP group has 128
+GPUs across two NVL domains, so half of each GPU's rows cross InfiniBand: about
+12 s per step at 8K. This is not a ring, so the earlier nugget does not apply:
+each GPU's rows to the other domain leave through its own NIC only, and
+InfiniBand is the bottleneck. Those 12 s alone take PP 4 out of contention in
 [[ranking]].
-
-> INSIGHT: When the all-to-all lives inside the kernels, time it as the bytes that leave the GPU: measure the kernels with a fake process group, where those bytes stay in HBM, and add their extra time over the real link. An EP group that spans NVL domains pays InfiniBand speed on half its rows.
 
 ### Overlap Is Not Free
 
@@ -496,7 +489,7 @@ with its own compute to hide behind:
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
 | FSDP | all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward) | NVLink within a PP stage; without PP it spans both NVLink and InfiniBand | the neighbouring layer's compute (one layer ahead) |
-| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels ([[latency.2.2]]) |
+| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels ([[latency.2.1]]) |
 | TP | all-gather before column-parallel linears, reduce-scatter after row-parallel ones | NVLink | with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it |
 | CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
 | PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
