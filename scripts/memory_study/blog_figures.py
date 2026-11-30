@@ -2559,6 +2559,7 @@ def fsdp_ib_formula() -> str:
     import kimi_k3_step_time as st
 
     tc, n, k = _v("t", "comm"), "<i>n</i>", "<i>k</i>"
+    moved = _v("bytes", "moved")
     rows = [
         ("def", n, "number of GPUs in the group", "FSDP 512: 512 / TP for dense weights, 8 for an expert shard"),
         ("def", k, "number of GPUs of the group in each NVL domain",
@@ -2566,7 +2567,9 @@ def fsdp_ib_formula() -> str:
          "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "the fraction of a NIC's line rate the ring reaches, as measured"),
-        ("pen", tc, f"bytes &times; ({n} &minus; 1) / {n} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
+        ("def", moved, f"bytes &times; ({n} &minus; 1) / {n}",
+         "what each GPU receives (all-gather) or sends (reduce-scatter): the whole tensor but its own share"),
+        ("pen", tc, f"{moved} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
          "each GPU's share over the slower of NVLink and the group's NICs"),
     ]
     out = ['<div class="formulas">']
