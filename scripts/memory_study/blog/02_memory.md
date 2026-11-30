@@ -63,7 +63,6 @@ call this model memory hungry!
 Alright, time to roll up our sleeves! Let's shard the persistent state and fit
 it on our cluster.
 
-::: tree-step dp
 
 We start with plain data parallelism over all 512 GPUs. On its own, data
 parallelism only multiplies the problem: every GPU holds the whole model. What shards the
@@ -88,7 +87,6 @@ Let's apply them one at a time and watch what happens to the memory per GPU
 **No sharding.** Our problem statement: every GPU holds all 33.4 TB of
 persistent state.
 
-::: tree-step zero1
 
 **ZeRO-1.** Sharding the master weights and the optimizer state divides both by
 512: the two green cells under persistent state. A big improvement! But what is
@@ -101,7 +99,6 @@ weights take 1 byte per parameter, which is why it is close to 2.78 TB, about
 one byte per parameter. Keep an eye on the working set; it matters a lot in a roofline
 study. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 
-::: tree-step zero2
 
 **ZeRO-2.** Now the gradients are sharded too, so the persistent gradients
 divide by 512. All good! But again the working set takes a hit. Backward
@@ -110,7 +107,6 @@ and to hide that communication, the reduce-scatter of the previous layer runs
 while the current layer computes. So at the peak a GPU holds two layers' full
 gradients, in fp32: 242 GB. Still, we keep going down, to 3.15 TB per GPU.
 
-::: tree-step zero3 snapshot
 
 **ZeRO-3.** Finally, our very own PyTorch FSDP shards the compute weights as
 well. The trick mirrors the reduce-scatter: FSDP all-gathers the next layer's
@@ -138,7 +134,6 @@ layer's 896 experts are divided into 64 groups of 14, and each group is then
 FSDP-sharded over the remaining 512 / 64 = 8 GPUs. The dense layers do not
 take part in EP; they stay FSDP-sharded over all 512 GPUs.
 
-::: tree-step ep snapshot
 
 So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
@@ -190,7 +185,6 @@ positions on the FSDP axis times the 2 TP ranks, and each group of 14 experts
 is still sharded over 8 GPUs. So TP changes nothing for the experts; it only
 shrinks the dense part.
 
-::: tree-step tp snapshot
 
 **What TP buys.** For memory under FSDP + EP, not much: the dense part of the
 working set is already small. So let's go back to a clean slate and start from ZeRO-1,
@@ -243,7 +237,6 @@ rows:
   layers. At PP 8, that is 12 of the 93 layers: 21 GB of compute weights and 53
   GB of gradients, about 7.5x less.
 
-::: tree-step pp snapshot
 
 ::: figure pp-weight-table
 
@@ -254,7 +247,6 @@ Time for a nugget:
 That wraps up the weights. We have a few candidates that fit in memory; now our
 job is to fit the activations in the budget each one leaves.
 
-::: tree-end
 
 ## How big are the activations?
 
@@ -469,7 +461,6 @@ means that instead of all of them recomputing, 30% now stash their
 intermediates and 70% still recompute. "&ndash;": not needed after the pick. The
 tables show 8K; use the toggle at the top right for 32K.
 
-::: tree-step acts snapshot
 
 **FSDP + EP 64.** The table is mostly self-explanatory. The one row to point
 out is the shaded one, with 2 sequences per microbatch: half as many
@@ -508,7 +499,6 @@ That brings us to the end of this section. We now have every config that fits
 in memory, each with the remat and offload setting its greedy path picked to
 trade memory for speed. The [[ranking]] puts them in order.
 
-::: tree-end
 
 
 ## Notes
