@@ -2566,11 +2566,13 @@ def fsdp_ib_formula() -> str:
          "so the NICs it has there: 64 / TP for dense weights, 1 for an expert shard; "
          "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
-         "the fraction of a NIC's line rate the ring reaches, as measured"),
+         "InfiniBand only: the fraction of a NIC's line rate the ring reaches, as measured"),
+        ("def", "NVLink", "NCCL's measured all-gather bandwidth at the message size",
+         "about 640 GB/s for large messages; already what NCCL achieves, so no <i>eff</i>"),
         ("def", moved, f"bytes &times; ({n} &minus; 1) / {n}",
          "what each GPU receives (all-gather) or sends (reduce-scatter): the whole tensor but its own share"),
         ("pen", tc, f"{moved} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
-         "each GPU's share over the slower of NVLink and the group's NICs"),
+         "the moved bytes over the slower of NVLink and the group's NICs"),
     ]
     out = ['<div class="formulas">']
     for kind, lhs, rhs, note in rows:
