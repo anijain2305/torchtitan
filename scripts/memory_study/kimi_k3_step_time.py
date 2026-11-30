@@ -55,10 +55,14 @@ IB_GBPS = 100.0  # GB200 NIC line rate per GPU per direction (2 x 400 Gb/s CX7)
 # (NCCL's PXN does not help); two per island: 1.8 NICs.
 IB_P2P_EFF, IB_COLL_EFF = 0.90, 0.92
 IB_COLL_EFF_ONE_NIC = 0.82
-# A ring over n GPUs takes n - 1 sequential steps; per step about 6.5 us when the
-# ring crosses InfiniBand and 2.2 us over NVLink alone (small all-gathers, 32
-# GPUs). A ring over 8 domains is mostly NVLink steps: take 4 us.
-RING_STEP_S = 4e-6
+# Ring setup: the fixed cost of a ring's sequential steps on top of the
+# bandwidth term. Fitted to the intercepts of large all-gathers on GB300
+# (64 MiB - 2 GiB; NVLink-only rings of 16 and 32 GPUs, IB rings of 8 / 16 / 32
+# GPUs at 4 per host, two MNNVL islands of 8): each NVLink step costs about
+# 1.2 us and each InfiniBand crossing about 38 us. The fit is loose (dropping
+# the outliers gives 0.3 us and 20 us); nothing was measured at 64-GPU domains
+# or 512 ranks. A ring over D domains crosses InfiniBand D times.
+RING_STEP_NVLINK_S, RING_STEP_IB_S = 1.2e-6, 38e-6
 # DistMuon's optimizer step at the practical roofline: its GPU work, measured in
 # fake-process-group steps at 8K (FSDP 512 + EP 64: the optimizer phase's busy
 # time; PP 4, stage 0: the step's span, where the GPU is the limit). PP 8 and 16
@@ -160,9 +164,9 @@ class Links:
                 1, n // (NUM_GPUS // NVLINK_DOMAIN)
             )  # the group's GPUs per domain
             eff = IB_COLL_EFF if nics > 1 else IB_COLL_EFF_ONE_NIC
-            return (
-                moved / min(nv_bw, nics * IB_GBPS * 1e9 * eff) + (n - 1) * RING_STEP_S
-            )
+            crossings = n // nics  # domains the ring spans
+            setup = (n - crossings) * RING_STEP_NVLINK_S + crossings * RING_STEP_IB_S
+            return moved / min(nv_bw, nics * IB_GBPS * 1e9 * eff) + setup
         if link == "ib":
             if op == "sendrecv":
                 return moved / (IB_GBPS * 1e9 * IB_P2P_EFF)

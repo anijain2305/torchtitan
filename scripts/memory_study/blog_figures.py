@@ -2566,9 +2566,10 @@ def fsdp_ib_formula() -> str:
          "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "the fraction of a NIC's line rate the ring reaches, as measured"),
-        ("def", _v("t", "setup"), f"({n} &minus; 1) &times; {st.RING_STEP_S * 1e6:.0f} &micro;s",
-         "setup cost: the ring's n &minus; 1 sequential steps; we measured 2.2 &micro;s per step over NVLink "
-         "and 6.5 &micro;s across InfiniBand, and a ring over 8 NVL domains is mostly NVLink steps"),
+        ("def", _v("t", "setup"),
+         f"({n} &minus; <i>D</i>) &times; {st.RING_STEP_NVLINK_S * 1e6:g} &micro;s + <i>D</i> &times; {st.RING_STEP_IB_S * 1e6:g} &micro;s",
+         "setup cost, once per collective: the ring's NVLink steps plus its <i>D</i> InfiniBand crossings, one per NVL domain it "
+         "spans; fitted to large all-gathers on GB300. FSDP 512: about 0.9 ms for the dense ring, 0.3 ms for an expert shard's"),
         ("pen", tc, f"bytes &times; ({n} &minus; 1) / {n} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>) "
                     f"+ {_v('t', 'setup')}", "the transfer, plus the setup cost"),
     ]
