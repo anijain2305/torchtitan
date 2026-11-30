@@ -204,6 +204,13 @@ if int(os.environ.get("KIMI_K3_CP", "1")) > 1 or int(os.environ.get("KIMI_K3_PP"
                         bad.append(name)
             rank = int(os.environ.get("RANK", "0"))
             print(f"NANPROBE rank {rank}: {len(bad)} non-finite grads; first: {bad[:6]}", flush=True)
+            if os.environ.get("DM_PROBE"):
+                import gc
+                for ob in gc.get_objects():
+                    if type(ob).__name__ == "ActivationBuffer" and hasattr(ob, "moe_layer_id"):
+                        print(f"ABPROBE rank {rank}: slots={ob.num_activation_slots} slot_bytes={ob.activation_slot_bytes} "
+                              f"offsets={ob.buffer_offsets.tolist()} layer_id={ob.moe_layer_id.tolist()} "
+                              f"peak_min_free={ob.peak_min_free_space.tolist()}", flush=True)
 
         _Opt.step = _probe_step
 
