@@ -44,6 +44,10 @@ BLOG = HERE / "blog"
 OUT = HERE / "kimi_k3_blog.html"
 
 EXTRA_CSS = """
+.figure { position: relative; }
+.figure .replay { position: absolute; top: 6px; right: 6px; z-index: 1; font: 12px system-ui, sans-serif;
+  color: #555; background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+.figure .replay:hover { color: #111; border-color: #888; }
 .blog { max-width: 960px; margin: 0 auto; font-size: 16px; line-height: 1.65; }
 .figure svg { max-width: 860px; display: block; }
 .blog h1 { font-size: 30px; margin: 40px 0 12px; }
@@ -209,6 +213,12 @@ TREE_END = re.compile(r"^:::\s*tree-end\s*$", re.M)
 SECTION_KEY = re.compile(r"^(?:\d+[a-z]?_|appendix_|zz_)")
 REF = re.compile(r"\[\[([a-z0-9_]+)(?:\.(\d+(?:\.\d+)?))?\]\]")
 
+
+
+def _figure_div(body: str) -> str:
+    """A figure block; animated figures get a Replay button."""
+    replay = '<button class="replay" type="button">&#8635; Replay</button>' if 'class="anim"' in body else ""
+    return f'\n<div class="figure">{replay}{body}</div>\n'
 
 def section_numbers(files: list[Path]) -> dict[str, str]:
     """File key (stem without its order prefix) -> section label: the first
@@ -395,7 +405,7 @@ def render_section(
     body = re.sub(r"^:::\s*insights\s*$", INSIGHTS_MARK, body, flags=re.M)
     # figures are raw HTML blocks, so markdown leaves them alone
     body = FIGURE.sub(
-        lambda m: f'\n<div class="figure">{resolve_refs(blog_figures.FIGURES[m.group(1)](), labels, as_html=True)}</div>\n'
+        lambda m: _figure_div(resolve_refs(blog_figures.FIGURES[m.group(1)](), labels, as_html=True))
         if m.group(1) in blog_figures.FIGURES
         else f'<div class="placeholder">figure: {m.group(1)} (unknown)</div>',
         body,
@@ -468,6 +478,16 @@ def build() -> None:
 <p class="foot">Draft built {time.strftime("%Y-%m-%d %H:%M")} by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <script>
+// animations: play a fixed number of times once scrolled into view; Replay restarts
+for (const svg of document.querySelectorAll("svg.anim")) {{
+  svg.pauseAnimations();
+  svg.setCurrentTime(0);
+  const play = () => {{ svg.setCurrentTime(0); svg.unpauseAnimations(); }};
+  new IntersectionObserver((entries, obs) => {{
+    if (entries.some(e => e.isIntersecting)) {{ play(); obs.disconnect(); }}
+  }}, {{threshold: 0.5}}).observe(svg);
+  svg.parentElement.querySelector(".replay")?.addEventListener("click", play);
+}}
 // context toggle: show each context-dependent chart at the selected context
 for (const btn of document.querySelectorAll(".ctx-toggle button"))
   btn.addEventListener("click", () => {{

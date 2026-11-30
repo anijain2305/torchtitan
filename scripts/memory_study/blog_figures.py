@@ -3810,7 +3810,12 @@ def nccl_channels_anim() -> str:
     for i, lab in enumerate(labels):
         t0 = i * step / period
         t1 = (i + 1) * step / period if i < n - 1 else 1.0
-        vals, keys = ("0;1;0", f"0;{t0:.4f};{t1:.4f}") if i else ("1;0", f"0;{t1:.4f}")
+        if i == 0:
+            vals, keys = "1;0", f"0;{t1:.4f}"
+        elif i == n - 1:  # the last label stays when the animation freezes on its final frame
+            vals, keys = "0;1", f"0;{t0:.4f}"
+        else:
+            vals, keys = "0;1;0", f"0;{t0:.4f};{t1:.4f}"
         out.append(f'<text x="{cx}" y="{cy + 5}" font-size="12" fill="{INK}" text-anchor="middle" font-weight="600" {FONT} opacity="{1 if i == 0 else 0}">'
                    f'{html.escape(lab)}<animate attributeName="opacity" values="{vals}" keyTimes="{keys}" '
                    f'calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></text>')
@@ -3919,7 +3924,19 @@ def nic_nvlink_anim() -> str:
     return "".join(out)
 
 
-FIGURES.update({"nccl-channels-anim": nccl_channels_anim, "nic-nvlink-anim": nic_nvlink_anim})
+ANIM_REPEATS = 5
+
+
+def _finite_anim(svg: str) -> str:
+    """Play an SMIL figure ANIM_REPEATS times and hold its final frame. The page
+    script starts it when it scrolls into view and wires its Replay button
+    (class "anim" on the root <svg>)."""
+    svg = svg.replace('repeatCount="indefinite"', f'repeatCount="{ANIM_REPEATS}" fill="freeze"')
+    return svg.replace("<svg ", '<svg class="anim" ', 1)
+
+
+FIGURES.update({"nccl-channels-anim": lambda: _finite_anim(nccl_channels_anim()),
+                "nic-nvlink-anim": lambda: _finite_anim(nic_nvlink_anim())})
 
 
 _NV_BLUE, _IB_ORANGE = "#2a78d6", "#eb6834"
@@ -4058,7 +4075,12 @@ def ring_allgather_anim() -> str:
     for i, lab in enumerate(labels):
         t0 = i * step / period
         t1 = (i + 1) * step / period if i < n - 1 else 1.0
-        vals, keys = ("0;1;0", f"0;{t0:.4f};{t1:.4f}") if i else ("1;0", f"0;{t1:.4f}")
+        if i == 0:
+            vals, keys = "1;0", f"0;{t1:.4f}"
+        elif i == n - 1:  # the last label stays when the animation freezes on its final frame
+            vals, keys = "0;1", f"0;{t0:.4f}"
+        else:
+            vals, keys = "0;1;0", f"0;{t0:.4f};{t1:.4f}"
         out.append(f'<text x="{cx}" y="{cy + 5}" font-size="12" fill="{INK}" text-anchor="middle" font-weight="600" {FONT} opacity="{1 if i == 0 else 0}">'
                    f'{html.escape(lab if i < n - 1 else "done")}<animate attributeName="opacity" values="{vals}" keyTimes="{keys}" '
                    f'calcMode="discrete" dur="{period}s" repeatCount="indefinite"/></text>')
@@ -4137,5 +4159,5 @@ def fsdp_placement() -> str:
     return "".join(out)
 
 
-FIGURES.update({"cluster-network": cluster_network, "ring-allgather-anim": ring_allgather_anim,
+FIGURES.update({"cluster-network": cluster_network, "ring-allgather-anim": lambda: _finite_anim(ring_allgather_anim()),
                 "fsdp-placement": fsdp_placement})
