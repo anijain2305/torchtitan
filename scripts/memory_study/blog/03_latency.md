@@ -421,23 +421,27 @@ way):
 Interleaving shrinks the warmup and cooldown by `v`, and turns the hops from a
 cost every microbatch pays into one paid once.
 
-### What a Hop Carries
+### What a Hop Carries: Attention Residuals
 
-Besides the hidden state, a stage needs the attention-residual blocks that
-earlier stages finished ([[setup]]). How they get there is the hop's
-**transport**. TorchTitan uses one for each schedule:
+In general, a hop carries the hidden state. Kimi K3 also has attention
+residuals ([[setup]]), and they interact with PP in an interesting way: a stage
+needs the blocks of every stage before it, so later stages need much more input
+data than earlier ones. TorchTitan handles this differently for the two
+schedules:
 
-- **chain** (plain 1F1B): every hop carries the hidden state and the whole
-  block stack so far, so hops grow along the pipeline: at PP 8 the hop into the
-  last stage carries nearly three times the bytes of the hop into the second.
-- **cache** (interleaved 1F1B): a rank comes back for later chunks of the same
-  microbatch, so it keeps the blocks it already received, and a hop carries only
-  the hidden state and the blocks the receiver has not seen.
+- **chain** (plain 1F1B): the naive way. Every hop carries the hidden state and
+  the whole block stack so far, so hops grow along the pipeline. At PP 8, the hop
+  into the last stage carries nearly three times the bytes of the hop into the
+  second.
+- **cache** (interleaved 1F1B): conceptually, each rank stores the
+  attention-residual blocks it has seen so far. A rank comes back for later
+  chunks of the same microbatch, so it keeps the blocks it already received, and
+  a hop carries only the hidden state and the blocks the receiver has not seen.
 
 ::: figure transport-diagram-titan
 
-[[ranking.4]] asks whether a transport TorchTitan does not have would do
-better.
+Since stages send less, cache lowers the hop overhead, as we will see in
+[[ranking.4]].
 
 ## Putting It Together
 
