@@ -423,18 +423,19 @@ new to distributed training, I struggled to follow the conversations: when to
 reach for pipeline parallelism instead of FSDP, or the nuances of context versus
 tensor parallelism. My colleagues had internalized rules of thumb that I could
 not pick up from the two books alone. This post was born out of curiosity (or
-FOMO, if you prefer).</p>
-<p>And I am glad I did this exploration, because I was able to internalize those rules of thumb that
-others earned over years of distributed training practice. These <strong>nuggets</strong>
-(a word I borrowed from the very talented Driss Guessous's
-<a href="https://drisspg.github.io/nuggets/">blog</a>) were the real wins: they accelerated
+FOMO, if you prefer). I wanted to work out those rules of thumb from first
+principles.</p>
+<p>And I am glad I did this exploration, because I was finally able to internalize
+those rules of thumb. For me, these <strong>nuggets</strong> (a word I borrowed from the very
+talented Driss Guessous's <a href="https://drisspg.github.io/nuggets/">blog</a>) are the
+real wins. They accelerated
 my learning, so that I can now reason about parallelism with more confidence.
 For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
 expert parallelism.</p>
 <p>I also want to give a shout-out to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
 DeepSeek-V3</a> and its roofline. It was
-a large part of what inspired this study.</p>
+a large part of what inspired this study. Go read it if you have not already!</p>
 <h2>The Playbook in Four Steps</h2>
 <p>The post turned out to be long, so here is the playbook in short. Steps 1-3
 work out, for each config, whether it fits and how fast it runs: together, they
@@ -2533,7 +2534,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 09:57 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:01 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

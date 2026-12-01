@@ -32,12 +32,13 @@ new to distributed training, I struggled to follow the conversations: when to
 reach for pipeline parallelism instead of FSDP, or the nuances of context versus
 tensor parallelism. My colleagues had internalized rules of thumb that I could
 not pick up from the two books alone. This post was born out of curiosity (or
-FOMO, if you prefer).
+FOMO, if you prefer). I wanted to work out those rules of thumb from first
+principles.
 
-And I am glad I did this exploration, because I was able to internalize those rules of thumb that
-others earned over years of distributed training practice. These **nuggets**
-(a word I borrowed from the very talented Driss Guessous's
-[blog](https://drisspg.github.io/nuggets/)) were the real wins: they accelerated
+And I am glad I did this exploration, because I was finally able to internalize
+those rules of thumb. For me, these **nuggets** (a word I borrowed from the very
+talented Driss Guessous's [blog](https://drisspg.github.io/nuggets/)) are the
+real wins. They accelerated
 my learning, so that I can now reason about parallelism with more confidence.
 For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
@@ -45,7 +46,7 @@ expert parallelism.
 
 I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
-a large part of what inspired this study.
+a large part of what inspired this study. Go read it if you have not already!
 
 ## The Playbook in Four Steps
 
