@@ -82,9 +82,7 @@ Here is the general recipe I followed:
    sequence ([[activations.2.2]]). For each CP or TP degree, find its best remat and
    offload setting, and let the ranking pick.
 
-Let's look at each lever in more detail. If you want to go deeper on remat
-itself, I recommend the
-[torch_remat in TorchTitan devlog](https://docs.pytorch.org/devlogs/distributed/2026-11-19-torch-remat-in-torchtitan/).
+Let's look at each lever in more detail.
 
 ### Rematerialization and offloading
 
@@ -97,6 +95,9 @@ There are two ways to stash less, and both trade something for memory:
   backward copies them back, over the link between the GPU and its CPU (on a
   GB300, the C2C link to the Grace CPU). It costs bandwidth, and it is free as
   long as the copies hide behind compute.
+
+*To go deeper on remat itself, I recommend the [torch_remat in TorchTitan
+devlog](https://docs.pytorch.org/devlogs/distributed/2026-11-19-torch-remat-in-torchtitan/).*
 
 This is a large search space, so we use a greedy approach. We did not put
 serious effort into it, so it can very likely be improved. The idea is to rank
