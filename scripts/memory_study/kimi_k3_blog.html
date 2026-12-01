@@ -446,8 +446,8 @@ configs.</p>
    The weight footprint is the persistent state (master weights, gradients,
    optimizer state) plus the working set (the unsharded weights and gradients of
    the layers in flight). As you will see later, parallelism configs trade the
-   weight footprint against activation memory, so for each config, what the
-   weights leave sets the budget for activations.</li>
+   weight footprint against activation memory. So for each parallelism config,
+   the weight footprint decides what is left for activations.</li>
 <li><strong>Spend the leftover memory well</strong> (<a href="#sec-activations">Section 3</a>). For each parallelism config, pick the activation
    checkpointing (<a href="https://github.com/meta-pytorch/remat">torch_remat</a>) and
    <a href="https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md">activation offloading</a>
@@ -2540,7 +2540,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:14 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:18 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
