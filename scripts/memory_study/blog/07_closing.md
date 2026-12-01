@@ -6,7 +6,7 @@ this in the repo, so that we can run this kind of study for every new model and
 give reasonable parallelism configs early.
 
 The goals of this post are mixed: personal learning (those nuggets), and a
-performance model to find fast parallelism configs. But I think the main
+playbook that uses a performance model to find fast parallelism configs. But I think the main
 takeaway is simple: build a performance model like this yourself, once. If I
 convince one of you to do that, I will call this post a success.
 
@@ -16,7 +16,7 @@ would make it more precise. I would be happy to chat and improve it, so please
 let me know.
 
 And do read up on the [fake process group](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging).
-It is the central piece of this performance model, and it lets you do a lot on
+It is the central piece of this playbook, and it lets you do a lot on
 a single GPU instead of waiting for a cluster.
 
 ## Notes

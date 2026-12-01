@@ -1,23 +1,24 @@
 # What Is the Fastest Way to Train Kimi K3 on 512 GB300s?
 
-This is a question our team on TorchTitan had to answer recently. GPU clusters
+This is a question that we, the TorchTitan team, had to answer recently. GPU clusters
 (even 512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
 confidence that the parallelism config you picked is performant? And how do you
 know what you left on the table? The answer: a performance model, built from
-first principles.
+first principles, and a playbook for using it.
 
 I am writing this with two goals in mind:
 
 - **To encourage you to build a performance model like this yourself.**
   Understanding the parallelisms from first principles is very satisfying!
-- **To share a systematic recipe for finding performant parallelism configs:**
-  one that finds and ranks the configs by modeling a training step end to end.
-  I have come across bits and pieces of such a recipe in my reading, but never
-  the whole thing, so I think it is worth sharing.
+- **To share a playbook for finding performant parallelism configs:** it builds
+  a performance model of a training step end to end, from memory to step time,
+  and uses it to rank the configs. I have come across bits and pieces of such a
+  playbook in my reading, but never the whole thing, so I think it is worth
+  sharing.
 
 A disclaimer: I am new to distributed training, and this is my first attempt at
 performance modeling, so you may well find inefficiencies. Your feedback is very
-welcome: email me at jainanimesh2305@gmail.com with the subject "Kimi K3
+welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
 Performance Model".
 
 Everyone knows the prerequisite reads for distributed training, the two
@@ -31,8 +32,8 @@ tensor parallelism. My colleagues had internalized rules of thumb that I could
 not pick up from the two books alone. This post was born out of curiosity (or
 FOMO, if you prefer).
 
-And I am glad I did this exploration, because it gave me the epiphanies that
-others earned over years of working on distributed training. These **nuggets**
+And I am glad I did this exploration, because I was able to internalize those rules of thumb that
+others earned over years of distributed training practice. These **nuggets**
 (a word I borrowed from the very talented Driss Guessous's
 [blog](https://drisspg.github.io/nuggets/)) were the real wins: they accelerated
 my learning, so that I can now reason about parallelism with more confidence.
@@ -44,28 +45,32 @@ I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
 a large part of what inspired this study.
 
-## The recipe
+## The Playbook in Five Steps
 
-The post turned out to be long, so here is the tldr of the approach
+The post turned out to be long, so here is the playbook in short. Steps 1-3
+build the performance model: a memory model that says which configs fit and how
+to spend the memory they leave, and a latency model that predicts each config's
+step time. Steps 4-5 use it.
 
-1. **Find every parallelism config that fits in memory.** As you will see later, parallelism
+1. **Find every parallelism config that fits in memory** ([[memory]]). As you will see later, parallelism
    configs trade persistent memory (weights, gradients, optimizer state) against
    activation memory, so for each config the persistent memory sets the budget
    left for activations.
-2. **Spend the leftover memory well.** For each config, pick the activation
+2. **Spend the leftover memory well** ([[memory.4]]). For each config, pick the activation
    checkpointing ([torch_remat](https://github.com/meta-pytorch/remat)) and
    [activation offloading](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md)
    setting that is fastest while still fitting that budget. All of this can be
    measured on a single GPU with
    [fake-process-group runs](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging),
    which run one rank of the full cluster.
-3. **Build a latency model for compute and communication.** For compute, measure
+3. **Build a latency model for compute and communication** ([[latency]]). For compute, measure
    the kernels at each config's real shapes (fake-process-group runs again),
    and keep the ideal roofline as a sanity check that those kernels are
    reasonable. For communication, measure your cluster's bandwidths, and measure
    the overlap penalty too: *hiding communication behind compute is not free*.
-4. **Rank the configs** by their predicted step time.
-5. **Validate the top few** with real runs, as precisely as you need.
+4. **Rank the configs** by their predicted step time ([[ranking]]).
+5. **Validate the top few** with real runs, as precisely as you need
+   ([[ranking.6]]).
 
 This is a paper study: we could not keep the 512-GPU cluster, so the final
 ranking was never validated end to end. We could check parts of it: the model

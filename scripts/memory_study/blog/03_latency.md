@@ -1,7 +1,8 @@
 # The Latency Model
 
-Memory told us which parallelism configs fit. Now we build a latency model to
-estimate their step times. It comes in parts: a compute model, assuming no
+Memory told us which parallelism configs fit. Now we build the second half of
+the performance model (step 3 of the playbook): a latency model that estimates
+their step times. It comes in parts: a compute model, assuming no
 communication ([[latency.1]]); a communication model, for how long each
 collective takes and how much it slows down the compute it overlaps
 ([[latency.2]]); the pipeline's hops and schedules ([[latency.3]]); and how they

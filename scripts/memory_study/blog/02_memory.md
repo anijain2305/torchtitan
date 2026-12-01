@@ -1,6 +1,7 @@
 # The Memory Problem
 
-The blueprint is simple. First, find the parallelism configs that fit the
+This section covers the first two steps of the playbook, and the first half of
+the performance model: memory. First, find the parallelism configs that fit the
 weight-related memory: the sharded master weights, gradients and optimizer
 state. Whatever is left of the GPU's memory is that config's budget for
 activations. Then, for each config, find the best speed-memory trade-off within

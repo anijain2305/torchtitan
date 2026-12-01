@@ -1,7 +1,8 @@
 # Ranking
 
-And finally, without further ado: these are the configs of [[memory.5]] that
-fit in memory, ranked by step time from the model of [[latency]]. For PP, each
+And finally, without further ado, step 4 of the playbook: these are the configs
+of [[memory.5]] that fit in memory, ranked by the step time the performance
+model predicts ([[latency]]). For PP, each
 bar shows the rank that sets the pace, usually the last (it also runs the LM
 head). Hover a row for its numbers, or click it to pin them (Unpin or Esc
 releases). The toggle at the top right switches to 32K.
@@ -147,8 +148,8 @@ ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
 their measured order, while its absolute step times are 8-28% optimistic. So
 the ranking holds up, but the step times themselves are not accurate.
 
-The usual approach is to take the top five configs and run them on the cluster,
-and feed what they show back into the model. In a large pretraining run, a model
+That is what step 5 of the playbook is for: take the top five configs, run them
+on the cluster, and feed what they show back into the model. In a large pretraining run, a model
 like this can sit alongside the training, updated continuously as the kernels
 improve and as new insights come in, helping infra engineers choose the
 right trade-offs.

@@ -394,23 +394,24 @@ details.appendix[open] > summary::after { content: "  \25BE  hide"; }
    understand them).</li>
 </ol></div><h1 id="sec-intro">What Is the Fastest Way to Train Kimi K3 on 512 GB300s?</h1>
 
-<p>This is a question our team on TorchTitan had to answer recently. GPU clusters
+<p>This is a question that we, the TorchTitan team, had to answer recently. GPU clusters
 (even 512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
 confidence that the parallelism config you picked is performant? And how do you
 know what you left on the table? The answer: a performance model, built from
-first principles.</p>
+first principles, and a playbook for using it.</p>
 <p>I am writing this with two goals in mind:</p>
 <ul>
 <li><strong>To encourage you to build a performance model like this yourself.</strong>
   Understanding the parallelisms from first principles is very satisfying!</li>
-<li><strong>To share a systematic recipe for finding performant parallelism configs:</strong>
-  one that finds and ranks the configs by modeling a training step end to end.
-  I have come across bits and pieces of such a recipe in my reading, but never
-  the whole thing, so I think it is worth sharing.</li>
+<li><strong>To share a playbook for finding performant parallelism configs:</strong> it builds
+  a performance model of a training step end to end, from memory to step time,
+  and uses it to rank the configs. I have come across bits and pieces of such a
+  playbook in my reading, but never the whole thing, so I think it is worth
+  sharing.</li>
 </ul>
 <p>A disclaimer: I am new to distributed training, and this is my first attempt at
 performance modeling, so you may well find inefficiencies. Your feedback is very
-welcome: email me at jainanimesh2305@gmail.com with the subject "Kimi K3
+welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
 Performance Model".</p>
 <p>Everyone knows the prerequisite reads for distributed training, the two
 classics: the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale
@@ -422,8 +423,8 @@ reach for pipeline parallelism instead of FSDP, or the nuances of context versus
 tensor parallelism. My colleagues had internalized rules of thumb that I could
 not pick up from the two books alone. This post was born out of curiosity (or
 FOMO, if you prefer).</p>
-<p>And I am glad I did this exploration, because it gave me the epiphanies that
-others earned over years of working on distributed training. These <strong>nuggets</strong>
+<p>And I am glad I did this exploration, because I was able to internalize those rules of thumb that
+others earned over years of distributed training practice. These <strong>nuggets</strong>
 (a word I borrowed from the very talented Driss Guessous's
 <a href="https://drisspg.github.io/nuggets/">blog</a>) were the real wins: they accelerated
 my learning, so that I can now reason about parallelism with more confidence.
@@ -433,27 +434,31 @@ expert parallelism.</p>
 <p>I also want to give a shout-out to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
 DeepSeek-V3</a> and its roofline. It was
 a large part of what inspired this study.</p>
-<h2>The recipe</h2>
-<p>The post turned out to be long, so here is the tldr of the approach</p>
+<h2>The Playbook in Five Steps</h2>
+<p>The post turned out to be long, so here is the playbook in short. Steps 1-3
+build the performance model: a memory model that says which configs fit and how
+to spend the memory they leave, and a latency model that predicts each config's
+step time. Steps 4-5 use it.</p>
 <ol>
-<li><strong>Find every parallelism config that fits in memory.</strong> As you will see later, parallelism
+<li><strong>Find every parallelism config that fits in memory</strong> (<a href="#sec-memory">Section 3</a>). As you will see later, parallelism
    configs trade persistent memory (weights, gradients, optimizer state) against
    activation memory, so for each config the persistent memory sets the budget
    left for activations.</li>
-<li><strong>Spend the leftover memory well.</strong> For each config, pick the activation
+<li><strong>Spend the leftover memory well</strong> (<a href="#sec-memory-4">Section 3.4</a>). For each config, pick the activation
    checkpointing (<a href="https://github.com/meta-pytorch/remat">torch_remat</a>) and
    <a href="https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md">activation offloading</a>
    setting that is fastest while still fitting that budget. All of this can be
    measured on a single GPU with
    <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake-process-group runs</a>,
    which run one rank of the full cluster.</li>
-<li><strong>Build a latency model for compute and communication.</strong> For compute, measure
+<li><strong>Build a latency model for compute and communication</strong> (<a href="#sec-latency">Section 4</a>). For compute, measure
    the kernels at each config's real shapes (fake-process-group runs again),
    and keep the ideal roofline as a sanity check that those kernels are
    reasonable. For communication, measure your cluster's bandwidths, and measure
    the overlap penalty too: <em>hiding communication behind compute is not free</em>.</li>
-<li><strong>Rank the configs</strong> by their predicted step time.</li>
-<li><strong>Validate the top few</strong> with real runs, as precisely as you need.</li>
+<li><strong>Rank the configs</strong> by their predicted step time (<a href="#sec-ranking">Section 5</a>).</li>
+<li><strong>Validate the top few</strong> with real runs, as precisely as you need
+   (<a href="#sec-ranking-6">Section 5.6</a>).</li>
 </ol>
 <p>This is a paper study: we could not keep the 512-GPU cluster, so the final
 ranking was never validated end to end. We could check parts of it: the model
@@ -964,7 +969,8 @@ leans on.</p>
 <hr class="section-sep">
 <h1 id="sec-memory">3. The Memory Problem</h1><div class="sec-meta">20 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>The blueprint is simple. First, find the parallelism configs that fit the
+<p>This section covers the first two steps of the playbook, and the first half of
+the performance model: memory. First, find the parallelism configs that fit the
 weight-related memory: the sharded master weights, gradients and optimizer
 state. Whatever is left of the GPU's memory is that config's budget for
 activations. Then, for each config, find the best speed-memory trade-off within
@@ -1646,8 +1652,9 @@ trade memory for speed. The <a href="#sec-ranking">Section 5</a> puts them in or
 <hr class="section-sep">
 <h1 id="sec-latency">4. The Latency Model</h1><div class="sec-meta">18 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>Memory told us which parallelism configs fit. Now we build a latency model to
-estimate their step times. It comes in parts: a compute model, assuming no
+<p>Memory told us which parallelism configs fit. Now we build the second half of
+the performance model (step 3 of the playbook): a latency model that estimates
+their step times. It comes in parts: a compute model, assuming no
 communication (<a href="#sec-latency-1">Section 4.1</a>); a communication model, for how long each
 collective takes and how much it slows down the compute it overlaps
 (<a href="#sec-latency-2">Section 4.2</a>); the pipeline's hops and schedules (<a href="#sec-latency-3">Section 4.3</a>); and how they
@@ -2165,8 +2172,9 @@ so the compute model charges what those recompute and offload cost.</p>
 <hr class="section-sep">
 <h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>And finally, without further ado: these are the configs of <a href="#sec-memory-5">Section 3.5</a> that
-fit in memory, ranked by step time from the model of <a href="#sec-latency">Section 4</a>. For PP, each
+<p>And finally, without further ado, step 4 of the playbook: these are the configs
+of <a href="#sec-memory-5">Section 3.5</a> that fit in memory, ranked by the step time the performance
+model predicts (<a href="#sec-latency">Section 4</a>). For PP, each
 bar shows the rank that sets the pace, usually the last (it also runs the LM
 head). Hover a row for its numbers, or click it to pin them (Unpin or Esc
 releases). The toggle at the top right switches to 32K.</p>
@@ -2359,8 +2367,8 @@ But in the end it is a performance model, and it can guess wrong. As a check, it
 ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
 their measured order, while its absolute step times are 8-28% optimistic. So
 the ranking holds up, but the step times themselves are not accurate.</p>
-<p>The usual approach is to take the top five configs and run them on the cluster,
-and feed what they show back into the model. In a large pretraining run, a model
+<p>That is what step 5 of the playbook is for: take the top five configs, run them
+on the cluster, and feed what they show back into the model. In a large pretraining run, a model
 like this can sit alongside the training, updated continuously as the kernels
 improve and as new insights come in, helping infra engineers choose the
 right trade-offs.</p>
@@ -2372,7 +2380,7 @@ working from first principles. The TorchTitan team is now planning to formalize
 this in the repo, so that we can run this kind of study for every new model and
 give reasonable parallelism configs early.</p>
 <p>The goals of this post are mixed: personal learning (those nuggets), and a
-performance model to find fast parallelism configs. But I think the main
+playbook that uses a performance model to find fast parallelism configs. But I think the main
 takeaway is simple: build a performance model like this yourself, once. If I
 convince one of you to do that, I will call this post a success.</p>
 <p>This is also my first attempt at building such a performance model, so I am sure
@@ -2380,7 +2388,7 @@ a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
 let me know.</p>
 <p>And do read up on the <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake process group</a>.
-It is the central piece of this performance model, and it lets you do a lot on
+It is the central piece of this playbook, and it lets you do a lot on
 a single GPU instead of waiting for a cluster.</p>
 <hr class="section-sep">
 <details class="appendix"><summary><h1 id="sec-methodology">Appendix A: Methodology</h1></summary><div class="sec-meta">5 min read &middot; <a href="#toc">&#8593; Contents</a></div>
@@ -2529,7 +2537,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-11-30 23:40 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-11-30 23:48 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
