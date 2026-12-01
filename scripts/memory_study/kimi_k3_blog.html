@@ -2258,16 +2258,16 @@ is the bubble:</p>
 </tbody>
 </table>
 <ul>
-<li><strong>The bubble shrinks by <code>v</code> or more,</strong> as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 2.7x at
+<li>The bubble shrinks by <code>v</code> or more, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 2.7x at
   <code>v = 2</code>, 6x at <code>v = 4</code>.</li>
-<li><strong>The hops barely matter.</strong> With 100 GB/s NICs a hop is short, so even plain
+<li>The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.</li>
-<li><strong>The cost is memory:</strong> the first rank holds more chunks in flight, so
+<li>The cost is memory: the first rank holds more chunks in flight, so
   interleaving buys back less of DistMoE's buffer (20-25%, against 30% with
   1F1B).</li>
-<li><strong>Higher <code>v</code> is not always better.</strong> With PP 16, <code>v = 4</code> leaves chunks of
-  one or two layers, and the bubble grows back. It is 1 s slower than <code>v = 2</code> at 8K
-  and 2 s slower at 32K.</li>
+<li>Higher <code>v</code> is not always better. With PP 16, <code>v = 4</code> leaves chunks of one or
+  two layers, and the bubble grows back. It is 1 s slower than <code>v = 2</code> at 8K and
+  2 s slower at 32K.</li>
 </ul>
 <h2 id="sec-ranking-4">5.4 Do Attention Residuals Hurt PP? A Case of Codesign</h2>
 
@@ -2528,7 +2528,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 12:34 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 12:40 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

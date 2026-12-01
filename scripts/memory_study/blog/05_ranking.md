@@ -75,16 +75,16 @@ is the bubble:
 | Interleaved, `v = 2` (cache) | 20.8 s | 1.4 s | 0.1 s | 20% |
 | Interleaved, `v = 4` (cache) | 20.1 s | 0.6 s | 0.2 s | 25% |
 
-- **The bubble shrinks by `v` or more,** as [[latency.3.1]] predicts: 2.7x at
+- The bubble shrinks by `v` or more, as [[latency.3.1]] predicts: 2.7x at
   `v = 2`, 6x at `v = 4`.
-- **The hops barely matter.** With 100 GB/s NICs a hop is short, so even plain
+- The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.
-- **The cost is memory:** the first rank holds more chunks in flight, so
+- The cost is memory: the first rank holds more chunks in flight, so
   interleaving buys back less of DistMoE's buffer (20-25%, against 30% with
   1F1B).
-- **Higher `v` is not always better.** With PP 16, `v = 4` leaves chunks of
-  one or two layers, and the bubble grows back. It is 1 s slower than `v = 2` at 8K
-  and 2 s slower at 32K.
+- Higher `v` is not always better. With PP 16, `v = 4` leaves chunks of one or
+  two layers, and the bubble grows back. It is 1 s slower than `v = 2` at 8K and
+  2 s slower at 32K.
 
 ## Do Attention Residuals Hurt PP? A Case of Codesign
 
