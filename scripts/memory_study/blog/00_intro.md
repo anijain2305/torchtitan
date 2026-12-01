@@ -1,54 +1,43 @@
 # What Is the Fastest Way to Train Kimi K3 on 512 GB300s?
 
-The TorchTitan team looked into this question recently. GPU clusters are
-exorbitantly expensive, so before a hero run, how do you gain confidence
-that the parallelism config you picked (how you shard the model across GPUs) is
-actually good? And how do you know what you left on the table? The answer: a
-performance model, built from first principles.
-
-## Why I wrote this
-
-Everyone knows the prerequisite reads for distributed training, the two
-classics: the [Ultra-Scale
-Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook) and [How
-to Scale Your Model](https://jax-ml.github.io/scaling-book/). They taught me the
-parallelisms. Yet I found myself grasping at straws in our team meetings about
-training Kimi K3. I started working on distributed training very recently, and I
-struggled to follow the conversations: when to reach for context parallelism
-instead of tensor parallelism, or for pipeline parallelism instead of FSDP. My
-colleagues had internalized some rules of thumb that I could not pick up from
-the two books alone. This post was born out of curiosity (or FOMO, if you
-prefer). I wanted to be able to reason about these questions myself.
-
-So I would not call this post novel. These parallelisms have been around for
-years, and many of the lessons here are already known. But rooflining a hard
-model from first principles can give you the epiphanies that others earned over
-years of working on distributed training. For example, I knew what expert
-parallelism was, but working from first principles I reached a point where it
-was evident that FSDP would not be enough even with infinitely many GPUs, and I
-arrived at expert parallelism. These **nuggets** (a word I borrowed from the
-very talented Driss Guessous's [blog](https://drisspg.github.io/nuggets/)) were
-the real wins: they accelerated my learning so that I can reason about
-parallelism with more confidence.
-
-Besides teaching you, working from first principles also finds bugs. When a
-measurement disagrees with what the first-principles model predicts, one of
-them is wrong, and sometimes it is the code. For example, I found that
-[DistMoE](https://github.com/meta-pytorch/dist_moe) sized the routing indices it
-saves for backward for the worst case, costing Kimi K3 tens of GB per GPU.
-Similarly, the kernels for attention residuals (new in Kimi K3) reached only
-about 20% of the GPU's memory bandwidth, so they needed a custom kernel.
+We, the TorchTitan team, recently pondered this question. GPU clusters (even
+512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
+confidence that the parallelism config you picked is performant? And how do you
+know what you left on the table? The answer: a performance model, built from
+first principles.
 
 I am writing this with two goals in mind:
 
 - **To encourage you to build a performance model like this yourself.**
   Understanding the parallelisms from first principles is very satisfying!
-- **To share what I learned along the way:** the nuggets, and a framework for
-  modeling an LLM training step end to end, from memory to step time. I haven't
-  come across one that carries a whole model through like this, so I think it is
-  worth sharing. I also don't know whether mine is the best way to do it, so
-  feedback is very welcome: email me at jainanimesh2305@gmail.com with the
-  subject "Kimi K3 Performance Model".
+- **To share a systematic recipe for finding performant parallelism configs:**
+  one that finds and ranks the configs by modeling a training step end to end.
+  I have come across bits and pieces of such a recipe in my reading, but never
+  the whole thing, so I think it is worth sharing.
+
+A disclaimer: I am new to distributed training, and this is my first attempt at
+performance modeling, so you may well find inefficiencies. Your feedback is very
+welcome: email me at jainanimesh2305@gmail.com with the subject "Kimi K3
+Performance Model".
+
+## Why I wrote this blog
+
+Everyone knows the prerequisite reads for distributed training, the two
+classics: the [Ultra-Scale
+Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook) and [How
+to Scale Your Model](https://jax-ml.github.io/scaling-book/). They taught me the
+parallelisms. Yet I found myself grasping at straws in our team meetings. Being
+new to distributed training, I struggled to follow the conversations: when to
+reach for pipeline parallelism instead of FSDP, or the nuances of context versus
+tensor parallelism. My colleagues had internalized rules of thumb that I could
+not pick up from the two books alone. This post was born out of curiosity (or
+FOMO, if you prefer).
+
+And I am glad I did this exploration, because it gave me the epiphanies that
+others earned over years of working on distributed training. These **nuggets**
+(a word I borrowed from the very talented Driss Guessous's
+[blog](https://drisspg.github.io/nuggets/)) were the real wins: they accelerated
+my learning, so that I can now reason about parallelism with more confidence.
 
 I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
