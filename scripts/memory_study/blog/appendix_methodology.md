@@ -11,101 +11,6 @@
 - Communication: nccl-tests on 4 GPUs; multi-host NVLink (16, 32 GPUs) and
   InfiniBand measured on a GB300 NVL72 cluster (below).
 
-## Measuring Stashed Activations
-
-`kimi_k3_activations.py` builds the full model under `FakeTensorMode` in bf16
-(FSDP's compute dtype), so no memory is allocated, and runs one forward pass
-plus the cross-entropy loss inside a saved-tensors pack hook. The hook records
-every tensor autograd stashes for backward. Tensors are deduplicated by storage:
-a storage stashed by several ops, or through several views, is counted once at
-its full size. Parameters are excluded. The model's `local_compile` regions run
-as in training, so the compiler's partitioner decides what those regions stash.
-
-The attention residuals run on TorchTitan's fused Triton override, a custom op
-with a fake implementation, so the same accounting covers it. It reads the
-block stack and the partial sum directly and saves only small per-token
-statistics, where the compiled region would stash a concatenated `[T, N+1, D]`
-copy of its inputs for every call.
-
-## Why Full Remat Keeps DistMoE's Output
-
-Full remat stashes each layer's input in the forward pass. In the backward pass
-it first replays the layer's forward from that input, rebuilding the
-intermediates the gradients need (norm outputs, attention internals, residual
-sums), and then runs the backward.
-
-TorchTitan excludes the DistMoE call from that replay: it is wrapped in
-`remat.region(..., recompute=False)` and its output is marked with
-`remat.recompute_needs_tensor` (`torchtitan/models/common/dist_moe/routed_experts.py`).
-When the replay reaches the MoE, it reuses the output from the original forward
-and carries on through the rest of the layer. So autograd keeps that output: a
-`[tokens, 3584]` bf16 tensor, about 59 MB per MoE layer at 8K, 5.4 GB over 92
-layers.
-
-The reason is that DistMoE already recomputes its own insides. It stashes only
-its input, and its backward re-dispatches the tokens and reruns the expert
-forward GEMMs to rebuild the intermediates it needs. Replaying the call under
-remat as well would do that work twice in every MoE layer:
-
-- an extra dispatch and combine, the expert-parallel all-to-all (about 940 MB
-  per GPU per transfer at 8K), and
-- an extra expert forward: 10 FLOPs per parameter per token for the routed
-  experts instead of 8, about 25% more expert compute, on the quarter of the
-  step that is experts.
-
-Keeping the output trades 5.4 GB at 8K for avoiding both.
-
-DistMoE's stashed input is a separate 5.4 GB, not the input full remat already
-keeps: the MoE input arrives mid-layer, after attention, the attention-residual
-mix, the norm and the down-projection into the 3,584-wide latent.
-
-## Why TP Beats CP Only Under PP (or ZeRO-1)
-
-CP and TP both halve the activations. TP also splits the dense weights
-(attention, shared expert, norms), so its edge depends on how much of those a
-GPU holds unsharded. The table counts the unsharded gradients (fp32) and
-compute weights each GPU holds, per GPU at 8K:
-
-::: figure tp-dense-table
-
-Routed experts are 98% of a layer, but EP 64 leaves each GPU only 14 of 896,
-so the dense part ends up the larger share of what it holds (62%, routed 38%;
-45% and 55% after TP 2 halves the dense part). That makes the dense part worth
-splitting. How much TP saves then depends on how many layers are held: under
-FSDP only two, so TP 2 saves just 3.8 GB; under PP, ZeRO-1 holds the whole
-12-layer stage all step, and TP 2 saves about 22 GB.
-
-## Counting the Memory-bound Bytes
-
-The memory-bound terms of [[latency.1]], per GPU per step. With full
-remat, forward ops run twice (forward and remat), and backward moves about
-twice a forward's bytes.
-
-- **Attention residuals** (TorchTitan's fused Triton kernel). Each layer mixes
-  its sources twice (before attention and before the MoE). Over `n` sources of
-  width `D`, forward and remat each read the bf16 sources once and write the
-  output; backward reads them again with the output gradient and writes their
-  gradients: about `(8n + 6) x D` bytes per mix in total. `n` grows from 1 to 9
-  across the 8 blocks, and each block's first layer also concatenates the
-  stack.
-- **MXFP8 quantization** of the routed experts' weights (read bf16, write 8
-  bits plus one scale per 32 elements, about 3 bytes per element): three times
-  per microbatch without PP (forward, remat, input gradient), but once per step
-  in both orientations under PP's ZeRO-1, where the gathered stage stays alive.
-  DistMoE quantizes the expert activations inside its fused kernels, so their
-  cost is part of its measured time; the dense linears run in bf16 and need no
-  quantization.
-- **FSDP buffer copies.** Each all-gather copies the bf16 weights out of the
-  gathered buffer (read and write 2 bytes per parameter); each reduce-scatter
-  copies the bf16 gradients into an fp32 buffer (2 + 4 bytes). Without PP:
-  two gathers and one reduce-scatter per layer and microbatch. Under PP's
-  ZeRO-1: once per step.
-- **Norms** (RMSNorm, KDA's L2 and gated norms, MLA's q / kv norms): 4 bytes
-  per element forward and 6 backward, 14 over forward, remat and backward.
-- **Everything else**: the two residual adds, the output gates and the shared
-  expert's SwiGLU. This bucket also holds casts and gradient accumulation we do
-  not count, so it is the least accurate.
-
 ## Communication Experiments
 
 **Hardware.** Within one host: a 4-GPU GB300 machine (152 SMs per GPU,
@@ -131,8 +36,7 @@ host and one 800 Gb/s XDR InfiniBand NIC per GPU.
   takes one SM, so the compute slows less with NVL domains of 4 (1.18x) than
   with 8 (1.3x, as inside a 64-GPU NVL domain).
 
-PyTorch nightly (2.16, CUDA 13) with its NCCL 2.32. Every timed run used
-`NCCL_DEBUG=WARN`: the hosts' default per-call logging distorts timing.
+PyTorch nightly (2.16, CUDA 13) with NCCL 2.32.
 
 **Bandwidth** (`coll_bw.py`). All-gather, reduce-scatter and all-to-all over
 every GPU of the job, and send/recv from rank `i` to rank `i + N/2` (so each pair
@@ -145,8 +49,7 @@ time for send/recv.
 collective:
 
 1. Time each alone. All ranks adopt rank 0's times, so every rank sizes its
-   loops identically and issues the same number of collectives (otherwise the
-   ranks deadlock).
+   loops identically and issues the same number of collectives.
 2. Queue enough back-to-back collectives on a side stream to outlast about
    200 ms of compute, then run the compute on the main stream, and time both.
 3. **Compute slowdown** = the compute's time per call while overlapped over its
@@ -155,54 +58,16 @@ collective:
    it; after the compute ends they run alone at their solo rate. Subtracting
    the calls that fit in that tail gives the calls done during the overlap, and
    the overlap window divided by those calls' solo time is the slowdown.
-5. **NCCL SMs**: the thread blocks (one per channel, one SM each) of the
-   collective's kernel, from a profiler trace.
 
 The compute kernels are an MXFP8 and a bf16 GEMM at a KDA projection's shape
 (8,192 x 7,168 x 12,288) and a memory-bound elementwise kernel over 1 GiB
-operands (on the cluster, bf16 only: its image has no torchao). Within one host we also swept NCCL's channel count
-(`NCCL_MAX_NCHANNELS` = 32, 16, 8, 4).
+operands (on the cluster, bf16 only: its image has no torchao).
 
 **One-way transfers** (PP hops). The first half of the ranks only send, each to
 its partner in the second half, which only receives; every rank also computes,
 and each reports its own compute slowdown. Within one host the pair is 2 GPUs
 over NVLink; across hosts it is rank `i` on one host and rank `i` on the other,
 4 pairs at once, so each transfer uses its own NIC.
-
-## Kernel Efficiency at Each Config's Shapes
-
-The measurements behind the compute model's compute-bound ops ([[latency.1.2]]),
-as a fraction of peak (green: at or above the ideal kernel's assumed fraction of peak; red:
-more than 5 points below).
-
-**Dense GEMMs** in bf16: the forward, input-gradient and weight-gradient GEMMs
-of every linear in a layer.
-
-::: figure dense-shapes
-
-**Routed experts**: DistMoE's MXFP8 kernels (grouped GEMMs for w13 and w2 with
-the token dispatch and combine fused in), forward, remat and backward. At EP 64
-they come from the FSDP 512 + EP 64 fake-process-group steps, whose collectives
-move no data, so the time is the kernels alone; EP 32 scales them by the
-EP 32 / EP 64 ratio of a single-GPU DistMoE benchmark at the same local tokens.
-On a real cluster DistMoE runs slower still: the kernels read and write their
-peers' tokens over NVLink, and its ranks wait on each other at barriers. We
-leave that to the gap between the model and a real run. With balanced routing,
-each expert's `M` (rounded down to a multiple of 128, the MXFP8 scale tile)
-is:
-
-```
-M per expert = local_tokens x top_k / local_experts
-             = local_tokens x top_k x EP / num_experts
-```
-
-::: figure expert-shapes
-
-**MLA** on FlashAttention 4 in bf16, as the two matmuls' FLOPs over the measured
-time (which includes the softmax and the causal masking). Ulysses CP and TP both
-split the heads:
-
-::: figure mla-shapes
 
 ## Why Plain 1F1B Exposes Its Hops
 

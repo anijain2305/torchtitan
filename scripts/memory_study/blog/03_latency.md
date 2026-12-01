@@ -236,7 +236,7 @@ measured, against NVLink's 640. Here InfiniBand is the bottleneck.
 
 So although EP makes the expert shard smaller, it takes longer to gather. Per
 layer and microbatch at FSDP 512 and 8K, with the bandwidths we measured on
-GB300 ([[methodology.5]]):
+GB300 ([[methodology.1]]):
 
 | Per layer and microbatch | Received per GPU | NICs per NVL domain | All-gather |
 |---|---|---|---|
@@ -319,7 +319,7 @@ That covers how we estimate each collective's time on its own.
 Training frameworks try hard to hide communication behind compute. But hidden
 does not mean free. As the all-gather example showed, a collective occupies SMs,
 which slows down the compute it overlaps, and the collective slows down too. We
-measured both on 16 GPUs connected by NVLink ([[methodology.5]]), overlapping
+measured both on 16 GPUs connected by NVLink ([[methodology.1]]), overlapping
 each collective with a GEMM or a memory-bound kernel:
 
 ::: figure overlap-table
@@ -413,7 +413,7 @@ has enough work in flight to hide the hops:
 ::: figure pp-hop-timeline-interleaved
 
 **Adding it up**, the step has four parts (they match the schedule simulation
-exactly for equal stages; [[methodology.7]] shows why the hops behave this
+exactly for equal stages; [[methodology.2]] shows why the hops behave this
 way):
 
 ::: figure bubble-formulas
