@@ -2,12 +2,13 @@
 
 If you have reached this section, I hope this was helpful. I learnt a lot by
 working from first principles. The TorchTitan team is now planning to formalize
-this in the repo, so that we can run this kind of study for every new model and
+this playbook in the repo, so that we can run this kind of study for every new model and
 give reasonable parallelism configs early.
 
 The goals of this post are mixed: personal learning (those nuggets), and a
 playbook that uses a performance model to find fast parallelism configs. But I think the main
-takeaway is simple: build a performance model like this yourself, once. If I
+takeaway is simple: build a performance model like this yourself, once. The
+playbook carries over, but the model you have to build for your own setup. If I
 convince one of you to do that, I will call this post a success.
 
 This is also my first attempt at building such a performance model, so I am sure

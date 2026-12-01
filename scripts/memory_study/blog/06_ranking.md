@@ -1,8 +1,8 @@
 # Ranking
 
-And finally, without further ado, step 4 of the playbook: these are the configs
-of [[memory.5]] that fit in memory, ranked by the step time the performance
-model predicts ([[latency]]). For PP, each
+And finally, without further ado: these are the configs of [[memory.5]] that
+fit in memory, ranked by the step time the performance model predicts
+([[latency]]). For PP, each
 bar shows the rank that sets the pace, usually the last (it also runs the LM
 head). Hover a row for its numbers, or click it to pin them (Unpin or Esc
 releases). The toggle at the top right switches to 32K.

@@ -48,9 +48,8 @@ a large part of what inspired this study.
 ## The Playbook in Five Steps
 
 The post turned out to be long, so here is the playbook in short. Steps 1-3
-build the performance model: a memory model that says which configs fit and how
-to spend the memory they leave, and a latency model that predicts each config's
-step time. Steps 4-5 use it.
+work out, for each config, whether it fits and how fast it runs: together, they
+are the performance model. Steps 4-5 rank and validate.
 
 1. **Find every parallelism config that fits in memory** ([[memory]]). As you will see later, parallelism
    configs trade persistent memory (weights, gradients, optimizer state) against

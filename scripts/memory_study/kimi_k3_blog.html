@@ -436,9 +436,8 @@ DeepSeek-V3</a> and its roofline. It was
 a large part of what inspired this study.</p>
 <h2>The Playbook in Five Steps</h2>
 <p>The post turned out to be long, so here is the playbook in short. Steps 1-3
-build the performance model: a memory model that says which configs fit and how
-to spend the memory they leave, and a latency model that predicts each config's
-step time. Steps 4-5 use it.</p>
+work out, for each config, whether it fits and how fast it runs: together, they
+are the performance model. Steps 4-5 rank and validate.</p>
 <ol>
 <li><strong>Find every parallelism config that fits in memory</strong> (<a href="#sec-memory">Section 3</a>). As you will see later, parallelism
    configs trade persistent memory (weights, gradients, optimizer state) against
@@ -2172,9 +2171,9 @@ so the compute model charges what those recompute and offload cost.</p>
 <hr class="section-sep">
 <h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>And finally, without further ado, step 4 of the playbook: these are the configs
-of <a href="#sec-memory-5">Section 3.5</a> that fit in memory, ranked by the step time the performance
-model predicts (<a href="#sec-latency">Section 4</a>). For PP, each
+<p>And finally, without further ado: these are the configs of <a href="#sec-memory-5">Section 3.5</a> that
+fit in memory, ranked by the step time the performance model predicts
+(<a href="#sec-latency">Section 4</a>). For PP, each
 bar shows the rank that sets the pace, usually the last (it also runs the LM
 head). Hover a row for its numbers, or click it to pin them (Unpin or Esc
 releases). The toggle at the top right switches to 32K.</p>
@@ -2377,11 +2376,12 @@ right trade-offs.</p>
 
 <p>If you have reached this section, I hope this was helpful. I learnt a lot by
 working from first principles. The TorchTitan team is now planning to formalize
-this in the repo, so that we can run this kind of study for every new model and
+this playbook in the repo, so that we can run this kind of study for every new model and
 give reasonable parallelism configs early.</p>
 <p>The goals of this post are mixed: personal learning (those nuggets), and a
 playbook that uses a performance model to find fast parallelism configs. But I think the main
-takeaway is simple: build a performance model like this yourself, once. If I
+takeaway is simple: build a performance model like this yourself, once. The
+playbook carries over, but the model you have to build for your own setup. If I
 convince one of you to do that, I will call this post a success.</p>
 <p>This is also my first attempt at building such a performance model, so I am sure
 a seasoned infra engineer can point out mistakes or overlooked details that
@@ -2537,7 +2537,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-11-30 23:48 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-11-30 23:49 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
