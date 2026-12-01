@@ -71,6 +71,13 @@ EXTRA_CSS = """
         margin: 16px 0; }
 .rule p { margin: 4px 0; }
 .insights li { margin-bottom: 10px; }
+.sec-meta { color: var(--muted); font-size: 13px; margin: -6px 0 18px; }
+.sec-meta a { color: var(--muted); }
+.toc-min { color: var(--muted); font-size: 12px; }
+#to-top { position: fixed; right: 18px; bottom: 18px; z-index: 5; font: 13px system-ui, sans-serif;
+          background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 6px 12px;
+          color: var(--text-secondary); text-decoration: none; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.06); }
+#to-top[hidden] { display: none; }
 details.appendix > summary { cursor: pointer; list-style: none; }
 details.appendix > summary::-webkit-details-marker { display: none; }
 details.appendix > summary h1 { display: inline; }
@@ -457,14 +464,27 @@ def build() -> None:
         for p in files
     ]
     rendered = [(k, h.replace(INSIGHTS_MARK, insights_list(insights, labels)), t) for k, h, t in rendered]
+    words = {SECTION_KEY.sub("", p.stem): len(re.sub(r"^:::.*$", "", p.read_text().split("\n## Notes")[0],
+                                                     flags=re.M).split()) for p in files}
+    mins_of = lambda k: max(1, round(words.get(k, 0) / 230))
     toc = "".join(
-        f'<li><a href="#sec-{k}">{html.escape((labels[k] + (": " if labels[k].startswith("Appendix") else ". ") if labels[k] else "") + t)}</a></li>'
+        f'<li><a href="#sec-{k}">{html.escape((labels[k] + (": " if labels[k].startswith("Appendix") else ". ") if labels[k] else "") + t)}</a>'
+        + (f' <span class="toc-min">{mins_of(k)} min</span>' if labels[k] else "") + "</li>"
         for k, _, t in rendered[1:]
     )
     parts = [
         rendered[0][1],
-        f'<nav class="toc"><div class="notes-label">Contents</div><ol>{toc}</ol></nav>',
+        f'<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol>{toc}</ol></nav>',
     ]
+
+    def meta(k: str, body: str) -> str:
+        # under each section heading: reading time (about 230 words a minute) and a link back up
+        read = f"{mins_of(k)} min read &middot; " if labels[k] else ""  # unnumbered (thanks): no reading time
+        line = f'<div class="sec-meta">{read}<a href="#toc">&#8593; Contents</a></div>'
+        return re.sub(r"(<h1 [^>]*>.*?</h1>)", lambda m: m.group(1) + line, body, count=1, flags=re.S)
+
+    rendered = [rendered[0]] + [(k, meta(k, h), t) for k, h, t in rendered[1:]]
+
     def collapse(k: str, body: str) -> str:
         # appendices start collapsed: the heading is the summary
         if not labels[k].startswith("Appendix"):
@@ -498,7 +518,14 @@ def build() -> None:
 {tree}
 <p class="foot">Draft built {time.strftime("%Y-%m-%d %H:%M")} by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
+<a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
+// back-to-contents button: shown once the contents have scrolled out of view
+{{
+  const toc = document.getElementById("toc"), btn = document.getElementById("to-top");
+  if (toc && btn) new IntersectionObserver(es => {{ btn.hidden = es[0].isIntersecting || es[0].boundingClientRect.top > 0; }})
+    .observe(toc);
+}}
 // collapsed appendix: open it when a link (or the page URL) points inside it
 const openFor = id => {{
   const el = id && document.getElementById(id);
