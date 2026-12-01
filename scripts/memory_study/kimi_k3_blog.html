@@ -1594,11 +1594,11 @@ the activation footprint. It depends on the pipeline schedule.</p>
 for each we care about its bubble and its activation footprint.</p>
 <p><strong>1F1B.</strong> Each stage holds 1/P of the layers, but up to P microbatches are
 alive on the first stage, so it holds about one whole sequence's activations,
-roughly the same as without PP. But 1F1B suffers from pipeline bubbles: while
-the pipeline fills at the start of a step and drains at the end, ranks sit
-idle.</p>
+roughly the same as without PP. But 1F1B suffers from pipeline bubbles: ranks
+sit idle while the pipeline fills at the start of a step and drains at the end,
+and with uneven stages, even the steady state has bubbles.</p>
 <p><strong>Interleaved 1F1B.</strong> To shrink 1F1B's bubble, Interleaved 1F1B cuts the
-model into <code>v</code> times more, smaller chunks and deals them to the ranks round
+model into <code>v</code> times more, smaller chunks and assigns them to the ranks round
 robin. With PP 8 and <code>v = 2</code>, rank 0 runs layers 0-5 and 48-53, rank 1 layers
 6-11 and 54-59, and so on. Each rank stores the same weights, just in <code>v</code>
 pieces, and the bubble shrinks by about <code>v</code> (we come back to this with the step
@@ -1609,8 +1609,7 @@ microbatches in flight are released sooner.</p>
 <p>On the first rank, with attention recomputed at 8K:</p>
 <div class="figure"><table class="dtable"><tr><th>Schedule</th><th>PP 4</th><th>PP 8</th><th>PP 16</th></tr><tr style="color: var(--muted);"><td>No PP</td><td colspan="3" style="text-align: center;">160 GB (one microbatch)</td></tr><tr><td>1F1B</td><td>165 GB<span class="sub">1.03x no PP</span></td><td>165 GB<span class="sub">1.03x no PP</span></td><td>165 GB<span class="sub">1.03x no PP</span></td></tr><tr><td>Interleaved, v = 2</td><td>226 GB<span class="sub">1.42x no PP</span></td><td>237 GB<span class="sub">1.48x no PP</span></td><td>242 GB<span class="sub">1.52x no PP</span></td></tr><tr><td>Interleaved, v = 4</td><td>196 GB<span class="sub">1.23x no PP</span></td><td>201 GB<span class="sub">1.26x no PP</span></td><td>203 GB<span class="sub">1.27x no PP</span></td></tr></table></div>
 
-<div class="note"><div class="note-label">Side note</div><p>There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.</p></div>
-
+<p>There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.</p>
 <h2 id="sec-activations-3">3.3 What Parallelism Configs Fit</h2>
 
 <p>With all the pieces in place, here are the parallelism configs that fit our
@@ -2542,7 +2541,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 11:49 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 11:58 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

@@ -190,12 +190,12 @@ for each we care about its bubble and its activation footprint.
 
 **1F1B.** Each stage holds 1/P of the layers, but up to P microbatches are
 alive on the first stage, so it holds about one whole sequence's activations,
-roughly the same as without PP. But 1F1B suffers from pipeline bubbles: while
-the pipeline fills at the start of a step and drains at the end, ranks sit
-idle.
+roughly the same as without PP. But 1F1B suffers from pipeline bubbles: ranks
+sit idle while the pipeline fills at the start of a step and drains at the end,
+and with uneven stages, even the steady state has bubbles.
 
 **Interleaved 1F1B.** To shrink 1F1B's bubble, Interleaved 1F1B cuts the
-model into `v` times more, smaller chunks and deals them to the ranks round
+model into `v` times more, smaller chunks and assigns them to the ranks round
 robin. With PP 8 and `v = 2`, rank 0 runs layers 0-5 and 48-53, rank 1 layers
 6-11 and 54-59, and so on. Each rank stores the same weights, just in `v`
 pieces, and the bubble shrinks by about `v` (we come back to this with the step
@@ -208,7 +208,7 @@ On the first rank, with attention recomputed at 8K:
 
 ::: figure pp-schedule-acts
 
-> NOTE: There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.
+There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.
 
 ## What Parallelism Configs Fit
 
