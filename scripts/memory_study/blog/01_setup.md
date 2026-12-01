@@ -65,19 +65,26 @@ Inside an NVL domain, each GPU can push up to 900 GB/s per direction into
 NVLink, to any other GPU in the domain. That is the peak, though: for all-gather
 and reduce-scatter, the most we observed was about 640 GB/s (NCCL, measured on
 up to 32 GPUs at large messages), and that is the number we use for collectives.
-Between NVL domains,
-traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
-100 GB/s in total, about 6x slower than NVLink collectives.
+Between NVL domains, traffic goes over InfiniBand: each GPU has two NICs of
+50 GB/s per direction, 100 GB/s in total, about 6x slower than NVLink
+collectives.
 
 ## The Training Run
 
-- A global batch of 16M tokens per step: 2,048 sequences at 8K context, or 512
-  at 32K.
-- Mixed precision: master weights, gradients and optimizer state (Muon) stay in
-  fp32; the dense linears (attention projections, shared experts) run their
-  matmuls in bf16, and the routed experts in MXFP8, 8-bit operands with a
-  shared scale per 32 elements, to use GB300's FP8 throughput. The Kimi K3
-  report also limits MXFP8 to the routed experts. In TorchTitan's config:
+- **Batch.** We set the global batch to 16M tokens per step, and study two
+  sequence lengths, 8K and 32K. That gives 2,048 sequences per step at 8K and
+  512 at 32K. When the data-parallel axis shards the batch, these numbers set
+  the local batch per GPU: with a `dp_shard` of 512, each GPU gets 4 sequences
+  at 8K, but only 1 at 32K.
+- **Precision.** The precision decides the numerics. We use mixed precision:
+    - master weights, gradients and optimizer state (Muon) stay in fp32;
+    - the dense linears (attention projections, shared experts) run their
+      matmuls in bf16;
+    - the routed experts run their matmuls in MXFP8 (8-bit operands with a
+      shared scale per 32 elements). The Kimi K3 report also limits MXFP8 to
+      the routed experts.
+- **TorchTitan config.** We train with TorchTitan, so the relevant settings
+  are:
     - `training.dtype = "float32"`: parameters and optimizer state are fp32.
     - `training.mixed_precision_param = "bfloat16"`: FSDP all-gathers
       parameters in bf16.
@@ -85,7 +92,8 @@ traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
       fp32.
     - DistMoE's `expert_precision="mxfp8"`: quantizes the gathered routed
       expert weights to MXFP8 for the matmuls.
-- Routed experts run on DistMoE, which fuses token dispatch, the grouped expert
-  GEMMs and the combine into a few kernels.
+- **MoE.** The routed experts run on
+  [DistMoE](https://github.com/meta-pytorch/dist_moe), which fuses token
+  dispatch, the grouped expert GEMMs and the combine into a few kernels.
 
 ## Notes

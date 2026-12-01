@@ -943,19 +943,28 @@ group of GPUs connected to each other by NVLink.</p>
 NVLink, to any other GPU in the domain. That is the peak, though: for all-gather
 and reduce-scatter, the most we observed was about 640 GB/s (NCCL, measured on
 up to 32 GPUs at large messages), and that is the number we use for collectives.
-Between NVL domains,
-traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
-100 GB/s in total, about 6x slower than NVLink collectives.</p>
+Between NVL domains, traffic goes over InfiniBand: each GPU has two NICs of
+50 GB/s per direction, 100 GB/s in total, about 6x slower than NVLink
+collectives.</p>
 <h2 id="sec-setup-3">1.3 The Training Run</h2>
 
 <ul>
-<li>A global batch of 16M tokens per step: 2,048 sequences at 8K context, or 512
-  at 32K.</li>
-<li>Mixed precision: master weights, gradients and optimizer state (Muon) stay in
-  fp32; the dense linears (attention projections, shared experts) run their
-  matmuls in bf16, and the routed experts in MXFP8, 8-bit operands with a
-  shared scale per 32 elements, to use GB300's FP8 throughput. The Kimi K3
-  report also limits MXFP8 to the routed experts. In TorchTitan's config:<ul>
+<li><strong>Batch.</strong> We set the global batch to 16M tokens per step, and study two
+  sequence lengths, 8K and 32K. That gives 2,048 sequences per step at 8K and
+  512 at 32K. When the data-parallel axis shards the batch, these numbers set
+  the local batch per GPU: with a <code>dp_shard</code> of 512, each GPU gets 4 sequences
+  at 8K, but only 1 at 32K.</li>
+<li><strong>Precision.</strong> The precision decides the numerics. We use mixed precision:<ul>
+<li>master weights, gradients and optimizer state (Muon) stay in fp32;</li>
+<li>the dense linears (attention projections, shared experts) run their
+  matmuls in bf16;</li>
+<li>the routed experts run their matmuls in MXFP8 (8-bit operands with a
+  shared scale per 32 elements). The Kimi K3 report also limits MXFP8 to
+  the routed experts.</li>
+</ul>
+</li>
+<li><strong>TorchTitan config.</strong> We train with TorchTitan, so the relevant settings
+  are:<ul>
 <li><code>training.dtype = "float32"</code>: parameters and optimizer state are fp32.</li>
 <li><code>training.mixed_precision_param = "bfloat16"</code>: FSDP all-gathers
   parameters in bf16.</li>
@@ -965,8 +974,9 @@ traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
   expert weights to MXFP8 for the matmuls.</li>
 </ul>
 </li>
-<li>Routed experts run on DistMoE, which fuses token dispatch, the grouped expert
-  GEMMs and the combine into a few kernels.</li>
+<li><strong>MoE.</strong> The routed experts run on
+  <a href="https://github.com/meta-pytorch/dist_moe">DistMoE</a>, which fuses token
+  dispatch, the grouped expert GEMMs and the combine into a few kernels.</li>
 </ul>
 <hr class="section-sep">
 <h1 id="sec-weights">2. Fitting the Weights</h1><div class="sec-meta">10 min read &middot; <a href="#toc">&#8593; Contents</a></div>
@@ -2542,7 +2552,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:45 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:50 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
