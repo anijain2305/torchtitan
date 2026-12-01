@@ -1,38 +1,43 @@
 # Setup: Kimi K3, the Cluster and the Training Run
 
-Before the memory and latency models, here is what we are modeling and on what.
+Let's set up the problem: train [Kimi K3](https://arxiv.org/abs/2607.24653) on
+512 GB300s. To make the problem precise, let's look at the model architecture,
+the cluster, and the training run (batch size and dtypes).
 
 ## Kimi K3 at a Glance
 
-Kimi K3 is a 93-layer decoder. Two kinds of attention alternate through it:
+This is a brief tour of the architecture: just enough to build a performance
+model. I encourage you to read the paper for the details.
+
+Kimi K3 is a 93-layer decoder with two types of attention:
 
 - **KDA** (Kimi Delta Attention), a linear-attention layer whose cost grows
   linearly with sequence length. 69 of the 93 layers use it.
-- **MLA** (Multi-head Latent Attention), DeepSeek's full attention with
-  compressed keys and values, whose cost grows quadratically. Every fourth layer
-  is MLA, and so is the last one: 24 in all.
+- **MLA** (Multi-head Latent Attention), DeepSeek's full attention
+  ([DeepSeek-V2](https://arxiv.org/abs/2405.04434)) with compressed keys and
+  values, whose cost grows quadratically. Every fourth layer is MLA, and so is
+  the last one: 24 in all.
 
 ::: figure layer-strip
 
-Every layer except the first is a mixture-of-experts (MoE) layer: 896 routed
-experts, of which each token picks 16, plus one shared expert that every token
-uses.
+Every layer except the first is a mixture-of-experts (MoE) layer. Each has 896
+routed experts, of which each token picks 16 (top-k of 16), plus one shared
+expert that every token uses.
 
-**Attention residuals** are new in Kimi K3. Instead of taking only the previous
-layer's output, each layer's input is a learned, softmax-weighted mix of many
-earlier layers' outputs. Keeping every layer's output around would be
-expensive, so the layers are grouped into blocks of 12 (the outlined rows
-above). Inside a block, outputs add up into a running sum, the partial; when
-the block ends, the partial becomes a single entry on a stack. Each layer's
-input mixes the stack entries (the embedding and every finished block) with
-the current partial, and one last mix over all of them feeds the LM head.
-With 93 layers that is at most 9 sources instead of 93, which
-keeps memory down and, as we will see later, keeps the data passed between
-pipeline stages manageable.
+**Attention residuals** are new in Kimi K3. Usually, each transformer layer adds
+its output to a residual stream coming from the previous layer. In Kimi K3,
+each layer's input is instead a learned, softmax-weighted mix of many earlier
+layers' outputs. To keep the cost low, the layers are grouped into blocks of 12
+(the outlined rows above). Inside a block, the layer outputs add up into a
+running sum, the partial; when the block ends, the partial becomes one entry on
+a stack. Each layer's input then mixes the stack entries (the embedding and
+every finished block) with the current partial. With 93 layers, that is at most
+9 sources instead of 93, which keeps memory down. As we will see later, it also
+keeps the data passed between pipeline stages manageable.
 
 ::: figure attention-residuals
 
-Almost all of it is experts:
+In total, the model has 2.78T parameters. And almost all of it is experts:
 
 | Component | Parameters | Share |
 |---|---|---|

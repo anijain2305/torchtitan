@@ -475,16 +475,21 @@ measured order.</p>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">3 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>Before the memory and latency models, here is what we are modeling and on what.</p>
+<p>Let's set up the problem: train <a href="https://arxiv.org/abs/2607.24653">Kimi K3</a> on
+512 GB300s. To make the problem precise, let's look at the model architecture,
+the cluster, and the training run (batch size and dtypes).</p>
 <h2 id="sec-setup-1">1.1 Kimi K3 at a Glance</h2>
 
-<p>Kimi K3 is a 93-layer decoder. Two kinds of attention alternate through it:</p>
+<p>This is a brief tour of the architecture: just enough to build a performance
+model. I encourage you to read the paper for the details.</p>
+<p>Kimi K3 is a 93-layer decoder with two types of attention:</p>
 <ul>
 <li><strong>KDA</strong> (Kimi Delta Attention), a linear-attention layer whose cost grows
   linearly with sequence length. 69 of the 93 layers use it.</li>
-<li><strong>MLA</strong> (Multi-head Latent Attention), DeepSeek's full attention with
-  compressed keys and values, whose cost grows quadratically. Every fourth layer
-  is MLA, and so is the last one: 24 in all.</li>
+<li><strong>MLA</strong> (Multi-head Latent Attention), DeepSeek's full attention
+  (<a href="https://arxiv.org/abs/2405.04434">DeepSeek-V2</a>) with compressed keys and
+  values, whose cost grows quadratically. Every fourth layer is MLA, and so is
+  the last one: 24 in all.</li>
 </ul>
 <div class="figure"><svg viewBox="0 0 870 550" width="100%" role="img" aria-label="Kimi K3: token embedding, 93 layers (69 KDA and 24 MLA) in 8 attention-residual blocks of 12, each block's sum joining the stack, then a final mix, norm and LM head">
 <defs><marker id="ls-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a3aa7"/></marker></defs>
@@ -829,20 +834,19 @@ measured order.</p>
 <text x="150" y="536" font-size="12" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">* layer 0 has a dense FFN instead of MoE</text>
 </svg></div>
 
-<p>Every layer except the first is a mixture-of-experts (MoE) layer: 896 routed
-experts, of which each token picks 16, plus one shared expert that every token
-uses.</p>
-<p><strong>Attention residuals</strong> are new in Kimi K3. Instead of taking only the previous
-layer's output, each layer's input is a learned, softmax-weighted mix of many
-earlier layers' outputs. Keeping every layer's output around would be
-expensive, so the layers are grouped into blocks of 12 (the outlined rows
-above). Inside a block, outputs add up into a running sum, the partial; when
-the block ends, the partial becomes a single entry on a stack. Each layer's
-input mixes the stack entries (the embedding and every finished block) with
-the current partial, and one last mix over all of them feeds the LM head.
-With 93 layers that is at most 9 sources instead of 93, which
-keeps memory down and, as we will see later, keeps the data passed between
-pipeline stages manageable.</p>
+<p>Every layer except the first is a mixture-of-experts (MoE) layer. Each has 896
+routed experts, of which each token picks 16 (top-k of 16), plus one shared
+expert that every token uses.</p>
+<p><strong>Attention residuals</strong> are new in Kimi K3. Usually, each transformer layer adds
+its output to a residual stream coming from the previous layer. In Kimi K3,
+each layer's input is instead a learned, softmax-weighted mix of many earlier
+layers' outputs. To keep the cost low, the layers are grouped into blocks of 12
+(the outlined rows above). Inside a block, the layer outputs add up into a
+running sum, the partial; when the block ends, the partial becomes one entry on
+a stack. Each layer's input then mixes the stack entries (the embedding and
+every finished block) with the current partial. With 93 layers, that is at most
+9 sources instead of 93, which keeps memory down. As we will see later, it also
+keeps the data passed between pipeline stages manageable.</p>
 <div class="figure"><svg viewBox="0 0 900 420" width="100%" role="img" aria-label="Attention residuals: a sublayer in block 2 mixes the embedding, the sums of blocks 0 and 1 and the partial sum of block 2, weighted by a softmax over learned scores; its output is added to the partial, which joins the stack when the block ends">
 <defs><marker id="ar-arr" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#898781"/></marker><marker id="ar-arr-g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#1baf7a"/></marker><marker id="ar-arr-s" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="#4a3aa7"/></marker></defs>
 <text x="20" y="24" font-size="13" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Sources</text>
@@ -888,7 +892,7 @@ pipeline stages manageable.</p>
 <text x="20" y="408" font-size="12" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">With 93 layers a sublayer mixes at most 9 sources: the embedding, 7 finished blocks and the partial.</text>
 </svg></div>
 
-<p>Almost all of it is experts:</p>
+<p>In total, the model has 2.78T parameters. And almost all of it is experts:</p>
 <table>
 <thead>
 <tr>
@@ -2540,7 +2544,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:18 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:30 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
