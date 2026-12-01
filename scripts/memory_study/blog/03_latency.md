@@ -165,7 +165,10 @@ numbers add up. This does not include any communication:
 | Optimizer | 0.8 s | 0.5 s |
 | **Total** | **21.9 s** | **20.6 s** |
 
-> TODO: The PP 8 column is derived today (PP 8 doesn't fit on one GPU): it scales the per-layer times measured at the same shapes. The goal is to replace it, and the PP 16 configs, with real PP 8 and PP 16 runs on the GB300 cluster (real pipeline stages, fake SPMD axes). If those runs don't come through, turn this into a caveat saying how the column is derived.
+The PP 8 column is derived, since a PP 8 stage doesn't run on one GPU: it scales
+the per-layer times measured at the same shapes. As a check, a real PP 8 run on
+the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B)
+measured 23.9 s per step, against the model's 24.2 s for the same setup.
 
 The main difference is FSDP's weight work. For every microbatch, FSDP copies
 each layer's gathered weights out of the communication buffer, re-quantizes

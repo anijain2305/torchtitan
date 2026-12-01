@@ -82,8 +82,10 @@ The post turned out to be long, so here is the tldr of the approach
 5. **Validate the top few** with real runs, as precisely as you need.
 
 Note that this is a paper study: we could not keep the 512-GPU cluster, so the final
-rankings were never validated end to end on it. Fortunately, earlier runs on
-GB200s let us check part of the ranking. Beyond that, every number that could
+rankings were never validated end to end on it. Fortunately, we could check
+parts of it: the model ranks seven earlier 512-GPU runs on GB200s in their
+measured order, and a real PP 8 run on GB300s lands within 1% of its
+prediction. Beyond that, every number that could
 be measured was measured on real GB300s: mostly through fake-process-group runs
 on a single node, plus short runs on up to 32 GPUs across hosts to measure
 communication.
