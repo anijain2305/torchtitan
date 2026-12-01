@@ -15,7 +15,7 @@
 
 **Hardware.** Within one host: a 4-GPU GB300 machine (152 SMs per GPU,
 NVLink between the GPUs). Across hosts: a GB300 NVL72 cluster with 4 GPUs per
-host and one 800 Gb/s XDR InfiniBand NIC per GPU.
+host and one XDR InfiniBand NIC per GPU (100 GB/s per direction).
 
 - **NVLink across hosts:** the job asks the scheduler to place all its hosts in
   one NVL72 domain. Every GPU reported the same NVLink fabric and clique, and
