@@ -82,7 +82,9 @@ Here is the general recipe I followed:
    sequence ([[activations.2.2]]). For each CP or TP degree, find its best remat and
    offload setting, and let the ranking pick.
 
-Let's look at each lever in more detail.
+Let's look at each lever in more detail. If you want to go deeper on remat
+itself, I recommend the
+[torch_remat in TorchTitan devlog](https://docs.pytorch.org/devlogs/distributed/2026-11-19-torch-remat-in-torchtitan/).
 
 ### Rematerialization and offloading
 
@@ -90,7 +92,7 @@ There are two ways to stash less, and both trade something for memory:
 
 - **Rematerialization** (with [torch_remat](https://github.com/meta-pytorch/remat))
   does not stash a region's tensors; it recomputes them in backward, at the
-  cost of the recompute time. DistMoE's buffer size from 3.3 also sits here.
+  cost of the recompute time. DistMoE's buffer size from [[activations.1]] also sits here.
 - **Offloading** stashes them in CPU memory instead: forward copies them out,
   backward copies them back, over the link between the GPU and its CPU (on a
   GB300, the C2C link to the Grace CPU). It costs bandwidth, and it is free as

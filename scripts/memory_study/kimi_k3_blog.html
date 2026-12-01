@@ -1498,14 +1498,16 @@ whatever budget each parallelism config leaves.</p>
    sequence (<a href="#sec-activations-2-2">Section 3.2.2</a>). For each CP or TP degree, find its best remat and
    offload setting, and let the ranking pick.</li>
 </ol>
-<p>Let's look at each lever in more detail.</p>
+<p>Let's look at each lever in more detail. If you want to go deeper on remat
+itself, I recommend the
+<a href="https://docs.pytorch.org/devlogs/distributed/2026-11-19-torch-remat-in-torchtitan/">torch_remat in TorchTitan devlog</a>.</p>
 <h3 id="sec-activations-2-1">3.2.1 Rematerialization and Offloading</h3>
 
 <p>There are two ways to stash less, and both trade something for memory:</p>
 <ul>
 <li><strong>Rematerialization</strong> (with <a href="https://github.com/meta-pytorch/remat">torch_remat</a>)
   does not stash a region's tensors; it recomputes them in backward, at the
-  cost of the recompute time. DistMoE's buffer size from 3.3 also sits here.</li>
+  cost of the recompute time. DistMoE's buffer size from <a href="#sec-activations-1">Section 3.1</a> also sits here.</li>
 <li><strong>Offloading</strong> stashes them in CPU memory instead: forward copies them out,
   backward copies them back, over the link between the GPU and its CPU (on a
   GB300, the C2C link to the Grace CPU). It costs bandwidth, and it is free as
@@ -2540,7 +2542,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 11:32 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 11:42 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
