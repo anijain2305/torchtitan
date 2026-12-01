@@ -978,12 +978,14 @@ collectives.</p>
 <hr class="section-sep">
 <h1 id="sec-weights">2. Fitting the Weights</h1><div class="sec-meta">10 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
-<p>This section covers step 1 of the playbook, and starts the memory half of the
+<p>With the setup done, let's try to fit the model's weights on our cluster. This
+section covers step 1 of the playbook, and starts the memory half of the
 performance model. We find the parallelism configs whose weight footprint fits:
 the persistent state (master weights, gradients and optimizer state) plus the
 working set (the unsharded weights and gradients of the layers in flight).
-Whatever is left of the GPU's memory is that config's budget for activations, which
-<a href="#sec-activations">Section 3</a> then spends.</p>
+Whatever is left of the GPU's memory is that config's budget for activations,
+which <a href="#sec-activations">Section 3</a> then spends. But first, let's grasp the magnitude of the
+problem.</p>
 <h2 id="sec-weights-1">2.1 What Is the Memory Footprint We Are Dealing With?</h2>
 
 <p>Let's start with some napkin math. Kimi K3 has 2.78T parameters. Stored in
@@ -2551,7 +2553,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:55 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:58 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

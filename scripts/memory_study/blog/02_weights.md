@@ -1,11 +1,13 @@
 # Fitting the Weights
 
-This section covers step 1 of the playbook, and starts the memory half of the
+With the setup done, let's try to fit the model's weights on our cluster. This
+section covers step 1 of the playbook, and starts the memory half of the
 performance model. We find the parallelism configs whose weight footprint fits:
 the persistent state (master weights, gradients and optimizer state) plus the
 working set (the unsharded weights and gradients of the layers in flight).
-Whatever is left of the GPU's memory is that config's budget for activations, which
-[[activations]] then spends.
+Whatever is left of the GPU's memory is that config's budget for activations,
+which [[activations]] then spends. But first, let's grasp the magnitude of the
+problem.
 
 ## What is the memory footprint we are dealing with?
 
