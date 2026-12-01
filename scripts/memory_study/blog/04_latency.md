@@ -183,8 +183,7 @@ Let's look at our cluster from the network's point of view.
 ::: figure cluster-network
 
 Its 512 GPUs form 8 NVL domains of 64. Inside a domain, every GPU reaches every
-other over NVLink, where NCCL's collectives reach about 640 GB/s per GPU at large
-messages. Between domains, traffic leaves through NICs into an InfiniBand (IB)
+other over NVLink. Between domains, traffic leaves through NICs into an InfiniBand (IB)
 fabric. Each GPU has two NICs of 50 GB/s per direction. To keep things simple, we
 combine them into one 100 GB/s NIC per GPU. An NVL domain has 64 of these
 links, sending 6.4 TB/s into the IB fabric when they all run together.
@@ -216,7 +215,8 @@ the total NIC bandwidth a group can use, not one NIC's.
 Our FSDP 512 + EP 64 config shows both cases. Its dense weights are sharded over
 all 512 GPUs, so their FSDP group has 64 GPUs in every NVL domain, and all 64 of
 the domain's NICs carry data to the other domains: 6,400 GB/s of InfiniBand
-against 640 GB/s of NVLink. The slowest link sets the pace, so here NVLink is
+against NVLink's few hundred GB/s (up to about 640 GB/s for large messages).
+The slowest link sets the pace, so here NVLink is
 the bottleneck.
 
 ::: figure fsdp-placement
@@ -224,7 +224,7 @@ the bottleneck.
 The experts are different. After EP each GPU holds 14 experts, and FSDP shards
 them over 8 GPUs, one in each NVL domain. That ring has no NVLink hop at all and
 leaves each domain through a single NIC: 100 GB/s on paper, about 82 GB/s
-measured, against NVLink's 640. Here InfiniBand is the bottleneck.
+measured, well below NVLink. Here InfiniBand is the bottleneck.
 
 So although EP makes the expert shard smaller, it takes longer to gather. Per
 layer and microbatch at FSDP 512 and 8K, with the bandwidths we measured on
@@ -257,9 +257,8 @@ Here is how each parallelism's communication maps onto it.
 
 **TP**'s collectives are all-gathers and reduce-scatters too, so the same
 formula covers them. Its group stays inside an NVL domain, so only NVLink
-counts. The one addition: NVLink reaches 640 GB/s only for large messages, so we
-measured NCCL's NVLink bandwidth over a range of message sizes and read it at
-each collective's size.
+counts. As for FSDP, NCCL's NVLink bandwidth depends on the message size, so we
+measured it over a range of sizes and read it at each collective's size.
 
 **CP**'s collectives also stay inside an NVL domain: MLA's all-to-alls and KDA's
 recurrent state passed between ranks. We take the bytes each moves over the
@@ -279,8 +278,8 @@ EP's dispatch and combine in three steps:
 - Compute the bytes that dispatch and combine move under balanced routing.
 - From DistMoE's activation budget, find how many layers recompute, and so how
   many dispatches and combines run again.
-- Divide the bytes by NVLink's bandwidth, about 900 GB/s per direction. (NCCL's
-  640 GB/s does not apply: these are DistMoE's own loads and stores.) The fake
+- Divide the bytes by NVLink's bandwidth, about 900 GB/s per direction. (Not NCCL's
+  measured bandwidth: these are DistMoE's own loads and stores.) The fake
   runs already moved the same bytes through local HBM, so we subtract that
   time to remove the bias.
 

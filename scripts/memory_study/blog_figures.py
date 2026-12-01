@@ -2614,7 +2614,7 @@ def fsdp_ib_formula() -> str:
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "InfiniBand only: the fraction of a NIC's line rate the ring reaches, as measured"),
         ("def", "NVLink", "NCCL's measured all-gather bandwidth at the message size",
-         "about 640 GB/s for large messages; already what NCCL achieves, so no <i>eff</i>"),
+         "from about 400 GB/s at 64 MB to about 640 GB/s at 2 GB; already what NCCL achieves, so no <i>eff</i>"),
         ("def", moved, f"bytes &times; ({n} &minus; 1) / {n}",
          "what each GPU receives (all-gather) or sends (reduce-scatter): the whole tensor but its own share"),
         ("pen", tc, f"{moved} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
@@ -4074,7 +4074,7 @@ def cluster_network() -> str:
     one GPU."""
     w, h = 720, 372
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" '
-           'aria-label="512 GPUs in 8 NVL domains of 64. Inside a domain GPUs talk over NVLink at about 640 GB/s; '
+           'aria-label="512 GPUs in 8 NVL domains of 64. Inside a domain GPUs talk over NVLink at up to 900 GB/s; '
            'every GPU has one 100 GB/s NIC link into an InfiniBand fabric, 64 links or 6.4 TB/s per domain. An inset zooms in on one GPU.">']
     x0, y0, gap, bw = 14.0, 30.0, 6.0, 80.0
     out.append(_text(x0, 18, "512 GPUs = 8 NVL domains x 64 GPUs", 12, INK, weight=600))
@@ -4113,7 +4113,7 @@ def cluster_network() -> str:
     out.append(_text(gx + gw / 2, gy + 28, "GPU", 12, "#ffffff", "middle", weight=600))
     # NVLink to the rest of the domain (left)
     out.append(f'<line x1="{ix + 18}" y1="{gy + gh / 2}" x2="{gx}" y2="{gy + gh / 2}" stroke="{_NV_BLUE}" stroke-width="5"/>')
-    out.append(_text(ix + 18, gy + gh / 2 - 10, "NVLink: 640 GB/s", 11, INK, weight=600))
+    out.append(_text(ix + 18, gy + gh / 2 - 10, "NVLink: 900 GB/s peak", 11, INK, weight=600))
     out.append(_text(ix + 18, gy + gh / 2 + 20, "to the other 63 GPUs", 10, INK2))
     out.append(_text(ix + 18, gy + gh / 2 + 33, "of its domain", 10, INK2))
     # one NIC (right), with its link up into the fabric
