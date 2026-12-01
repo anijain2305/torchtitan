@@ -55,18 +55,16 @@ follows: memory has to hold all 2.78T parameters, but compute only pays for the
 
 ## The Cluster
 
-- 512 GB300 GPUs, each with 288 GB of HBM, 2.5 PFLOPS of dense bf16 compute and
-  5 PFLOPS in FP8.
-- The GPUs sit in 8 **NVL domains** of 64 (64 of each NVL72 rack's 72 GPUs):
-  an NVL domain is a group of GPUs connected to each other by NVLink. Inside
-  an NVL domain every GPU reaches every other at 900 GB/s per direction, of
-  which collectives over 64 GPUs reach about 640 GB/s. Between NVL domains
-  traffic goes over InfiniBand: on this cluster each GPU has two 400 Gb/s
-  NICs, 100 GB/s per direction, about 6x slower than NVLink collectives.
-  Which parallelism lands on which link turns out to matter a lot
-  ([[latency.2]]).
+The cluster has 512 GB300 GPUs, each with 288 GB of HBM. The GPUs sit in 8
+**NVL domains** of 64 (64 of each NVL72 rack's 72 GPUs). An NVL domain is a
+group of GPUs connected to each other by NVLink.
 
 ::: figure cluster-network
+
+Inside an NVL domain, every GPU reaches every other at 900 GB/s per direction,
+of which collectives over 64 GPUs reach about 640 GB/s. Between NVL domains,
+traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
+100 GB/s in total, about 6x slower than NVLink collectives.
 
 ## The Training Run
 
