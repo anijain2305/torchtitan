@@ -40,5 +40,5 @@ Files:
 | 02b_sharding.md | Using parallelism to fit the model: which configs fit in 192 GB |
 | 03_latency.md | The latency model: compute (measured compute-bound ops, roofline-style memory-bound ops), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
 | 06_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
-| 10_open_problems.md | Next directions: the ideal roofline of DistMuon, other pipeline schedules |
+| 07_closing.md | Closing thoughts: the answer, the lessons, and the method |
 | appendix_methodology.md | How each number was obtained |

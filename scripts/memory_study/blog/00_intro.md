@@ -96,6 +96,7 @@ communication.
 - **The latency model:** compute at each config's shapes, and what
   communication really costs once it overlaps with compute.
 - **Rankings:** which config wins, why, and how far to trust the ranking.
+- **Closing thoughts:** the answer, and the lessons worth carrying to the next model.
 
 
 This post is the result of many people's help; see the

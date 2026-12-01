@@ -110,8 +110,7 @@ They would matter a lot:
 - **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from 24.1 s
   to 37.0 s.
 
-This is a first-order answer: the model scales only the hop bytes, and without
-blocks the stash and the attention-residual mix would grow too. But it is
+This is a first-order answer and many details are missing. But it is
 likely close to what the Kimi team ran into: high hop latency without blocks,
 then experiments to find a block size that keeps the model accurate enough. I
 like to think of it as an example of codesign, and this kind of performance
@@ -139,31 +138,18 @@ ranking shows exactly that:
   (about half a second stays exposed at 8K), and CP pays instead with a slower
   KDA kernel.
 
-## How Far to Trust the Ranking
+## How Far to Trust the Ranking: Iterate on the Model
 
 We have now worked out, from first principles, which configs to run and why.
-But there is a catch: this is a model, and the leaders sit within a few
-percent of each other. Small changes to the model can flip their order:
+But in the end it is a performance model, and it can guess wrong. As a check,
+it ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
+their measured order, while its absolute step times are 8-28% optimistic. So
+trust the order more than the seconds.
 
-- **What it assumes:** NVLink bandwidth and overlap inside a 64-GPU NVL domain
-  (measured up to 32 GPUs), TP with async TP and the attention gather
-  recomputed, CP exposed, a hop moving as soon as
-  both sides are ready, the optimizer at its GPU time, and every remat and
-  offload cost scaled from the measured 8K FSDP 512 + EP 64 steps. EP 128's
-  expert kernels are assumed as efficient as EP 64's (not benchmarked).
-- **What it leaves out:** DistMoE's waits at its barriers when routing is
-  uneven (its data movement over NVLink is modelled, see [[latency.2]]), and
-  FSDP's dense collectives across all 512 GPUs, which profiles of a real
-  512-GPU run showed slower than modelled. The first adds about the same to
-  every config; the second only makes FSDP 512 slower still.
-
-So the practical way to use the ranking is to take a few of the top configs
-and run them on the cluster. What the model gives the practitioner is a clear
-picture of what to expect and why: absolute times will be off, and the order
-of near-ties may change, but the big picture should hold. PP beats FSDP 512 at
-8K, FSDP 512 wins at 32K once a step is a single microbatch, interleaving
-(at least `v = 2`) beats plain 1F1B, PP 8 beats PP 16 and PP 4, and the
-transport hardly matters. If a run disagrees with that, it
-points to an inaccuracy in the model.
+The usual approach is to take the top five configs and run them on the
+cluster, and feed what they show back into the model. In a large pretraining
+run, a model like this can sit alongside the training: improved as the kernels
+improve and as new insights come in, helping infra engineers choose the right
+trade-offs.
 
 ## Notes
