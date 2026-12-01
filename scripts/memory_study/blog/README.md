@@ -23,10 +23,8 @@ Conventions (for when these files get built into the page):
 - Headings are title-cased at build time (small words stay lowercase;
   acronyms and numbers are left as written).
 - `::: figure <name>` -- an SVG figure from ../blog_figures.py.
-- `> INSIGHT: ...` (or `> RULE: ...`; a blockquote, may span lines) -- a
-  highlighted "Insight" box: a short conceptual takeaway worth internalizing for
-  any roofline exercise (name still to be decided). Longer ones go in
-  appendix_rules_of_thumb.md and are referenced with `[[rules_of_thumb.N]]`.
+- `> NUGGET: ...` (a blockquote, may span lines) -- a highlighted "Nugget" box:
+  a short conceptual takeaway worth internalizing for any roofline exercise.
 - `> CAVEAT: ...` -- a red caveat box (a limitation or deliberate choice the
   reader should keep in mind).
 - `## Notes` at the end of each file -- scratch space, not published.
