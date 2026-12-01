@@ -19,7 +19,7 @@ Conventions (for when these files get built into the page):
 - `> TODO:` -- open questions or measurements still needed.
 - Sections are numbered automatically at build time (don't type numbers in
   headings). Refer to another section by its file name without the order
-  prefix: `[[memory]]` -> "Section 3", `[[memory.2]]` -> "Section 3.2" (a link).
+  prefix: `[[weights]]` -> "Section 2", `[[weights.2]]` -> "Section 2.2" (a link).
 - Headings are title-cased at build time (small words stay lowercase;
   acronyms and numbers are left as written).
 - `::: figure <name>` -- an SVG figure from ../blog_figures.py.
@@ -35,7 +35,8 @@ Files:
 |---|---|
 | 00_intro.md | Why this study; the playbook in five steps |
 | 01_setup.md | Setup: Kimi K3 at a glance (attention, MoE, attention residuals, parameter split), the cluster and the training run |
-| 02_memory.md | The memory problem: persistent state, sharding, stashed activations, remat and offload, which configs fit in 288 GB |
+| 02_weights.md | Fitting the weights: the memory footprint, sharding persistent state with ZeRO/FSDP, EP, TP and PP |
+| 02b_activations.md | Fitting the activations: their size, remat and offload, CP/TP, PP schedules, which configs fit in 288 GB |
 | 03_latency.md | The latency model: compute (measured compute-bound ops, roofline-style memory-bound ops), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
 | 06_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
 | 07_closing.md | Closing thoughts: the takeaway, and the playbook |

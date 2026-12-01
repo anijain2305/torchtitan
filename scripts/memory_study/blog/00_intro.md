@@ -51,11 +51,11 @@ The post turned out to be long, so here is the playbook in short. Steps 1-3
 work out, for each config, whether it fits and how fast it runs: together, they
 are the performance model. Steps 4-5 rank and validate.
 
-1. **Find every parallelism config that fits in memory** ([[memory]]). As you will see later, parallelism
+1. **Find every parallelism config that fits in memory** ([[weights]]). As you will see later, parallelism
    configs trade persistent memory (weights, gradients, optimizer state) against
    activation memory, so for each config the persistent memory sets the budget
    left for activations.
-2. **Spend the leftover memory well** ([[memory.4]]). For each config, pick the activation
+2. **Spend the leftover memory well** ([[activations]]). For each config, pick the activation
    checkpointing ([torch_remat](https://github.com/meta-pytorch/remat)) and
    [activation offloading](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md)
    setting that is fastest while still fitting that budget. All of this can be

@@ -474,7 +474,7 @@ exposed, and the overlap penalties of [[latency.2.2]]. Then:
   reduce-scatter once per step.
 - Every config then runs the optimizer step ([[latency.1.3]]).
 
-Each config also runs the remat and offload settings it picked in [[memory.5]],
+Each config also runs the remat and offload settings it picked in [[activations.3]],
 so the compute model charges what those recompute and offload cost.
 
 ## Notes

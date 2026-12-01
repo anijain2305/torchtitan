@@ -1,6 +1,6 @@
 # Ranking
 
-And finally, without further ado: these are the configs of [[memory.5]] that
+And finally, without further ado: these are the configs of [[activations.3]] that
 fit in memory, ranked by the step time the performance model predicts
 ([[latency]]). For PP, each
 bar shows the rank that sets the pace, usually the last (it also runs the LM
@@ -121,7 +121,7 @@ bottlenecks.
 
 ## TP or CP?
 
-We built the mental model for this in [[memory.4.2]]. TP wins when FSDP's
+We built the mental model for this in [[activations.2.2]]. TP wins when FSDP's
 communication holds a config back, since it shrinks the dense weights FSDP
 moves, and otherwise CP's lighter communication makes it at least as good. The
 ranking shows exactly that:
