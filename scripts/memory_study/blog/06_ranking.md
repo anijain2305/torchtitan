@@ -84,18 +84,22 @@ is the bubble:
   two layers, and the bubble grows back. It is 1 s slower than `v = 2` at 8K
   and 2 s slower at 32K.
 
-## Do Attention Residuals Hurt PP?
+## Do Attention Residuals Hurt PP? A Case of Codesign
 
 Attention residuals make a stage need the blocks of every stage before it, so a
 hop carries more than the hidden state ([[latency.3.2]]). Does that make hops
 expensive? For Kimi K3, no: PP 8's hops cost a few tenths of a second per
 step, and even PP 16 with plain 1F1B, the worst case, pays about a second.
 
-That is thanks to a design choice in Kimi K3: its layers are grouped into
+That is thanks to a design choice in Kimi K3. Its layers are grouped into
 blocks of 12 ([[setup]]), so a stage needs at most 9 stack entries instead of
-every earlier layer's output. Suppose the blocks did not exist, and layer 93
-needed the outputs of all 92 layers before it. Would hops matter then? In our
-model that is a one-line change, a block size of 1 instead of 12:
+every earlier layer's output. From reading the Kimi K3 paper, my guess is that
+the blocks are at least partly an infra trick to keep PP's overhead small, and
+that the design started without them: layer 93 took the outputs of all 92
+layers before it.
+
+The nice thing about our performance model is that it can answer the question:
+would hops matter without blocks? It takes a block size of 1 instead of 12:
 
 ::: figure no-blocks-table
 
@@ -106,17 +110,13 @@ They would matter a lot:
 - **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from 24.1 s
   to 37.0 s.
 
-If the model trained just as well without blocks, this would be worth solving
-with a new way to move the attention residuals: for example, each rank could
-send every layer output it finishes straight to the later stages that use it,
-asynchronously, so a hop carries only the hidden state and the residual traffic
-runs off the critical path. With blocks, Kimi K3 does not need it.
-
-This is a first-order answer: the model scales only the hop bytes. Without
-blocks, the stash and the attention-residual mix would grow too, so the real
-cost would be higher still. But it shows what a performance model is for: a
-design question like "what do the blocks buy us?" takes minutes to answer,
-instead of a cluster run, and points to where the cost would land.
+This is a first-order answer: the model scales only the hop bytes, and without
+blocks the stash and the attention-residual mix would grow too. But it is
+likely close to what the Kimi team ran into: high hop latency without blocks,
+then experiments to find a block size that keeps the model accurate enough. I
+like to think of it as an example of codesign, and this kind of performance
+model lets model developers and infra engineers agree early on the first-order
+bottlenecks.
 
 ## TP or CP?
 
