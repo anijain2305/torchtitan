@@ -71,6 +71,11 @@ EXTRA_CSS = """
         margin: 16px 0; }
 .rule p { margin: 4px 0; }
 .insights li { margin-bottom: 10px; }
+details.appendix > summary { cursor: pointer; list-style: none; }
+details.appendix > summary::-webkit-details-marker { display: none; }
+details.appendix > summary h1 { display: inline; }
+details.appendix > summary::after { content: "  \\25B8  show"; font-size: 14px; color: var(--muted); }
+details.appendix[open] > summary::after { content: "  \\25BE  hide"; }
 .note { background: var(--wash); border-left: 4px solid var(--axis); border-radius: 6px; padding: 10px 16px;
         margin: 16px 0; font-size: 15px; color: var(--text-secondary); }
 .note p { margin: 4px 0; color: var(--text-secondary); }
@@ -460,7 +465,17 @@ def build() -> None:
         rendered[0][1],
         f'<nav class="toc"><div class="notes-label">Contents</div><ol>{toc}</ol></nav>',
     ]
-    parts += [r[1] for r in rendered[1:]]
+    def collapse(k: str, body: str) -> str:
+        # appendices start collapsed: the heading is the summary
+        if not labels[k].startswith("Appendix"):
+            return body
+        m = re.search(r"<h1 [^>]*>.*?</h1>", body, flags=re.S)
+        if not m:
+            return body
+        return (f'<details class="appendix"><summary>{m.group(0)}</summary>'
+                f'{body[:m.start()]}{body[m.end():]}</details>')
+
+    parts += [collapse(k, h) for k, h, _ in rendered[1:]]
     sections = '\n<hr class="section-sep">\n'.join(parts)
     tree = (f'<aside class="fit-tree" aria-hidden="true">{blog_figures.fit_tree()}</aside>'
             if 'class="tree-step"' in sections else "")
@@ -484,6 +499,17 @@ def build() -> None:
 <p class="foot">Draft built {time.strftime("%Y-%m-%d %H:%M")} by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <script>
+// collapsed appendix: open it when a link (or the page URL) points inside it
+const openFor = id => {{
+  const el = id && document.getElementById(id);
+  const d = el && el.closest("details.appendix");
+  if (d && !d.open) d.open = true;
+  if (el) el.scrollIntoView();
+}};
+for (const a of document.querySelectorAll('a[href^="#"]'))
+  a.addEventListener("click", () => openFor(a.getAttribute("href").slice(1)));
+window.addEventListener("hashchange", () => openFor(location.hash.slice(1)));
+if (location.hash) openFor(location.hash.slice(1));
 // animations: play a fixed number of times once scrolled into view; Replay restarts
 for (const svg of document.querySelectorAll("svg.anim")) {{
   svg.pauseAnimations();
