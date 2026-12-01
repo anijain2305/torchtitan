@@ -2606,6 +2606,7 @@ def fsdp_ib_formula() -> str:
 
     tc, n, k = _v("t", "comm"), "<i>n</i>", "<i>k</i>"
     moved = _v("bytes", "moved")
+    nv_obs = _v("NVLink", "observed")
     rows = [
         ("def", n, "number of GPUs in the group", "FSDP 512: 512 / TP for dense weights, 8 for an expert shard"),
         ("def", k, "number of GPUs of the group in each NVL domain",
@@ -2613,11 +2614,12 @@ def fsdp_ib_formula() -> str:
          "a group inside one NVL domain (TP, CP, FSDP within a PP stage) has no NIC term: NVLink alone"),
         ("def", "<i>eff</i>", f"{st.IB_COLL_EFF:g} for <i>k</i> &gt; 1, {st.IB_COLL_EFF_ONE_NIC:g} for <i>k</i> = 1",
          "InfiniBand only: the fraction of a NIC's line rate the ring reaches, as measured"),
-        ("def", "NVLink", "NCCL's measured all-gather bandwidth at the message size",
-         "from about 400 GB/s at 64 MB to about 640 GB/s at 2 GB; already what NCCL achieves, so no <i>eff</i>"),
+        ("def", nv_obs, "NCCL's measured all-gather bandwidth at the message size",
+         "from about 400 GB/s at 64 MB to about 640 GB/s at 2 GB; observed, so NCCL's efficiency is already in it "
+         "(no <i>eff</i>)"),
         ("def", moved, f"bytes &times; ({n} &minus; 1) / {n}",
          "what each GPU receives (all-gather) or sends (reduce-scatter): the whole tensor but its own share"),
-        ("pen", tc, f"{moved} / min(NVLink, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
+        ("pen", tc, f"{moved} / min({nv_obs}, {k} &times; {st.IB_GBPS:.0f} GB/s &times; <i>eff</i>)",
          "the moved bytes over the slower of NVLink and the group's NICs"),
     ]
     out = ['<div class="formulas">']
@@ -2634,12 +2636,13 @@ def ep_formula() -> str:
     import kimi_k3_step_time as st
 
     out_b, tdir, tep = _v("bytes", "out"), _v("t", "dir"), _v("t", "EP")
+    nv_peak = _v("NVLink", "peak")
     rows = [
         ("def", out_b, "local tokens &times; 16 &times; 3,584 &times; 2 B &times; (EP &minus; 1) / EP",
          "each token goes to 16 experts, sent in the 3,584-wide latent in bf16; with balanced routing, "
          "(EP &minus; 1) / EP of the rows go to other GPUs"),
-        ("def", tdir, f"{out_b} / NVLink &minus; {out_b} / HBM",
-         f"one direction (dispatch or combine). NVLink: about {st.NVLINK_GBPS:.0f} GB/s per direction, since DistMoE moves "
+        ("def", tdir, f"{out_b} / {nv_peak} &minus; {out_b} / HBM",
+         f"one direction (dispatch or combine). {nv_peak}: {st.NVLINK_GBPS:.0f} GB/s per direction, since DistMoE moves "
          "tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake PG runs already moved them"),
         ("def", "<i>passes</i>", "2 + the share of MoE layers that recompute",
          "forward and backward, plus DistMoE's recompute in the layers whose intermediates are not kept"),
@@ -2656,7 +2659,7 @@ def ep_formula() -> str:
 def ib_rule_formula() -> str:
     """The NIC rule: bandwidth of a ring across NVLink domains."""
     return ('<div class="formulas"><div class="f-row f-pen"><span class="f-lhs">Bandwidth</span>'
-            '<span class="f-eq">=</span><span class="f-rhs">min(NVLink, <i>k</i> &times; one NIC)</span>'
+            '<span class="f-eq">=</span><span class="f-rhs">min(<i>NVLink</i><sub>observed</sub>, <i>k</i> &times; one NIC)</span>'
             '<span class="f-note"><i>k</i>: number of GPUs of the FSDP group in each NVL domain</span></div></div>')
 
 
