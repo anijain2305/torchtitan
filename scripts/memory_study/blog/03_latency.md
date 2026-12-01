@@ -249,7 +249,7 @@ NICs it can use. With <i>k</i> GPUs of the group in each NVL domain, it gets
 
 ::: figure ib-rule-formula
 
-> INSIGHT: Across NVL domains, bandwidth is set by how many NICs carry the traffic. With EP, the FSDP-sharded experts have very few NICs for their FSDP collectives, so InfiniBand bounds them. The dense weights are sharded across all NVL domains, with many NICs for their collectives, so NVLink is the slower link.
+> NUGGET: Across NVL domains, bandwidth is set by how many NICs carry the traffic. With EP, the FSDP-sharded experts have very few NICs for their FSDP collectives, so InfiniBand bounds them. The dense weights are sharded across all NVL domains, with many NICs for their collectives, so NVLink is the slower link.
 
 So the model times an all-gather, and a reduce-scatter, which runs the same
 ring, as:
@@ -372,7 +372,7 @@ linears (`AsyncTensorParallelTransform`), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
 run in sequence with attention.
 
-> INSIGHT: Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.
+> NUGGET: Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.
 
 ## Pipelines: Hops and Schedules
 

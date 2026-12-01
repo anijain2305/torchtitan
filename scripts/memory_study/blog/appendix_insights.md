@@ -1,5 +1,0 @@
-# Insights
-
-::: insights
-
-## Notes
