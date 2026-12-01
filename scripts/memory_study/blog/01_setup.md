@@ -49,7 +49,7 @@ In total, the model has 2.78T parameters. And almost all of it is experts:
 
 Routed experts are 98% of the model: 92 layers x 896 experts of 33M parameters
 each. Yet each token only visits 16 of the 896, so a token touches about
-**105B parameters**, under 4% of the model. That gap sets up everything that
+105B parameters, under 4% of the model. That gap sets up everything that
 follows: memory has to hold all 2.78T parameters, but compute only pays for the
 105B each token uses.
 
@@ -65,6 +65,8 @@ follows: memory has to hold all 2.78T parameters, but compute only pays for the
   NICs, 100 GB/s per direction, about 6x slower than NVLink collectives.
   Which parallelism lands on which link turns out to matter a lot
   ([[latency.2]]).
+
+::: figure cluster-network
 
 ## The Training Run
 
