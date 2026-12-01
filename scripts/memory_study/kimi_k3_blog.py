@@ -479,7 +479,7 @@ def render_section(
 
 def build() -> None:
     importlib.reload(blog_figures)  # pick up figure edits in --watch mode
-    files = sorted(p for p in BLOG.glob("*.md") if p.name != "README.md")
+    files = sorted(p for p in BLOG.glob("*.md") if p.name not in ("README.md", "TODO.md"))
     labels = section_numbers(files)
     insights: list[tuple[str, str, str]] = []
     rendered = [
@@ -498,8 +498,15 @@ def build() -> None:
         + (f' <span class="toc-min">{mins_of(k)} min</span>' if labels[k] and mins_of(k) >= 2 else "") + "</li>"
         for k, _, t in rendered[1:]
     )
+    # blog/TODO.md: the author's to-do list, shown at the very top as notes (never published)
+    todo = BLOG / "TODO.md"
+    todo_html = ""
+    if todo.exists():
+        items = markdown.markdown(todo.read_text().split("\n", 1)[1]) if "\n" in todo.read_text() else ""
+        todo_html = ('<div class="notes"><div class="notes-label">Author to-dos (not published)</div>'
+                     f'{items}</div>')
     parts = [
-        rendered[0][1],
+        todo_html + rendered[0][1],
         f'<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol>{toc}</ol></nav>',
     ]
 
