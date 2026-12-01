@@ -3541,10 +3541,7 @@ def no_blocks_table() -> str:
         st.BLOCK = block
     hop = lambda r: r["detail"]["hops"] + r["detail"]["penalty_hop"]
     cell = lambda r: f'{r["step"]:.1f} s <span style="color: var(--muted)">(hops {hop(r):.1f})</span>'
-    out = ['<table class="dtable"><caption>8K, step time and in brackets what the hops cost (exposed time plus '
-           'their compute penalty). TorchTitan\'s transport: chain for 1F1B, cache for interleaving. For '
-           'reference, FSDP 512 with 2 sequences per microbatch, which has no hops: '
-           f'{runs[block]["FSDP 512, EP 64, 2 sequences per microbatch"]["step"]:.1f} s.</caption>'
+    out = ['<table class="dtable">'
            '<tr><th>Config</th><th>With blocks</th><th>No blocks</th></tr>']
     for n in names:
         a, b_ = runs[block][n], runs[1][n]
