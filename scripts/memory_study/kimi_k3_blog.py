@@ -48,7 +48,7 @@ EXTRA_CSS = """
 .figure .replay { position: absolute; top: 6px; right: 6px; z-index: 1; font: 12px system-ui, sans-serif;
   color: #555; background: #fff; border: 1px solid #ccc; border-radius: 6px; padding: 3px 9px; cursor: pointer; }
 .figure .replay:hover { color: #111; border-color: #888; }
-.blog { max-width: 960px; margin: 0 auto; font-size: 16px; line-height: 1.6;
+.blog { max-width: 1100px; margin: 0 auto; font-size: 16px; line-height: 1.6;
         font-family: "IBM Plex Sans", -apple-system, system-ui, "Segoe UI", Helvetica, Arial, sans-serif; font-feature-settings: "kern", "ss01"; }
 .figure svg { max-width: 860px; display: block; }
 .blog h1 { font-size: 30px; margin: 40px 0 12px; }
