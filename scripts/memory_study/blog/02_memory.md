@@ -96,8 +96,8 @@ Specifically, where does it get the weights from? Each GPU all-gathers the full
 compute weights from the shards, once per step, and keeps them for the whole
 step: *that copy is the working set*. We compute in MXFP8, so most compute
 weights take 1 byte per parameter, which is why it is close to 2.78 TB, about
-one byte per parameter. Keep an eye on the working set; it matters a lot in a roofline
-study. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
+one byte per parameter. Keep an eye on the working set; it matters a lot in a performance
+model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 
 
 **ZeRO-2.** Now the gradients are sharded too, so the persistent gradients
@@ -306,7 +306,7 @@ share of that range. We use this notation throughout the post:
 Even at +100%, DistMoE stashes less than PyTorch's 746 GB, scratch included;
 at +0% the intermediates are gone entirely.
 
-> NOTE: The meta point here is that a roofline must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.
+> NOTE: The meta point here is that a performance model must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.
 
 That is our problem statement: at 8K, fit up to 683 GB of activations into
 whatever budget each parallelism config leaves.

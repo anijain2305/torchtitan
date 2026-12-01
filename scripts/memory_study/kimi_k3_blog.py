@@ -506,7 +506,7 @@ def build() -> None:
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Roofline Analysis for Kimi K3</title>
+<title>What Is the Fastest Way to Train Kimi K3 on 512 GB300s?</title>
 <style>
 {PAGE_CSS}
 {EXTRA_CSS}

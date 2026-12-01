@@ -7,7 +7,7 @@ give reasonable parallelism configs early.
 
 The goals of this post are mixed: personal learning (those nuggets), and a
 performance model to find fast parallelism configs. But I think the main
-takeaway is simple: run a roofline study like this yourself, once. If I
+takeaway is simple: build a performance model like this yourself, once. If I
 convince one of you to do that, I will call this post a success.
 
 This is also my first attempt at building such a performance model, so I am sure

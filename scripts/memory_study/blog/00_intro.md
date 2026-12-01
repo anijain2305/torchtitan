@@ -1,12 +1,10 @@
-# Roofline Analysis for Kimi K3
-
-*"What is the fastest way to pretrain Kimi K3 on 512 GB300s?"*
+# What Is the Fastest Way to Train Kimi K3 on 512 GB300s?
 
 The TorchTitan team looked into this question recently. GPU clusters are
 exorbitantly expensive, so before a hero run, how do you gain confidence
 that the parallelism config you picked (how you shard the model across GPUs) is
-actually good? And how do you know what you left on the table? The answer:
-roofline analysis.
+actually good? And how do you know what you left on the table? The answer: a
+performance model, built from first principles.
 
 ## Why I wrote this
 
@@ -43,20 +41,20 @@ about 20% of the GPU's memory bandwidth, so they needed a custom kernel.
 
 I am writing this with two goals in mind:
 
-- **To encourage you to do a roofline analysis yourself.** Understanding the
-  parallelisms from first principles is very satisfying!
+- **To encourage you to build a performance model like this yourself.**
+  Understanding the parallelisms from first principles is very satisfying!
 - **To share what I learned along the way:** the nuggets, and a framework for
-  building a roofline of an LLM training step end to end. I haven't come across
-  a framework that carries a roofline through a whole model, so I think it is
+  modeling an LLM training step end to end, from memory to step time. I haven't
+  come across one that carries a whole model through like this, so I think it is
   worth sharing. I also don't know whether mine is the best way to do it, so
   feedback is very welcome: email me at jainanimesh2305@gmail.com with the
-  subject "Kimi K3 Roofline Blog".
+  subject "Kimi K3 Performance Model".
 
 I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
 a large part of what inspired this study, and this post is a similar exercise,
 with two aims of its own: finding these nuggets, and working out what a mental
-model for rooflining should look like.
+model for performance modeling should look like.
 
 ## The recipe
 

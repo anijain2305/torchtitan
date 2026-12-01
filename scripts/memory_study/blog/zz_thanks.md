@@ -12,7 +12,7 @@ problem like this one. A big thank you to:
   missed.
 - **Edward Yang**, for the DeepSeek-V3 roofline post that inspired this one, and
   for valuable input and fixes.
-- **Chien-Chin Huang**, for using this study to roofline the open weight Muse
+- **Chien-Chin Huang**, for using this study to model the open-weight Muse
   Spark model, and for finding the opportunities for remat and offload that
   were missing from the recipe.
 - **Shuhua Yu**, for the scaling study of Kimi K3 on 512 GB200s that came before
