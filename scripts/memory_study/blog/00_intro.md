@@ -2,7 +2,7 @@
 
 This is a question that we, the TorchTitan team, had to answer recently. GPU clusters
 (even 512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
-confidence that the parallelism config you picked is performant? And how do you
+confidence that the parallelism config (how you shard your model) you picked is performant? And how do you
 know what you left on the table? The answer: a performance model, built from
 first principles, and a playbook for using it.
 
@@ -10,16 +10,16 @@ I am writing this with two goals in mind:
 
 - **To encourage you to build a performance model like this yourself.**
   Understanding the parallelisms from first principles is very satisfying!
-- **To share a playbook for finding performant parallelism configs:** it builds
+- **To share a playbook for finding performant parallelism configs.** It builds
   a performance model of a training step end to end, from memory to step time,
-  and uses it to rank the configs. I have come across bits and pieces of such a
-  playbook in my reading, but never the whole thing, so I think it is worth
+  and uses it to rank the parallelism configs. I have come across bits and pieces of such a
+  playbook in my literature reading, but never the whole thing, so I think it is worth
   sharing.
 
-A disclaimer: I am new to distributed training, and this is my first attempt at
-performance modeling, so you may well find inefficiencies. Your feedback is very
+*A disclaimer: I am new to distributed training, and this is my first attempt at
+performance modeling, so you may find inefficiencies. Your feedback is very
 welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
-Performance Model".
+Performance Model".*
 
 Everyone knows the prerequisite reads for distributed training, the two
 classics: the [Ultra-Scale

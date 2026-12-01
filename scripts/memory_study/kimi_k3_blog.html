@@ -396,23 +396,23 @@ details.appendix[open] > summary::after { content: "  \25BE  hide"; }
 
 <p>This is a question that we, the TorchTitan team, had to answer recently. GPU clusters
 (even 512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
-confidence that the parallelism config you picked is performant? And how do you
+confidence that the parallelism config (how you shard your model) you picked is performant? And how do you
 know what you left on the table? The answer: a performance model, built from
 first principles, and a playbook for using it.</p>
 <p>I am writing this with two goals in mind:</p>
 <ul>
 <li><strong>To encourage you to build a performance model like this yourself.</strong>
   Understanding the parallelisms from first principles is very satisfying!</li>
-<li><strong>To share a playbook for finding performant parallelism configs:</strong> it builds
+<li><strong>To share a playbook for finding performant parallelism configs.</strong> It builds
   a performance model of a training step end to end, from memory to step time,
-  and uses it to rank the configs. I have come across bits and pieces of such a
-  playbook in my reading, but never the whole thing, so I think it is worth
+  and uses it to rank the parallelism configs. I have come across bits and pieces of such a
+  playbook in my literature reading, but never the whole thing, so I think it is worth
   sharing.</li>
 </ul>
-<p>A disclaimer: I am new to distributed training, and this is my first attempt at
-performance modeling, so you may well find inefficiencies. Your feedback is very
+<p><em>A disclaimer: I am new to distributed training, and this is my first attempt at
+performance modeling, so you may find inefficiencies. Your feedback is very
 welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
-Performance Model".</p>
+Performance Model".</em></p>
 <p>Everyone knows the prerequisite reads for distributed training, the two
 classics: the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale
 Playbook</a> and <a href="https://jax-ml.github.io/scaling-book/">How
@@ -2532,7 +2532,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-11-30 23:57 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 09:55 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
