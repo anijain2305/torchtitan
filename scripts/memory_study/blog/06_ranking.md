@@ -86,42 +86,31 @@ is the bubble:
 
 ## Do Attention Residuals Hurt PP?
 
-**Where hops matter.** Attention residuals make a stage need the blocks of every
-stage before it, so hops carry more than the hidden state ([[latency.3.2]]).
-TorchTitan's chain sends the whole block stack on every hop; cache sends only
-the blocks the receiver has not seen. A natural alternative is **direct**,
-which TorchTitan does not have: each rank sends every block it finishes
-straight to the later stages that use it, asynchronously, so a hop carries only
-the hidden state:
+Attention residuals make a stage need the blocks of every stage before it, so a
+hop carries more than the hidden state ([[latency.3.2]]). Does that make hops
+expensive? For Kimi K3, no: PP 8's hops cost a few tenths of a second per
+step, and even PP 16 with plain 1F1B, the worst case, pays about a second.
 
-::: figure transport-diagram
-
-With 100 GB/s NICs, the hops turn out cheap either way:
-
-::: figure transport-compare-table
-
-- **PP 8:** the hops cost a few tenths of a second, whatever the transport and
-  schedule.
-- **PP 16:** with 1F1B, chain's stack costs about a second, and direct wins
-  most of it back; under interleaving, cache already gets most of it.
-
-So for the configs we rank, hops barely matter, and direct does not help.
-
-**What the blocks buy.** Hops stay cheap because of a design choice in Kimi K3:
-its layers are grouped into blocks of 12 ([[setup]]), so a stage needs at most
-9 stack entries instead of every earlier layer's output. Suppose the blocks did
-not exist, and layer 93 needed the outputs of all 92 layers before it. Would
-the hops still be cheap? In our model that is a one-line change, a block size
-of 1 instead of 12:
+That is thanks to a design choice in Kimi K3: its layers are grouped into
+blocks of 12 ([[setup]]), so a stage needs at most 9 stack entries instead of
+every earlier layer's output. Suppose the blocks did not exist, and layer 93
+needed the outputs of all 92 layers before it. Would hops matter then? In our
+model that is a one-line change, a block size of 1 instead of 12:
 
 ::: figure no-blocks-table
 
+They would matter a lot:
+
 - **The hops grow about tenfold.** The 8K leader, PP 8 at `v = 4`, goes from
-  20.1 s to 22.6 s, and ties FSDP 512: PP's whole lead at 8K is gone.
+  20.1 s to 22.6 s and ties FSDP 512: PP's whole lead at 8K is gone.
 - **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from 24.1 s
   to 37.0 s.
-- **Direct recovers most of it** (the leader at 21.1 s), so without blocks it
-  would be worth building.
+
+If the model trained just as well without blocks, this would be worth solving
+with a new way to move the attention residuals: for example, each rank could
+send every layer output it finishes straight to the later stages that use it,
+asynchronously, so a hop carries only the hidden state and the residual traffic
+runs off the critical path. With blocks, Kimi K3 does not need it.
 
 This is a first-order answer: the model scales only the hop bytes. Without
 blocks, the stash and the attention-residual mix would grow too, so the real
@@ -129,13 +118,9 @@ cost would be higher still. But it shows what a performance model is for: a
 design question like "what do the blocks buy us?" takes minutes to answer,
 instead of a cluster run, and points to where the cost would land.
 
-**Verdict:** with blocks, attention residuals cost PP little, and TorchTitan's
-cache is as good as direct where the leaders run. Without blocks, they would
-erase PP's lead at 8K.
-
 ## TP or CP?
 
-We built the mental model for this in [[memory.4.2]]: TP wins when FSDP's
+We built the mental model for this in [[memory.4.2]]. TP wins when FSDP's
 communication holds a config back, since it shrinks the dense weights FSDP
 moves, and otherwise CP's lighter communication makes it at least as good. The
 ranking shows exactly that:
@@ -148,7 +133,7 @@ ranking shows exactly that:
 | 32K, PP 8 interleaved `v = 4`, degree 4 | 26.0 s | 26.0 s | tie |
 
 - **Without PP, TP wins.** FSDP gathers every layer every microbatch, and TP
-  shrinks what it gathers; CP only multiplies the microbatches.
+  shrinks what it gathers. CP only multiplies the microbatches.
 - **Under PP, it is a tie.** ZeRO-1 moves the weights once per step, so TP's
   smaller weights save little. Async TP hides most of TP's communication
   (about half a second stays exposed at 8K), and CP pays instead with a slower

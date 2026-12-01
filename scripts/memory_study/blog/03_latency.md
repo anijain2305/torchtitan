@@ -441,7 +441,7 @@ schedules:
 ::: figure transport-diagram-titan
 
 Since stages send less, cache lowers the hop overhead, as we will see in
-[[ranking.4]].
+[[ranking.3]].
 
 ## Assembling the Step Time
 

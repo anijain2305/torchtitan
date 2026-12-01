@@ -3526,8 +3526,7 @@ def no_blocks_table() -> str:
     """What-if: Kimi K3 without attention-residual blocks (every layer's output
     its own stack entry, block size 1 instead of 12). Only the hops change in
     the model: their bytes. At 8K, each config with its greedy pick: step and
-    hop cost with blocks, without them under TorchTitan's transport, and
-    without them under direct."""
+    hop cost with blocks and without them, under TorchTitan's transports."""
     import kimi_k3_step_time as st
 
     names = ["PP 8, 1F1B, EP 64", "PP 8, interleaved v = 2, EP 64", "PP 8, interleaved v = 4, EP 64",
@@ -3537,7 +3536,7 @@ def no_blocks_table() -> str:
     try:
         for b in (block, 1):
             st.BLOCK = b
-            runs[b] = {r["name"]: r for r in _ranked("8K", "all")}
+            runs[b] = {r["name"]: r for r in _ranked("8K", "titan")}
     finally:
         st.BLOCK = block
     hop = lambda r: r["detail"]["hops"] + r["detail"]["penalty_hop"]
@@ -3546,10 +3545,10 @@ def no_blocks_table() -> str:
            'their compute penalty). TorchTitan\'s transport: chain for 1F1B, cache for interleaving. For '
            'reference, FSDP 512 with 2 sequences per microbatch, which has no hops: '
            f'{runs[block]["FSDP 512, EP 64, 2 sequences per microbatch"]["step"]:.1f} s.</caption>'
-           '<tr><th>Config</th><th>With blocks</th><th>No blocks</th><th>No blocks, direct</th></tr>']
+           '<tr><th>Config</th><th>With blocks</th><th>No blocks</th></tr>']
     for n in names:
-        a, b_, d = runs[block][n], runs[1][n], runs[1][n + " (direct)"]
-        out.append(f"<tr><td>{html.escape(n)}</td><td>{cell(a)}</td><td>{cell(b_)}</td><td>{cell(d)}</td></tr>")
+        a, b_ = runs[block][n], runs[1][n]
+        out.append(f"<tr><td>{html.escape(n)}</td><td>{cell(a)}</td><td>{cell(b_)}</td></tr>")
     out.append("</table>")
     return "".join(out)
 
