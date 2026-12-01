@@ -79,12 +79,8 @@ ZeRO comes in three stages, each sharding one more thing:
   long as you are not using pipeline parallelism (why? we will see later), so I
   use "ZeRO-3" and "FSDP" interchangeably.
 
-Let's apply them one at a time and watch what happens to the memory of one
-GPU. Step through the stages:
-
-::: figure zero-stepper
-
-The same numbers in a table (green: less than the row above, red: more):
+Let's apply them one at a time and watch what happens to the memory per GPU
+(green: less than the row above, red: more).
 
 ::: figure zero-table
 
