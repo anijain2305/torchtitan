@@ -469,7 +469,7 @@ def build() -> None:
     mins_of = lambda k: max(1, round(words.get(k, 0) / 230))
     toc = "".join(
         f'<li><a href="#sec-{k}">{html.escape((labels[k] + (": " if labels[k].startswith("Appendix") else ". ") if labels[k] else "") + t)}</a>'
-        + (f' <span class="toc-min">{mins_of(k)} min</span>' if labels[k] else "") + "</li>"
+        + (f' <span class="toc-min">{mins_of(k)} min</span>' if labels[k] and mins_of(k) >= 2 else "") + "</li>"
         for k, _, t in rendered[1:]
     )
     parts = [
@@ -479,7 +479,8 @@ def build() -> None:
 
     def meta(k: str, body: str) -> str:
         # under each section heading: reading time (about 230 words a minute) and a link back up
-        read = f"{mins_of(k)} min read &middot; " if labels[k] else ""  # unnumbered (thanks): no reading time
+        # no reading time for unnumbered sections (thanks) or ones under 2 minutes
+        read = f"{mins_of(k)} min read &middot; " if labels[k] and mins_of(k) >= 2 else ""
         line = f'<div class="sec-meta">{read}<a href="#toc">&#8593; Contents</a></div>'
         return re.sub(r"(<h1 [^>]*>.*?</h1>)", lambda m: m.group(1) + line, body, count=1, flags=re.S)
 
