@@ -6,6 +6,8 @@ confidence that the parallelism config (how you shard your model) you picked is 
 know what you left on the table? The answer: a performance model, built from
 first principles, and a playbook for using it.
 
+## Why I Wrote This
+
 I am writing this with two goals in mind:
 
 - **To encourage you to build a performance model like this yourself.**
@@ -19,7 +21,7 @@ I am writing this with two goals in mind:
 *A disclaimer: I am new to distributed training, and this is my first attempt at
 performance modeling, so you may find inefficiencies. Your feedback is very
 welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
-Performance Model".*
+Performance Model Blog".*
 
 Everyone knows the prerequisite reads for distributed training, the two
 classics: the [Ultra-Scale
