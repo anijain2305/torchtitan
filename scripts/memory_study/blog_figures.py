@@ -1633,8 +1633,9 @@ def fit_configs_table(kind: str = "fsdp", context: str | None = None) -> str:
                 done = True
                 continue
             cells += f'<td style="{red}">{"~" if e else ""}{gb(val)}{inline(note)}</td>'
-        tint = ' style="background: rgba(42, 120, 214, 0.05);"' if mb > 1 else ""
-        out.append(f'<tr{tint}><td>{label}<span class="sub">{mesh}</span></td>{cells}</tr>')
+        tint = ' style="box-shadow: inset 4px 0 0 #2a78d6;"' if mb > 1 else ""
+        label_bg = ' style="background: rgba(42, 120, 214, 0.14);"' if mb > 1 else ""
+        out.append(f'<tr{tint}><td{label_bg}>{label}<span class="sub">{mesh}</span></td>{cells}</tr>')
     out.append("</table>")
     return "".join(out)
 

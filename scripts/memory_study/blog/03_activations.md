@@ -223,7 +223,7 @@ tables show 8K; use the toggle at the top right for 32K.
 
 
 **FSDP + EP 64.** The table is mostly self-explanatory. The one row to point
-out is the shaded one, with 2 sequences per microbatch: half as many
+out is the highlighted one at 8K, with 2 sequences per microbatch: half as many
 microbatches means half as many rounds of FSDP's gathers and reduce-scatters, as
 discussed earlier.
 
