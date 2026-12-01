@@ -1,7 +1,7 @@
 # What Is the Fastest Way to Train Kimi K3 on 512 GB300s?
 
-We, the TorchTitan team, recently pondered this question. GPU clusters (even
-512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
+This is a question our team on TorchTitan had to answer recently. GPU clusters
+(even 512 GB300s) are exorbitantly expensive, so before a hero run, how do you gain
 confidence that the parallelism config you picked is performant? And how do you
 know what you left on the table? The answer: a performance model, built from
 first principles.
