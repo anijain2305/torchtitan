@@ -1678,8 +1678,7 @@ quick check of each kernel's efficiency: a memory-bound operator that reaches
 only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
 to max out the bandwidth in this effort; anything above about 60% counts as
 good enough.</p>
-<p>Once each operator performs well enough, the main tool is the fake process
-group. A transformer layer is a sequence of operators. For each parallelism
+<p>Once each operator performs well enough, the main tool is the fake PG. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
 and from them estimate the time of a layer, and so of the whole step, all from
 fake PG runs on a single GPU. All measurements run on one GB300
@@ -1720,8 +1719,7 @@ regions, <code>torch.compile</code> was enough.</p>
 compute-bound ones.</p>
 <h3 id="sec-latency-1-2">4.1.2 Compute-bound Ops at Each Config&#x27;s Shapes</h3>
 
-<p>We assume the compute ops are well optimized and measure them with the fake
-process group. So instead of tuning them, let's build intuition for how
+<p>We assume the compute ops are well optimized and measure them with the fake PG. So instead of tuning them, let's build intuition for how
 parallelism changes each one.</p>
 <p><strong>Dense GEMMs.</strong> A linear's forward GEMM is <code>(M x K) @ (K x N)</code>, where <code>M</code> is the
 tokens (rows), <code>K</code> the input width and <code>N</code> the output width. The rows are a
@@ -1840,8 +1838,7 @@ each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 2 s more in our
 configs. The rest is about the same.</p>
-<p>This wraps up the compute model: measure the kernels with the fake process
-group, and check the memory-bound ones against a roofline. It leaves out
+<p>This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
 communication, so let's bring that in.</p>
 <h2 id="sec-latency-2">4.2 Communication Latency Model</h2>
 
@@ -2533,7 +2530,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 12:28 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 12:29 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

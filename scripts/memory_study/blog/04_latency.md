@@ -28,8 +28,7 @@ only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
 to max out the bandwidth in this effort; anything above about 60% counts as
 good enough.
 
-Once each operator performs well enough, the main tool is the fake process
-group. A transformer layer is a sequence of operators. For each parallelism
+Once each operator performs well enough, the main tool is the fake PG. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
 and from them estimate the time of a layer, and so of the whole step, all from
 fake PG runs on a single GPU. All measurements run on one GB300
@@ -67,8 +66,7 @@ compute-bound ones.
 
 ### Compute-bound Ops at Each Config's Shapes
 
-We assume the compute ops are well optimized and measure them with the fake
-process group. So instead of tuning them, let's build intuition for how
+We assume the compute ops are well optimized and measure them with the fake PG. So instead of tuning them, let's build intuition for how
 parallelism changes each one.
 
 **Dense GEMMs.** A linear's forward GEMM is `(M x K) @ (K x N)`, where `M` is the
@@ -168,8 +166,7 @@ them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 2 s more in our
 configs. The rest is about the same.
 
-This wraps up the compute model: measure the kernels with the fake process
-group, and check the memory-bound ones against a roofline. It leaves out
+This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
 communication, so let's bring that in.
 
 ## Communication Latency Model
