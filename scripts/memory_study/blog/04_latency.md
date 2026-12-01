@@ -232,7 +232,7 @@ GB300 ([[methodology.1]]):
 
 | Per layer and microbatch | Received per GPU | NICs per NVL domain | All-gather |
 |---|---|---|---|
-| Dense weights | 1.26 GB | 64: NVLink speed | 4.0 ms |
+| Dense weights | 1.26 GB | 64: NVLink speed | 2.0 ms |
 | Expert shard | 0.81 GB | 1: about 82 GB/s | 9.9 ms |
 
 So a ring's bandwidth across NVL domains is the smaller of NVLink's and the
