@@ -41,9 +41,8 @@ Without any rematerialization, offloading or DistMoE, one sequence stashes
 746 GB at 8K and 3.0 TB at 32K. We measure them with a simple pair of
 [saved-tensor hooks](https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html).
 
-All of this is deliberately simple: no parallelism, no remat, no offloading yet.
-As we bring those in, these two categories shrink, but new ones creep in, such
-as FSDP's transient buffers. Here is all of it:
+All of this is deliberately simple: no parallelism, no remat, no offloading
+yet. Here is all of it:
 
 ::: figure memory-by-kind
 
@@ -74,7 +73,7 @@ ZeRO comes in three stages, each sharding one more thing:
 - **ZeRO-2** also shards the gradients.
 - **ZeRO-3** also shards the *compute weights*, the copy the matmuls run on and
   part of the *working set* (more on that below). This is what PyTorch's [FSDP](https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html) does by default, as
-  long as you are not using pipeline parallelism (why? we will see later), so I
+  long as you are not using pipeline parallelism (under PP it uses ZeRO-1, as we will see later). So I
   use "ZeRO-3" and "FSDP" interchangeably.
 
 Let's apply them one at a time and watch what happens to the memory per GPU
@@ -82,7 +81,7 @@ Let's apply them one at a time and watch what happens to the memory per GPU
 
 ::: figure zero-table
 
-**No sharding.** Our problem statement: every GPU holds all 33.4 TB of
+**No sharding.** Our problem statement. Every GPU holds all 33.4 TB of
 persistent state.
 
 
@@ -114,23 +113,23 @@ get very close, 378 GB, but that is still over the 288 GB of one GPU.
 
 Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
 would the ZeRO-3 row look like? The persistent state halves, sure. But what
-about the working set? Does it budge? Not one byte: each GPU still holds two
+about the working set? Does it budge? No. Each GPU still holds two
 whole layers in flight, however many GPUs share the shards. Time for our first
 nugget:
 
 > NUGGET: FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 304 GB per GPU for the two layers in flight (242 GB of gradients plus 61.8 GB of compute weights), more than a GPU holds, before counting a single activation.
 
-So FSDP is not enough; we need to shrink the working set itself. Almost all of
+So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
 this same wall. Their answer was expert parallelism.
 
 ### Shrinking the expert weights with EP
 
-**How EP shards.** EP does not need GPUs of its own; it is carved out of the
+**How EP shards.** EP does not need GPUs of its own. It is carved out of the
 same 512 GPUs that FSDP shards over. Let's take EP 64 as an example. Each
 layer's 896 experts are divided into 64 groups of 14, and each group is then
 FSDP-sharded over the remaining 512 / 64 = 8 GPUs. The dense layers do not
-take part in EP; they stay FSDP-sharded over all 512 GPUs.
+take part in EP. They stay FSDP-sharded over all 512 GPUs.
 
 
 So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
@@ -146,8 +145,8 @@ EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
 
-**Wait, why pair EP with FSDP and not with TP?** That is what my colleague
-Tianyu asked me at this point, and I did not have a good answer. If you are
+**Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
+this question at this point in my walkthrough. If you are
 stumped like I was, look at how EP changes the makeup of the working set.
 Without EP, the routed experts are 97% of it. With EP, each GPU gathers only
 1/64 of them, while the dense layers stay the same, so their share grows to 62%:
@@ -159,12 +158,13 @@ while the dense layers stay at 7.6 GB, so the dense layers become the larger
 part. Percentages are each part's share of that config's working set.*
 
 This flip is what Tianyu was pointing at. TP shards the dense layers. Before
-EP they were 3% of the working set, so TP had little to gain; after EP they are
-the larger part, and TP can go after them. So, let's take a step back from FSDP and explore TP.
-
-> NOTE: The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so this config will likely be slow. We work it out anyway and add it to the configs that fit in memory; the rankings will show whether it is indeed slow.
+EP they were 3% of the working set, so TP had little to gain. After EP they are
+the larger part, and TP can go after them. So, let's take a step back from FSDP
+and explore TP.
 
 ### Shrinking the dense weights with TP
+
+> NOTE: The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so this config will likely be slow. We work it out anyway and add it to the configs that fit in memory; the rankings will show whether it is indeed slow.
 
 Spoiler alert: TP shows up again later, to shrink the activations. For now,
 let's carry on shrinking the weights.
@@ -177,10 +177,9 @@ With TP 2, the mesh is 256 (FSDP) x 2 (TP), and a TP-sharded parameter is still
 split 2 x 256 = 512 ways, so the persistent state per GPU does not move.
 
 The interesting question is how TP works inside the MoE layers. TorchTitan has
-no expert TP. Instead, the TP ranks become EP ranks: EP is carved out of the
-FSDP and TP axes together. With EP 64 and TP 2, an EP group of 64 GPUs spans 32
-positions on the FSDP axis times the 2 TP ranks, and each group of 14 experts
-is still sharded over 8 GPUs. So TP changes nothing for the experts; it only
+no expert TP. Instead, **the TP ranks become EP ranks**: EP is carved out of the
+FSDP and TP axes together. With EP 64 and TP 2, each group of 14 experts is
+still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts; it only
 shrinks the dense part.
 
 
@@ -223,11 +222,10 @@ GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
 (discussed later).
 
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
-comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first stage. PP 8
-runs the same EP 64 inside each stage, so the difference is PP's alone. As we
-saw, ZeRO-1 + EP 64 keeps 156 GB of compute weights and 397 GB of unsharded
-gradients alive for the whole step, over the GPU in total. Now look at the PP
-rows:
+comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first
+stage. ZeRO-1 + EP 64 keeps 156 GB of compute weights and 397 GB of unsharded
+gradients alive for the whole step, for a total of 603 GB per GPU. Now look at
+the PP rows:
 
 - The master weights and optimizer state stay roughly the same, 1/512 of the
   model each.
