@@ -16,7 +16,7 @@ a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
 let me know.
 
-And do read up on the [fake process group](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging).
+And do read up on the [fake PG](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging).
 It is the central piece of this playbook, and it lets you do a lot on
 a single GPU instead of waiting for a cluster.
 

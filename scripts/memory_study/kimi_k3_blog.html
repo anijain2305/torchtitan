@@ -439,10 +439,10 @@ configs.</p>
    <a href="https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md">activation offloading</a>
    setting that is fastest while still fitting that budget. All of this can be
    measured on a single GPU with
-   <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake process group runs</a>,
+   <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake process group (fake PG) runs</a>,
    which run one rank of the full cluster.</li>
 <li><strong>Build a latency model for compute and communication</strong> (<a href="#sec-latency">Section 4</a>). For compute, measure
-   the kernels at each config's real shapes (fake process group runs again),
+   the kernels at each config's real shapes (fake PG runs again),
    and keep the ideal roofline as a sanity check that those kernels are
    reasonable. For communication, measure your cluster's bandwidths, and measure
    the overlap penalty too: <em>hiding communication behind compute is not free</em>.</li>
@@ -1682,7 +1682,7 @@ good enough.</p>
 group. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
 and from them estimate the time of a layer, and so of the whole step, all from
-fake process group runs on a single GPU. All measurements run on one GB300
+fake PG runs on a single GPU. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.</p>
 <p>If the frozen-kernel assumption is wrong, we would not know the real performance ceiling, and could
@@ -1714,14 +1714,6 @@ bandwidth they use. Most of them are the usual suspects, but two stand out:</p>
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
 Triton kernel: it reaches 34% in the step, 17x faster. For most other local
 regions, <code>torch.compile</code> was enough.</p>
-<p>The elementwise row needed a better byte model rather than better kernels. The
-step runs about 12 adds of the whole residual stream per layer, not 2: most of
-them accumulate gradients (each block's output feeds every later
-attention-residual mix, so its gradient is summed many times), and each mix
-also adds into the stack's gradient. Counting those, and the fp32 / bf16 casts,
-the row reaches 61%; the adds alone run at 89%. A few kernels that are not
-memory-bound at all, MLA's cuDNN backward helpers, DistMoE's routing and
-scaling and KDA's gates (about 0.7 s together), are left out of the table.</p>
 <div class="caveat"><div class="caveat-label">Caveat</div><p>These memory-bound kernels likely have room to improve, and the model takes them as they are: speed them up, and the step can run faster than the model predicts. That is <strong>deliberate</strong>: the goal here is to rank the parallelism configs that fit in memory, not to optimize compute.</p></div>
 
 <p>With the roofline check passing for the memory-bound ops, we turn to the
@@ -1752,7 +1744,7 @@ perform as <code>M</code> varies:</p>
   about 60%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so
   its effect is small.</li>
 </ul>
-<p>So our dense GEMMs are well optimized. Let's look at the MoE next.</p>
+<p>So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.</p>
 <p><strong>DistMoE's experts.</strong> We want the same study for DistMoE's grouped GEMMs. The
 question is what plays the role of <code>M</code> here, and it is not the token count.
 Each MoE layer gets the local tokens (the dense GEMMs' <code>M</code>), and every token goes
@@ -1779,9 +1771,9 @@ with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.</p>
 </ul>
 <div class="rule" id="insight-latency-1"><div class="rule-label">Nugget</div><p>Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.</p></div>
 
-<p><strong>Attention.</strong> We have two attentions, MLA and KDA. MLA reaches 42-45% of bf16
+<p><strong>Attention.</strong> And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 42-45% of bf16
 peak at 8K and 52-53% at 32K, whatever the TP or CP split.</p>
-<p>KDA, on the other hand, does not scale well with CP or TP: CP 2 speeds it up
+<p>KDA, on the other hand, does not scale well with CP or TP. CP 2 speeds it up
 only 1.5x at 8K, and TP 4 only 1.7x. TP gives the chunked kernel fewer heads
 per GPU, much like TP narrows the wkv_b GEMM above. CP adds a dependency: the
 recurrent state passes from one rank to the next.</p>
@@ -1792,7 +1784,7 @@ fortunately the routed experts (98% of the weights) need no communication: a
 GPU's shard of them is two whole experts, which it orthogonalizes in place. The
 dense weights need only about 0.2 GB each way per GPU. So the optimizer is
 almost all compute, about the same per GPU in every config. Measured in
-fake process group steps at 8K, its GPU work is about 0.5 s per step with PP
+fake PG steps at 8K, its GPU work is about 0.5 s per step with PP
 and 0.8 s without.</p>
 <h3 id="sec-latency-1-4">4.1.4 Putting the Compute Together (No Communication)</h3>
 
@@ -1954,7 +1946,7 @@ what a hop carries.</p>
 <p><strong>EP</strong> needs a little more work, because of how DistMoE works. DistMoE overlaps
 compute and communication at a fine grain inside a persistent kernel: it moves
 tokens with loads and stores into the other GPUs' memory, not with an NCCL
-collective. Our compute model runs DistMoE with the fake process group, where
+collective. Our compute model runs DistMoE with the fake PG, where
 those peer loads and stores become reads and writes to local HBM. So we time
 EP's dispatch and combine in three steps:</p>
 <ul>
@@ -1966,7 +1958,7 @@ EP's dispatch and combine in three steps:</p>
   runs already moved the same bytes through local HBM, so we subtract that
   time to remove the bias.</li>
 </ul>
-<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>bytes</i><sub>out</sub></span><span class="f-eq">=</span><span class="f-rhs">local tokens &times; 16 &times; 3,584 &times; 2 B &times; (EP &minus; 1) / EP</span><span class="f-note">each token goes to 16 experts, sent in the 3,584-wide latent in bf16; with balanced routing, (EP &minus; 1) / EP of the rows go to other GPUs</span></div><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>dir</sub></span><span class="f-eq">=</span><span class="f-rhs"><i>bytes</i><sub>out</sub> / NVLink &minus; <i>bytes</i><sub>out</sub> / HBM</span><span class="f-note">one direction (dispatch or combine). NVLink: about 900 GB/s per direction, since DistMoE moves tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake process group runs already moved them</span></div><div class="f-row f-def"><span class="f-lhs"><i>passes</i></span><span class="f-eq">=</span><span class="f-rhs">2 + the share of MoE layers that recompute</span><span class="f-note">forward and backward, plus DistMoE's recompute in the layers whose intermediates are not kept</span></div><div class="f-row f-pen"><span class="f-lhs"><i>t</i><sub>EP</sub></span><span class="f-eq">=</span><span class="f-rhs">2 &times; <i>passes</i> &times; <i>t</i><sub>dir</sub></span><span class="f-note">dispatch and combine, per MoE layer and microbatch</span></div></div></div>
+<div class="figure"><div class="formulas"><div class="f-row f-def"><span class="f-lhs"><i>bytes</i><sub>out</sub></span><span class="f-eq">=</span><span class="f-rhs">local tokens &times; 16 &times; 3,584 &times; 2 B &times; (EP &minus; 1) / EP</span><span class="f-note">each token goes to 16 experts, sent in the 3,584-wide latent in bf16; with balanced routing, (EP &minus; 1) / EP of the rows go to other GPUs</span></div><div class="f-row f-def"><span class="f-lhs"><i>t</i><sub>dir</sub></span><span class="f-eq">=</span><span class="f-rhs"><i>bytes</i><sub>out</sub> / NVLink &minus; <i>bytes</i><sub>out</sub> / HBM</span><span class="f-note">one direction (dispatch or combine). NVLink: about 900 GB/s per direction, since DistMoE moves tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake PG runs already moved them</span></div><div class="f-row f-def"><span class="f-lhs"><i>passes</i></span><span class="f-eq">=</span><span class="f-rhs">2 + the share of MoE layers that recompute</span><span class="f-note">forward and backward, plus DistMoE's recompute in the layers whose intermediates are not kept</span></div><div class="f-row f-pen"><span class="f-lhs"><i>t</i><sub>EP</sub></span><span class="f-eq">=</span><span class="f-rhs">2 &times; <i>passes</i> &times; <i>t</i><sub>dir</sub></span><span class="f-note">dispatch and combine, per MoE layer and microbatch</span></div></div></div>
 
 <p>At 8K with FSDP 512 + EP 64:</p>
 <ul>
@@ -2389,7 +2381,7 @@ convince one of you to do that, I will call this post a success.</p>
 a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
 let me know.</p>
-<p>And do read up on the <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake process group</a>.
+<p>And do read up on the <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake PG</a>.
 It is the central piece of this playbook, and it lets you do a lot on
 a single GPU instead of waiting for a cluster.</p>
 <hr class="section-sep">
@@ -2401,7 +2393,7 @@ a single GPU instead of waiting for a cluster.</p>
 <li>DistMoE benchmark: EP 4 over NVLink, Kimi K3's 14 / 28 local experts,
   balanced routing, 25% scratch headroom (a benchmark setting; the memory model
   uses a capacity factor of 4); GEMM kernel time separated from helper kernels.</li>
-<li>Fake process group runs: one GPU stands in for rank 0 of 512; real kernels,
+<li>Fake PG runs: one GPU stands in for rank 0 of 512; real kernels,
   collectives move no data; DistMoE with the real 896 experts, SwiGLU standing
   in for SiTU-GLU (same tensor sizes), balanced routing.</li>
 <li>Communication: nccl-tests on 4 GPUs; multi-host NVLink (16, 32 GPUs) and
@@ -2541,7 +2533,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 12:20 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 12:26 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

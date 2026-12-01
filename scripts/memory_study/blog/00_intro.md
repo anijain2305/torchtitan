@@ -66,10 +66,10 @@ configs.
    [activation offloading](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md)
    setting that is fastest while still fitting that budget. All of this can be
    measured on a single GPU with
-   [fake process group runs](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging),
+   [fake process group (fake PG) runs](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging),
    which run one rank of the full cluster.
 3. **Build a latency model for compute and communication** ([[latency]]). For compute, measure
-   the kernels at each config's real shapes (fake process group runs again),
+   the kernels at each config's real shapes (fake PG runs again),
    and keep the ideal roofline as a sanity check that those kernels are
    reasonable. For communication, measure your cluster's bandwidths, and measure
    the overlap penalty too: *hiding communication behind compute is not free*.
