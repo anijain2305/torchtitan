@@ -33,7 +33,7 @@ Files:
 
 | File | Section |
 |---|---|
-| 00_intro.md | Why this study; the playbook in five steps |
+| 00_intro.md | Why this study; the playbook in four steps |
 | 01_setup.md | Setup: Kimi K3 at a glance (attention, MoE, attention residuals, parameter split), the cluster and the training run |
 | 02_weights.md | Fitting the weights: the memory footprint, sharding persistent state with ZeRO/FSDP, EP, TP and PP |
 | 02b_activations.md | Fitting the activations: their size, remat and offload, CP/TP, PP schedules, which configs fit in 288 GB |

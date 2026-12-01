@@ -148,7 +148,7 @@ ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
 their measured order, while its absolute step times are 8-28% optimistic. So
 the ranking holds up, but the step times themselves are not accurate.
 
-That is what step 5 of the playbook is for: take the top five configs, run them
+Before committing to a hero run, take the top five configs, run them
 on the cluster, and feed what they show back into the model. In a large pretraining run, a model
 like this can sit alongside the training, updated continuously as the kernels
 improve and as new insights come in, helping infra engineers choose the

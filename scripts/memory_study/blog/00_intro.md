@@ -45,14 +45,14 @@ I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
 a large part of what inspired this study.
 
-## The Playbook in Five Steps
+## The Playbook in Four Steps
 
 The post turned out to be long, so here is the playbook in short. Steps 1-3
 work out, for each config, whether it fits and how fast it runs: together, they
-are the performance model. Steps 4-5 rank and validate.
+are the performance model. Step 4 ranks the configs.
 
-1. **Find every parallelism config that fits in memory** ([[weights]]). As you will see later, parallelism
-   configs trade persistent memory (weights, gradients, optimizer state) against
+1. **Find every parallelism config whose persistent state fits** ([[weights]]).
+   As you will see later, parallelism configs trade persistent memory (weights, gradients, optimizer state) against
    activation memory, so for each config the persistent memory sets the budget
    left for activations.
 2. **Spend the leftover memory well** ([[activations]]). For each config, pick the activation
@@ -68,9 +68,8 @@ are the performance model. Steps 4-5 rank and validate.
    reasonable. For communication, measure your cluster's bandwidths, and measure
    the overlap penalty too: *hiding communication behind compute is not free*.
 4. **Rank the configs** by their predicted step time ([[ranking]]).
-5. **Validate the top few** with real runs, as precisely as you need
-   ([[ranking.6]]).
 
+Then run the top few on the cluster, as precisely as you need ([[ranking.6]]).
 This is a paper study: we could not keep the 512-GPU cluster, so the final
 ranking was never validated end to end. We could check parts of it: the model
 ranks seven earlier 512-GPU runs (on GB200s) in their measured order, and a real PP 8 run
