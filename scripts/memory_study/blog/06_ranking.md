@@ -86,53 +86,52 @@ is the bubble:
 
 ## Do Attention Residuals Hurt PP?
 
-**The problem.** Attention residuals give PP an unusual property: a stage needs
-the blocks of every stage before it, so with chain each hop carries a bigger
-stack than the last, and the latest stages, already the slowest (the last
-also runs the LM head), trade the
-most bytes, on the critical path ([[latency.3.2]]). A natural fix is **direct**,
+**Where hops matter.** Attention residuals make a stage need the blocks of every
+stage before it, so hops carry more than the hidden state ([[latency.3.2]]).
+TorchTitan's chain sends the whole block stack on every hop; cache sends only
+the blocks the receiver has not seen. A natural alternative is **direct**,
 which TorchTitan does not have: each rank sends every block it finishes
-straight to the later stages that use it, asynchronously, so a hop carries
-only the hidden state, and the block traffic spreads over all pairs of ranks,
-off the critical path, while the stages compute.
+straight to the later stages that use it, asynchronously, so a hop carries only
+the hidden state:
 
 ::: figure transport-diagram
 
-**The numbers.** With 100 GB/s NICs, hops are cheap to begin with, so there is
-little for direct to save:
+With 100 GB/s NICs, the hops turn out cheap either way:
 
 ::: figure transport-compare-table
 
-- **PP 8:** the transport barely matters with any schedule.
-- **PP 16:** chain's stack grows long enough to cost up to about a second and a
-  half, and direct wins most of that back; cache, under interleaving, gets
-  most of it too.
+- **PP 8:** the hops cost a few tenths of a second, whatever the transport and
+  schedule.
+- **PP 16:** with 1F1B, chain's stack costs about a second, and direct wins
+  most of it back; under interleaving, cache already gets most of it.
 
-**Verdict:** for the configs we rank, direct does not help. Where the leaders
-run, TorchTitan's cache is as good, so the attention residuals cost PP little.
+So for the configs we rank, hops barely matter, and direct does not help.
 
-## What If CP Were Overlapped Too?
+**What the blocks buy.** Hops stay cheap because of a design choice in Kimi K3:
+its layers are grouped into blocks of 12 ([[setup]]), so a stage needs at most
+9 stack entries instead of every earlier layer's output. Suppose the blocks did
+not exist, and layer 93 needed the outputs of all 92 layers before it. Would
+the hops still be cheap? In our model that is a one-line change, a block size
+of 1 instead of 12:
 
-TorchTitan's async TP already hides most of TP's collectives, but CP's
-all-to-alls run in sequence with attention, and the gather before TP's
-attention projections stays exposed. Nothing prevents overlapping those too:
-Ulysses can split the heads into groups and send the next group while attention
-computes the current one. Is CP's missing overlap what makes it slow? Charging
-both like FSDP, overlapped with the same NVLink penalties:
+::: figure no-blocks-table
 
-::: figure overlap-tp-cp-table
+- **The hops grow about tenfold.** The 8K leader, PP 8 at `v = 4`, goes from
+  20.1 s to 22.6 s, and ties FSDP 512: PP's whole lead at 8K is gone.
+- **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from 24.1 s
+  to 37.0 s.
+- **Direct recovers most of it** (the leader at 21.1 s), so without blocks it
+  would be worth building.
 
-- **Not much moves:** half a second for CP 4 at 32K and a tenth of a second at
-  8K; TP gains up to 0.7 s at 32K, since its attention gather and the backward
-  re-gather are the part async TP leaves exposed.
-- **The 32K order holds:** even overlapped, the best PP (PP 8 with TP 4,
-  25.3 s) stays 1.6 s behind FSDP 512.
+This is a first-order answer: the model scales only the hop bytes. Without
+blocks, the stash and the attention-residual mix would grow too, so the real
+cost would be higher still. But it shows what a performance model is for: a
+design question like "what do the blocks buy us?" takes minutes to answer,
+instead of a cluster run, and points to where the cost would land.
 
-So CP's exposed communication is not what makes it slow. Its real costs are
-elsewhere: folding in the earlier ranks' recurrent state makes KDA's CP kernel
-scale worse than its degree (CP 4 speeds KDA up by only 2.1-2.5x, where TP 4's
-head split gets 2.9-3.1x), and without PP every extra microbatch repeats
-FSDP's gathers.
+**Verdict:** with blocks, attention residuals cost PP little, and TorchTitan's
+cache is as good as direct where the leaders run. Without blocks, they would
+erase PP's lead at 8K.
 
 ## TP or CP?
 
