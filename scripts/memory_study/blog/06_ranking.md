@@ -10,8 +10,9 @@ releases). The toggle at the top right switches to 32K.
 
 First, the winners:
 
-- **At 8K, interleaved PP 8 at `v = 4` leads.** A TP or CP split buys back
-  some remat and offload, but not enough to pay for the communication and
+- **At 8K, interleaved PP 8 at `v = 4` leads** (20.1 s): 0.7 s ahead of
+  `v = 2`, and 0.9 s ahead of the same config with TP 2. A TP or CP split buys
+  back some remat and offload, but not enough to pay for the communication and
   overhead it adds.
 - **At 32K, FSDP 512 without a split wins** (23.7 s): 1.6 s ahead of FSDP 256
   with TP 2 (25.3 s), and 2.3 s ahead of the best PP config.
@@ -25,9 +26,9 @@ At 8K, even the best FSDP 512 config, with 2 sequences per microbatch, is 2.5 s
 behind the leader, and the others fare much worse (click the FSDP + EP 64
 family to see only the FSDP configs). Why?
 
-- **Overlap is not free.** FSDP's collectives almost hide behind each layer's
-  compute, but they take about as long as the compute they hide behind, so
-  they slow it down nearly the whole time. Weight prep makes it worse: FSDP
+- **Overlap is not free.** FSDP's collectives take about as long as each
+  layer's compute, so they almost hide behind it, but they slow it down nearly
+  the whole time. Weight prep makes it worse: FSDP
   repeats it every microbatch, while ZeRO-1 does it once per step.
 - **CP and TP make it much worse.** They multiply the microbatches: each one
   has less compute but the same FSDP communication and weight prep, so more of
@@ -59,7 +60,7 @@ it, and the extra buy-back saves only about 0.2 s of recompute.
 
 **And PP 4?** It holds twice the layers per stage, so it fits only at 8K, and
 it is the slowest PP of all. Here EP is the reason: with 128 GPUs per stage, EP
-grows to 128 and spans two NVLink domains, so half of DistMoE's dispatch and
+grows to 128 and spans two NVL domains, so half of DistMoE's dispatch and
 combine crosses InfiniBand: about 12 s of extra time per step.
 
 ## Why Interleaved 1F1B Wins Over 1F1B
@@ -80,8 +81,8 @@ is the bubble:
 - **The cost is memory:** the first rank holds more chunks in flight, so
   interleaving buys back less of DistMoE's buffer (20-25%, against 30% with
   1F1B).
-- **Higher `v` is not always better.** With PP 16, `v = 4` leaves chunks of one or
-  two layers, and the bubble grows back. It is 1 s slower than `v = 2` at 8K
+- **Higher `v` is not always better.** With PP 16, `v = 4` leaves chunks of
+  one or two layers, and the bubble grows back. It is 1 s slower than `v = 2` at 8K
   and 2 s slower at 32K.
 
 ## Do Attention Residuals Hurt PP? A Case of Codesign
@@ -110,8 +111,8 @@ They would matter a lot:
 - **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from 24.1 s
   to 37.0 s.
 
-This is a first-order answer and many details are missing. But it is
-likely close to what the Kimi team ran into: high hop latency without blocks,
+This is a first-order answer, and many details are missing. But it is likely
+close to what the Kimi team ran into: high hop latency without blocks,
 then experiments to find a block size that keeps the model accurate enough. I
 like to think of it as an example of codesign, and this kind of performance
 model lets model developers and infra engineers agree early on the first-order
