@@ -1789,7 +1789,7 @@ and 0.8 s without.</p>
 <h3 id="sec-latency-1-4">4.1.4 Putting the Compute Together (No Communication)</h3>
 
 <p>Let's look at two configs at 8K, both with full remat, to see how these
-numbers add up. This does not include any communication:</p>
+numbers add up. <strong>This does not include any communication</strong>.</p>
 <table>
 <thead>
 <tr>
@@ -1831,8 +1831,8 @@ numbers add up. This does not include any communication:</p>
 </tr>
 </tbody>
 </table>
-<p>The PP 8 column is derived, since a PP 8 stage doesn't run on one GPU: it scales
-the per-layer times measured at the same shapes. As a check, a real PP 8 run on
+<p>The PP 8 column is derived: it scales the per-layer times measured at the same
+shapes. As a check, a real PP 8 run on
 the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B)
 measured 23.9 s per step, against the model's 24.2 s for the same setup.</p>
 <p>The main difference is FSDP's weight work. For every microbatch, FSDP copies
@@ -2533,7 +2533,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 12:26 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 12:28 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

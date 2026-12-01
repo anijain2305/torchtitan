@@ -146,7 +146,7 @@ and 0.8 s without.
 ### Putting the Compute Together (No Communication)
 
 Let's look at two configs at 8K, both with full remat, to see how these
-numbers add up. This does not include any communication:
+numbers add up. **This does not include any communication**.
 
 | Per GPU per step, 8K | FSDP 512 + EP 64 | ZeRO-1 + PP 8 + EP 64, first stage |
 |---|---|---|
@@ -157,8 +157,8 @@ numbers add up. This does not include any communication:
 | Optimizer | 0.8 s | 0.5 s |
 | **Total** | **21.9 s** | **20.6 s** |
 
-The PP 8 column is derived, since a PP 8 stage doesn't run on one GPU: it scales
-the per-layer times measured at the same shapes. As a check, a real PP 8 run on
+The PP 8 column is derived: it scales the per-layer times measured at the same
+shapes. As a check, a real PP 8 run on
 the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B)
 measured 23.9 s per step, against the model's 24.2 s for the same setup.
 
