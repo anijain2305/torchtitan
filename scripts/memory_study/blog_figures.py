@@ -787,6 +787,51 @@ def sharding_steps(ctx: str = "8K") -> str:
                      f"per-GPU memory at each sharding step at {ctx}, log2 axis")
 
 
+def zero_stepper(ctx: str = "8K") -> str:
+    """Interactive: one GPU's memory as a stacked bar, stepped by the reader
+    through no sharding, ZeRO-1, ZeRO-2 and ZeRO-3 (data from zero_parts, the
+    same as zero-table). Each step first changes the pieces at the old scale,
+    then zooms the axis to the new total; a dashed line marks one GPU. At
+    ZeRO-3 a GPU-count control shows the persistent state shrinking while the
+    working set stays: the floor more GPUs cannot lower. The page script
+    (kimi_k3_blog.py) drives it from the data-steps JSON."""
+    rows = zero_parts(ctx)[:4]
+    gpu = 288.0  # one GB300, as the other memory figures
+    names = ["Master weights", "Gradients", "Optimizer state", "Compute weights (MXFP8)", "Gradients in flight (fp32)"]
+    colors = ["#1f5fae", "#4b8fdf", "#9cc3ef", "#eb6834", "#f5a77f"]
+    captions = [
+        "Every GPU holds the whole persistent state.",
+        "Master weights and optimizer state shard to 1/512. But to run the model, each GPU gathers a "
+        "full compute copy of the weights: a new working set.",
+        "Gradients shard too. But backward keeps two layers' full fp32 gradients in flight, to overlap "
+        "the reduce-scatter.",
+        "Compute weights shard too: only two layers' weights in flight. Close, but still over one GPU.",
+    ]
+    labels = ["No sharding", "ZeRO-1", "ZeRO-2", "ZeRO-3 / FSDP"]
+    steps = [{"label": labels[i], "caption": captions[i],
+              "parts": [round(v / 1e9, 2) for v in list(r["persistent"]) + list(r["working"])]}
+             for i, r in enumerate(rows)]
+    data = _json.dumps({"gpu": gpu, "names": names, "colors": colors, "steps": steps})
+    btns = "".join(f'<button class="zs-step{" on" if i == 0 else ""}" data-i="{i}">{html.escape(l)}</button>'
+                   for i, l in enumerate(labels))
+    legend = "".join(f'<span class="zs-leg"><span class="sw" style="background: {c}"></span>{html.escape(n)}'
+                     f'<b class="zs-val" data-k="{k}"></b></span>' for k, (n, c) in enumerate(zip(names, colors)))
+    return (f'<div class="zstep" data-steps=\'{html.escape(data, quote=True)}\'>'
+            f'<div class="zs-controls">{btns}</div>'
+            '<div class="zs-head"><span class="zs-total"></span><span class="zs-caption"></span></div>'
+            '<div class="zs-track"><div class="zs-bar"></div><div class="zs-gpu"><span>one GB300: 288 GB</span></div></div>'
+            '<div class="zs-axis"></div>'
+            '<div class="zs-legend"><div class="zs-legrow"><span class="zs-group">Persistent state</span>'
+            + legend.replace('<span class="zs-leg"><span class="sw" style="background: #eb6834">',
+                             '</div><div class="zs-legrow"><span class="zs-group">Working set</span>'
+                             '<span class="zs-leg"><span class="sw" style="background: #eb6834">', 1)
+            + '</div></div>'
+            '<div class="zs-gpus" hidden><span>GPUs sharing the state:</span>'
+            + "".join(f'<button class="zs-n{" on" if n == 512 else ""}" data-n="{n}">{lab}</button>'
+                      for n, lab in ((512, "512"), (1024, "1,024"), (4096, "4,096"), (0, "&infin;")))
+            + '</div></div>')
+
+
 def zero_table(ctx: str = "8K", *, ep: bool = False) -> str:
     """The per-GPU table behind sharding-steps: persistent state (master
     weights, gradients, optimizer state at their sharded size) and working set
@@ -3744,7 +3789,7 @@ def by_context(fn):
 FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_context(memory_by_kind), "activations-distmoe": by_context(activations_distmoe), "remat-offload-frontier": by_context(remat_offload_frontier),
                 "memory-remat": by_context(memory_remat), "memory-summary": by_context(memory_summary),
                 "memory-distmoe": by_context(memory_distmoe),
-                "sharding-steps": by_context(sharding_steps), "zero-table": by_context(zero_table),
+                "sharding-steps": by_context(sharding_steps), "zero-table": by_context(zero_table), "zero-stepper": zero_stepper,
                 "zero-ep-table": by_context(lambda c: zero_table(c, ep=True)),
                 "working-set-flip": working_set_flip,
                 "ep-tp-table": ep_tp_table,

@@ -71,6 +71,32 @@ EXTRA_CSS = """
         margin: 16px 0; }
 .rule p { margin: 4px 0; }
 .insights li { margin-bottom: 10px; }
+/* ZeRO stepper (3.2.1) */
+.zstep { margin: 14px 0 6px; font-size: 13px; }
+.zs-controls, .zs-gpus { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-bottom: 10px; }
+.zs-gpus { margin: 10px 0 0; color: var(--text-secondary); }
+.zs-step, .zs-n { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
+                  padding: 2px 12px; cursor: pointer; color: var(--text-secondary); }
+.zs-step.on, .zs-n.on { background: #2a78d6; color: #fff; border-color: #2a78d6; }
+.zs-head { display: flex; gap: 12px; align-items: baseline; min-height: 40px; }
+.zs-total { font-size: 18px; font-weight: 700; white-space: nowrap; }
+.zs-caption { color: var(--text-secondary); }
+.zs-track { position: relative; height: 34px; background: var(--wash); border-radius: 4px; margin-top: 18px; }
+.zs-bar { display: flex; height: 100%; }
+.zs-seg { height: 100%; flex: none; transition: width 0.7s ease; border-right: 2px solid var(--surface-1); }
+.zs-seg:last-child, .zs-seg.zero { border-right: none; }
+.zs-gpu { position: absolute; top: -18px; bottom: -4px; border-left: 2px dashed #e34948; transition: left 0.7s ease; }
+.zs-gpu span { position: absolute; top: 0; left: 4px; white-space: nowrap; color: #b8312f; font-size: 11px; }
+.zs-axis { position: relative; height: 18px; color: var(--muted); font-size: 11px; }
+.zs-axis span { position: absolute; transform: translateX(-50%); transition: left 0.7s ease; white-space: nowrap; }
+.zs-axis span:last-child { transform: translateX(-100%); }
+.zs-legend { margin-top: 6px; color: var(--text-secondary); }
+.zs-legrow { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-bottom: 3px; }
+.zs-group { font-weight: 600; color: var(--text-primary); }
+.zs-leg { display: inline-flex; gap: 5px; align-items: center; }
+.zs-leg .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.zs-val { font-weight: 600; color: var(--text-primary); }
+
 .sec-meta { color: var(--muted); font-size: 13px; margin: -6px 0 18px; }
 .sec-meta a { color: var(--muted); }
 .toc-min { color: var(--muted); font-size: 12px; }
@@ -526,6 +552,63 @@ def build() -> None:
   const toc = document.getElementById("toc"), btn = document.getElementById("to-top");
   if (toc && btn) new IntersectionObserver(es => {{ btn.hidden = es[0].isIntersecting || es[0].boundingClientRect.top > 0; }})
     .observe(toc);
+}}
+// ZeRO stepper: change the pieces at the old scale, then zoom the axis to the new total
+for (const box of document.querySelectorAll(".zstep")) {{
+  const D = JSON.parse(box.dataset.steps), bar = box.querySelector(".zs-bar"), axis = box.querySelector(".zs-axis");
+  const gpuLine = box.querySelector(".zs-gpu"), gpus = box.querySelector(".zs-gpus");
+  const segs = D.colors.map(c => {{ const d = document.createElement("div"); d.className = "zs-seg";
+    d.style.background = c; bar.append(d); return d; }});
+  const fmt = gb => gb >= 1000 ? (gb / 1000).toFixed(gb >= 10000 ? 1 : 2) + " TB" : gb.toFixed(gb >= 100 ? 0 : 1) + " GB";
+  const tick = v => v === 0 ? "0" : v >= 1000 ? +(v / 1000).toFixed(1) + " TB" : +v.toFixed(0) + " GB";
+  let scale = 0, cur = 0, n = 512, timer = null;
+  const partsOf = (i, n) => {{  // at ZeRO-3, n GPUs share the persistent state (n = 0: infinitely many)
+    const p = D.steps[i].parts.slice();
+    if (i === 3) for (const k of [0, 1, 2]) p[k] = n ? p[k] * 512 / n : 0;
+    return p;
+  }};
+  const niceMax = t => {{ const m = Math.max(t, D.gpu) * 1.08, e = Math.pow(10, Math.floor(Math.log10(m)));
+    return Math.ceil(m / e * 2) / 2 * e; }};
+  const drawAxis = () => {{
+    const e = Math.pow(10, Math.floor(Math.log10(scale))), step = scale / e > 5 ? e : e / 2;
+    axis.innerHTML = "";
+    for (let v = 0; v <= scale + 1e-9; v += step) {{
+      const s = document.createElement("span"); s.style.left = (100 * v / scale) + "%"; s.textContent = tick(v);
+      axis.append(s);
+    }}
+  }};
+  const paint = p => {{
+    p.forEach((v, k) => {{ segs[k].style.width = (100 * v / scale) + "%"; segs[k].title = D.names[k] + ": " + fmt(v);
+      segs[k].classList.toggle("zero", v < 1e-6); }});
+    gpuLine.style.left = (100 * D.gpu / scale) + "%";
+    box.querySelectorAll(".zs-val").forEach(b => b.textContent = " " + fmt(p[+b.dataset.k]));
+    const t = p.reduce((a, b) => a + b, 0);
+    box.querySelector(".zs-total").textContent = fmt(t) + " per GPU";
+    return t;
+  }};
+  const show = (i, nn) => {{
+    clearTimeout(timer); cur = i; n = nn;
+    const p = partsOf(i, n), t = p.reduce((a, b) => a + b, 0);
+    box.querySelector(".zs-caption").textContent = i === 3 && n !== 512
+      ? (n ? n.toLocaleString() + " GPUs: " : "Infinitely many GPUs: ") + "the persistent state keeps shrinking, but the working set stays, above one GPU."
+      : D.steps[i].caption;
+    gpus.hidden = i !== 3;
+    if (!scale) {{ scale = niceMax(t); drawAxis(); paint(p); return; }}
+    paint(p);                                   // phase 1: the pieces change at the old scale
+    const target = i === 3 ? niceMax(partsOf(3, 512).reduce((a, b) => a + b, 0)) : niceMax(t);
+    if (Math.abs(target - scale) / scale > 0.01)
+      timer = setTimeout(() => {{ scale = target; drawAxis(); paint(p); }}, 750);  // phase 2: zoom
+  }};
+  for (const b of box.querySelectorAll(".zs-step")) b.addEventListener("click", () => {{
+    for (const x of box.querySelectorAll(".zs-step")) x.classList.toggle("on", x === b);
+    for (const x of box.querySelectorAll(".zs-n")) x.classList.toggle("on", x.dataset.n === "512");
+    show(+b.dataset.i, 512);
+  }});
+  for (const b of box.querySelectorAll(".zs-n")) b.addEventListener("click", () => {{
+    for (const x of box.querySelectorAll(".zs-n")) x.classList.toggle("on", x === b);
+    show(3, +b.dataset.n);
+  }});
+  show(0, 512);
 }}
 // collapsed appendix: open it when a link (or the page URL) points inside it
 const openFor = id => {{
