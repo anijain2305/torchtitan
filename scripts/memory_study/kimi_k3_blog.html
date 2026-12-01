@@ -984,18 +984,19 @@ performance model. We find the parallelism configs whose weight footprint fits:
 the persistent state (master weights, gradients and optimizer state) plus the
 working set (the unsharded weights and gradients of the layers in flight).
 Whatever is left of the GPU's memory is that config's budget for activations,
-which <a href="#sec-activations">Section 3</a> then spends. But first, let's grasp the magnitude of the
-problem.</p>
+which <a href="#sec-activations">Section 3</a> then spends.</p>
 <h2 id="sec-weights-1">2.1 What Is the Memory Footprint We Are Dealing With?</h2>
 
-<p>Let's start with some napkin math. Kimi K3 has 2.78T parameters. Stored in
-fp32, the weights alone are 11.1 TB, about 39 times one GPU's 288 GB. And the
-weights are only a fraction of what a training run has to store.</p>
-<p><strong>Persistent state.</strong> For the whole run, training keeps three things per
-parameter: the fp32 master weight, its fp32 gradient, and the optimizer state
-(Muon keeps one fp32 momentum buffer). Here and throughout, "weights" means all
-of the parameters; Kimi K3's few biases and norm scales are a negligible share.
-That is 12 bytes per parameter:</p>
+<p>First, let's grasp the magnitude of the problem. The total memory footprint
+divides broadly into two parts: persistent state and activations.</p>
+<p><strong>Persistent state.</strong> Let's start with some napkin math. Kimi K3 has 2.78T
+parameters. Stored in fp32, the weights alone are 11.1 TB, about 39 times one
+GPU's 288 GB. But that is only a fraction of what a training run has to store.</p>
+<p><em>A note on terminology: "weights" means all of the parameters; Kimi K3's few
+biases and norm scales are a negligible share.</em></p>
+<p>For the whole run, training keeps three things per parameter: the fp32 master
+weight, its fp32 gradient, and the optimizer state (Muon keeps one fp32
+momentum buffer). That is 12 bytes per parameter:</p>
 <table>
 <thead>
 <tr>
@@ -1027,11 +1028,8 @@ That is 12 bytes per parameter:</p>
 </tr>
 </tbody>
 </table>
-<p><em>33.4 TB is about 116 times one GPU's 288 GB, before a single activation is
-stored.</em></p>
-<p>A small simplification: we ignore AdamW's extra optimizer state. Muon handles
-the matrix projections, and AdamW covers the rest (the embedding, the LM head,
-the norms and a few small projections), which is only 0.09% of the parameters.</p>
+<p>That totals 33.4 TB, about 116 times one GPU's 288 GB: a huge footprint, and we
+have not even counted the activations yet.</p>
 <p><strong>Stashed activations.</strong> These are the tensors the forward pass keeps for the
 backward pass (through <code>save_for_backward</code> in an <code>autograd.Function</code>, and the
 same mechanism inside PyTorch's own ops). We look at them in detail later.
@@ -1118,7 +1116,7 @@ as FSDP's transient buffers. Here is all of it:</p>
 <p><em>Log2 axis: each gridline is a factor of 2, so halving something (say, sharding
 it over 2 GPUs) shortens its bar by exactly one gridline. The dashed line is one
 GPU.</em></p>
-<p>The key takeaway is the scale. The whole cluster has 512 x 288 GB = 147 TB, and
+<p>The key takeaway is the magnitude. The whole cluster has 512 x 288 GB = 147 TB, and
 the persistent state alone fills a quarter of it. The stashed activations of a
 single 8K sequence, 746 GB, are 2.6 times one GPU. It is an understatement to
 call this model memory hungry!</p>
@@ -2553,7 +2551,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:58 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 11:02 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
