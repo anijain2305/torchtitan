@@ -42,53 +42,25 @@ top.
 
 ## Why PP 8 Wins
 
-**PP 8 vs PP 16.** At the same split and schedule, PP 16 is slower every time:
-by about a second with 1F1B or `v = 2`, and by 2.4 s at `v = 4`.
+**PP 8 vs PP 16.** At the same split and schedule, PP 16 is slower every time,
+for two reasons:
 
-The natural suspect is EP. With 512 GPUs, PP 16 leaves 32 GPUs per stage, so EP
-drops to 32 and each expert gets half the rows ([[latency.1.2]]). But at 8K
-each expert still gets about 4,700 rows, right at the knee, and an MoE layer
-costs the same as at EP 64 to within 0.2%. EP is not what slows PP 16 here.
-
-The real cost is that PP 16 cuts the model into pieces twice as fine:
-
-- **Harder to balance.** Kimi K3's layers do not all cost the same: the first
-  layer costs about a quarter more than an MoE layer, and the full-attention
-  layers (every fourth) a little less. With 6 layers per rank instead of 12,
-  the expensive first layer weighs twice as much on the slowest rank, and it
-  gets none of the cheaper ones: at `v = 2` that rank computes 0.6 s longer
-  than PP 8's, for the same layers x microbatches. At `v = 4`, chunks of one or
-  two layers make the imbalance much worse, and the bubble grows by 1.9 s.
+- **Stage imbalance.** With PP 16, each stage has only 6 layers. The first
+  layer, Kimi K3's only dense one, costs about a quarter more than an MoE
+  layer, and with stages this small it is hard to balance out. The slowest
+  stage sets the pace and the others wait, which adds to the bubble.
 - **Twice the hops.** A microbatch crosses twice as many stage boundaries, and
   each pipeline runs twice the microbatches. With 1F1B, which exposes its hops,
   that costs 0.7 s.
 
-PP 16's extra microbatches do not shrink the bubble either: each stage's work
-per microbatch halves, but the pipeline is twice as deep, so warmup and
-cooldown cost about the same.
-
-**Why not give PP 16 bigger microbatches?** With 2 sequences per microbatch,
-PP 16 would have PP 8's microbatch count and rows per expert. It does recover
-the expert GEMMs (0.4 s of compute), but at 8K with `v = 2` the step goes from
-21.6 s to 26.0 s:
-
-- **It needs full remat to fit.** The first stage holds up to 16 microbatches
-  in flight, now twice as large: twice PP 8's activations. Replaying the whole
-  forward costs 2.7 s more than recomputing attention.
-- **The bubble doubles,** from 1.8 s to 3.9 s: each microbatch carries twice
-  the work, and the pipeline is still 16 stages deep.
-
-> NUGGET: Raising the PP degree cuts the model into finer pieces: layers of unequal cost become harder to balance, and there are more boundaries to cross. It also shrinks EP for a fixed number of GPUs, but in Kimi K3 the experts still get enough rows at EP 32.
-
-At 32K the same holds: both need a 4-way split to fit, and with CP 4 PP 16 is
-0.9 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys
-memory that PP 8 does not need.
+The same holds at 32K. PP 16's one advantage, half the layers per stage, frees
+too little memory to matter: twice the microbatches in flight cancel most of
+it, and the extra buy-back saves only about 0.2 s of recompute.
 
 **And PP 4?** It holds twice the layers per stage, so it fits only at 8K, and
-it is the slowest PP of all: 30.3 s at best. Here EP is the reason: with 128
-GPUs per stage, EP grows to 128, and that spans two NVLink domains. Half of DistMoE's dispatch and combine then crosses InfiniBand, much
-much slower than NVLink: about 12 s of extra dispatch and combine time per
-step.
+it is the slowest PP of all. Here EP is the reason: with 128 GPUs per stage, EP
+grows to 128 and spans two NVLink domains, so half of DistMoE's dispatch and
+combine crosses InfiniBand: about 12 s of extra time per step.
 
 ## Why Interleaved 1F1B Wins Over 1F1B
 
