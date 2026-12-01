@@ -36,8 +36,8 @@ Files:
 | 00_intro.md | Why this study; the playbook in four steps |
 | 01_setup.md | Setup: Kimi K3 at a glance (attention, MoE, attention residuals, parameter split), the cluster and the training run |
 | 02_weights.md | Fitting the weights: the memory footprint, sharding persistent state with ZeRO/FSDP, EP, TP and PP |
-| 02b_activations.md | Fitting the activations: their size, remat and offload, CP/TP, PP schedules, which configs fit in 288 GB |
-| 03_latency.md | The latency model: compute (measured compute-bound ops, roofline-style memory-bound ops), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
-| 06_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
-| 07_closing.md | Closing thoughts: the takeaway, and the playbook |
+| 03_activations.md | Fitting the activations: their size, remat and offload, CP/TP, PP schedules, which configs fit in 288 GB |
+| 04_latency.md | The latency model: compute (measured compute-bound ops, roofline-style memory-bound ops), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
+| 05_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
+| 06_closing.md | Closing thoughts: the takeaway, and the playbook |
 | appendix_methodology.md | How each number was obtained |
