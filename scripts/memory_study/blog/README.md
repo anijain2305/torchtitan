@@ -1,4 +1,4 @@
-# Kimi K3 on 512 GB200s -- blog drafts
+# Kimi K3 on 512 GB300s -- blog drafts
 
 **Published.** The article is live at
 https://anijain2305.github.io/posts/kimi-k3-roofline/. These files stay the
@@ -33,12 +33,10 @@ Files:
 
 | File | Section |
 |---|---|
-| 00_intro.md | Why this study; the one-paragraph answer |
-| 01_setup.md | Kimi K3 at a glance: attention, MoE, attention residuals, parameter split |
-| 01b_cluster.md | The cluster and the training run |
-| 02_memory.md | The memory problem: persistent state, stashed activations, remat, DistMoE, MXFP8 |
-| 02b_sharding.md | Using parallelism to fit the model: which configs fit in 192 GB |
+| 00_intro.md | Why this study; the playbook in five steps |
+| 01_setup.md | Setup: Kimi K3 at a glance (attention, MoE, attention residuals, parameter split), the cluster and the training run |
+| 02_memory.md | The memory problem: persistent state, sharding, stashed activations, remat and offload, which configs fit in 288 GB |
 | 03_latency.md | The latency model: compute (measured compute-bound ops, roofline-style memory-bound ops), communication (links, collectives, overlap), pipelines (hops, schedules) and how they combine into one step time |
 | 06_ranking.md | The ranking, and why: FSDP vs PP, PP 8 vs PP 16, interleaving, transports, overlapped TP / CP |
-| 07_closing.md | Closing thoughts: the answer, the lessons, and the method |
+| 07_closing.md | Closing thoughts: the takeaway, and the playbook |
 | appendix_methodology.md | How each number was obtained |
