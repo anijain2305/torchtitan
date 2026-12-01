@@ -229,7 +229,7 @@ discussed earlier.
 
 ::: figure fit-configs
 
-*"~": estimated; "host full": the offload would not fit in the node's CPU
+*Most values are estimates; the rest come from measured runs. "host full": the offload would not fit in the node's CPU
 memory, so the path skips it; "OOM": that setting's measured run ran out of
 memory. TP rows use TorchTitan's async TP and gather the attention input again
 in backward instead of keeping it, so TP cuts the activations by its degree.*

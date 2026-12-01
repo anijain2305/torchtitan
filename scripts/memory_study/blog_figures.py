@@ -1629,10 +1629,10 @@ def fit_configs_table(kind: str = "fsdp", context: str | None = None) -> str:
                 txt = gb(val) if not g["back"] else f"{gb(val)} &rarr; {gb(g['final'])}"
                 pnote = (f"+{g['back']:.0%}" if g["back"] else
                          "+ block offload" if (ctx, cp, tp, pp, mb) == ("32K", 1, 1, 1, 1) else "")
-                cells += f'<td style="{green}{pick_style}">{"~" if e else ""}{txt}{inline(pnote)}</td>'
+                cells += f'<td style="{green}{pick_style}">{txt}{inline(pnote)}</td>'
                 done = True
                 continue
-            cells += f'<td style="{red}">{"~" if e else ""}{gb(val)}{inline(note)}</td>'
+            cells += f'<td style="{red}">{gb(val)}{inline(note)}</td>'
         tint = ' style="box-shadow: inset 4px 0 0 #2a78d6;"' if mb > 1 else ""
         label_bg = ' style="background: rgba(42, 120, 214, 0.14);"' if mb > 1 else ""
         out.append(f'<tr{tint}><td{label_bg}>{label}<span class="sub">{mesh}</span></td>{cells}</tr>')
