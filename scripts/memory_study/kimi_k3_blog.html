@@ -442,10 +442,12 @@ find all the parallelism configs that fit in memory, and step 3 estimates their
 step times; together, they make up the performance model. Step 4 ranks the
 configs.</p>
 <ol>
-<li><strong>Find every parallelism config whose persistent state fits</strong> (<a href="#sec-weights">Section 2</a>).
-   As you will see later, parallelism configs trade persistent memory (weights,
-   gradients, optimizer state) against activation memory, so for each config the persistent memory sets the budget
-   left for activations.</li>
+<li><strong>Find every parallelism config whose weight footprint fits</strong> (<a href="#sec-weights">Section 2</a>).
+   The weight footprint is the persistent state (master weights, gradients,
+   optimizer state) plus the working set (the unsharded weights and gradients of
+   the layers in flight). As you will see later, parallelism configs trade the
+   weight footprint against activation memory, so for each config, what the
+   weights leave sets the budget for activations.</li>
 <li><strong>Spend the leftover memory well</strong> (<a href="#sec-activations">Section 3</a>). For each parallelism config, pick the activation
    checkpointing (<a href="https://github.com/meta-pytorch/remat">torch_remat</a>) and
    <a href="https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md">activation offloading</a>
@@ -463,8 +465,9 @@ configs.</p>
 <p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-6">Section 5.6</a>).
 This is a paper study: we could not keep the 512-GPU cluster, so we were unable
 to validate the final rankings. However, we had some earlier runs on a 512-GPU
-GB200 (not GB300) cluster. Using this playbook, the performance model ranked
-those seven parallelism configs in exactly their measured order.</p>
+GB200 (not GB300) cluster with seven parallelism configs. Using this playbook,
+the performance model ranked those seven parallelism configs in exactly their
+measured order.</p>
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
@@ -967,9 +970,10 @@ follows: memory has to hold all 2.78T parameters, but compute only pays for the
 <h1 id="sec-weights">2. Fitting the Weights</h1><div class="sec-meta">10 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>This section covers step 1 of the playbook, and starts the memory half of the
-performance model. We find the parallelism configs whose weight-related memory
-fits: the sharded master weights, gradients and optimizer state. Whatever
-is left of the GPU's memory is that config's budget for activations, which
+performance model. We find the parallelism configs whose weight footprint fits:
+the persistent state (master weights, gradients and optimizer state) plus the
+working set (the unsharded weights and gradients of the layers in flight).
+Whatever is left of the GPU's memory is that config's budget for activations, which
 <a href="#sec-activations">Section 3</a> then spends.</p>
 <h2 id="sec-weights-1">2.1 What Is the Memory Footprint We Are Dealing With?</h2>
 
@@ -978,7 +982,9 @@ fp32, the weights alone are 11.1 TB, about 39 times one GPU's 288 GB. And the
 weights are only a fraction of what a training run has to store.</p>
 <p><strong>Persistent state.</strong> For the whole run, training keeps three things per
 parameter: the fp32 master weight, its fp32 gradient, and the optimizer state
-(Muon keeps one fp32 momentum buffer). That is 12 bytes per parameter:</p>
+(Muon keeps one fp32 momentum buffer). Here and throughout, "weights" means all
+of the parameters; Kimi K3's few biases and norm scales are a negligible share.
+That is 12 bytes per parameter:</p>
 <table>
 <thead>
 <tr>
@@ -2534,7 +2540,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 10:11 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 10:14 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

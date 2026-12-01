@@ -55,10 +55,12 @@ find all the parallelism configs that fit in memory, and step 3 estimates their
 step times; together, they make up the performance model. Step 4 ranks the
 configs.
 
-1. **Find every parallelism config whose persistent state fits** ([[weights]]).
-   As you will see later, parallelism configs trade persistent memory (weights,
-   gradients, optimizer state) against activation memory, so for each config the persistent memory sets the budget
-   left for activations.
+1. **Find every parallelism config whose weight footprint fits** ([[weights]]).
+   The weight footprint is the persistent state (master weights, gradients,
+   optimizer state) plus the working set (the unsharded weights and gradients of
+   the layers in flight). As you will see later, parallelism configs trade the
+   weight footprint against activation memory, so for each config, what the
+   weights leave sets the budget for activations.
 2. **Spend the leftover memory well** ([[activations]]). For each parallelism config, pick the activation
    checkpointing ([torch_remat](https://github.com/meta-pytorch/remat)) and
    [activation offloading](https://github.com/pytorch/torchtitan/blob/main/torchtitan/distributed/ACTIVATION_OFFLOAD.md)
@@ -76,8 +78,9 @@ configs.
 Then run the top few on the cluster, as precisely as you need ([[ranking.6]]).
 This is a paper study: we could not keep the 512-GPU cluster, so we were unable
 to validate the final rankings. However, we had some earlier runs on a 512-GPU
-GB200 (not GB300) cluster. Using this playbook, the performance model ranked
-those seven parallelism configs in exactly their measured order.
+GB200 (not GB300) cluster with seven parallelism configs. Using this playbook,
+the performance model ranked those seven parallelism configs in exactly their
+measured order.
 
 This post is the result of many people's help; see the
 [thank-yous at the end](#sec-thanks).

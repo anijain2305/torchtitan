@@ -1,9 +1,10 @@
 # Fitting the Weights
 
 This section covers step 1 of the playbook, and starts the memory half of the
-performance model. We find the parallelism configs whose weight-related memory
-fits: the sharded master weights, gradients and optimizer state. Whatever
-is left of the GPU's memory is that config's budget for activations, which
+performance model. We find the parallelism configs whose weight footprint fits:
+the persistent state (master weights, gradients and optimizer state) plus the
+working set (the unsharded weights and gradients of the layers in flight).
+Whatever is left of the GPU's memory is that config's budget for activations, which
 [[activations]] then spends.
 
 ## What is the memory footprint we are dealing with?
@@ -14,7 +15,9 @@ weights are only a fraction of what a training run has to store.
 
 **Persistent state.** For the whole run, training keeps three things per
 parameter: the fp32 master weight, its fp32 gradient, and the optimizer state
-(Muon keeps one fp32 momentum buffer). That is 12 bytes per parameter:
+(Muon keeps one fp32 momentum buffer). Here and throughout, "weights" means all
+of the parameters; Kimi K3's few biases and norm scales are a negligible share.
+That is 12 bytes per parameter:
 
 |  | Bytes per parameter | Kimi K3 |
 |---|---|---|
