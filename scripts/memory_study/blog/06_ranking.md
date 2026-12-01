@@ -135,8 +135,10 @@ erase PP's lead at 8K.
 
 ## TP or CP?
 
-Both cut the activations by their degree ([[memory.4.2]]), so which one to pick?
-The ranking says it depends on whether FSDP's communication is the bottleneck:
+We built the mental model for this in [[memory.4.2]]: TP wins when FSDP's
+communication holds a config back, since it shrinks the dense weights FSDP
+moves, and otherwise CP's lighter communication makes it at least as good. The
+ranking shows exactly that:
 
 | Config | TP | CP | Faster |
 |---|---|---|---|
@@ -145,25 +147,12 @@ The ranking says it depends on whether FSDP's communication is the bottleneck:
 | 8K, PP 8 interleaved `v = 4`, degree 2 | 21.0 s | 21.2 s | tie |
 | 32K, PP 8 interleaved `v = 4`, degree 4 | 26.0 s | 26.0 s | tie |
 
-- **When FSDP's communication is the bottleneck, TP helps memory and speed.**
-  Without PP, FSDP gathers and reduce-scatters every layer every microbatch.
-  With EP, the experts are already split, so the dense weights are a big part
-  of what FSDP moves (the working set flipped in [[memory.2.2]]). TP splits
-  exactly those, so FSDP has less to move and less weight work to repeat. CP
-  leaves the weights alone and only multiplies the microbatches, so it makes
-  FSDP's problem worse.
-- **When it is not, the question becomes what the split itself costs.** Under
-  PP's ZeRO-1 the weights move once per step, so TP's smaller weights save
-  little. What matters is how much each split communicates, how much of it
-  overlaps, and how well the computation it splits still runs. CP communicates
-  far less: only around attention, and in the KDA layers just a small state.
-  TP communicates around every dense layer, but async TP hides most of it,
-  leaving about half a second of exposed time and overlap slowdown at 8K,
-  including the attention input it gathers again in backward instead of
-  keeping. CP pays instead with a slower KDA kernel. With that re-gather, TP's
-  stash is as small as CP's. The two come out even.
-
-> NUGGET: TP or CP depends on how often the weights move. When FSDP gathers every layer every microbatch, TP wins: it shrinks the dense weights that dominate FSDP's traffic once EP has split the experts. When the weights move once per step (ZeRO-1 under PP), TP's advantage is gone, and with async TP hiding most of its communication, the two come out even.
+- **Without PP, TP wins.** FSDP gathers every layer every microbatch, and TP
+  shrinks what it gathers; CP only multiplies the microbatches.
+- **Under PP, it is a tie.** ZeRO-1 moves the weights once per step, so TP's
+  smaller weights save little. Async TP hides most of TP's communication
+  (about half a second stays exposed at 8K), and CP pays instead with a slower
+  KDA kernel.
 
 ## How Far to Trust the Ranking
 
