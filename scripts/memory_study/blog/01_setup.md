@@ -61,8 +61,11 @@ group of GPUs connected to each other by NVLink.
 
 ::: figure cluster-network
 
-Inside an NVL domain, every GPU reaches every other at 900 GB/s per direction,
-of which collectives over 64 GPUs reach about 640 GB/s. Between NVL domains,
+Inside an NVL domain, each GPU can push up to 900 GB/s per direction into
+NVLink, to any other GPU in the domain. That is the peak, though: for all-gather
+and reduce-scatter, the most we observed was about 640 GB/s (NCCL, measured on
+up to 32 GPUs at large messages), and that is the number we use for collectives.
+Between NVL domains,
 traffic goes over InfiniBand: each GPU has two NICs of 50 GB/s per direction,
 100 GB/s in total, about 6x slower than NVLink collectives.
 
