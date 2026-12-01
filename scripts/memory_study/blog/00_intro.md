@@ -20,8 +20,6 @@ performance modeling, so you may well find inefficiencies. Your feedback is very
 welcome: email me at jainanimesh2305@gmail.com with the subject "Kimi K3
 Performance Model".
 
-## Why I wrote this blog
-
 Everyone knows the prerequisite reads for distributed training, the two
 classics: the [Ultra-Scale
 Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook) and [How
@@ -38,12 +36,13 @@ others earned over years of working on distributed training. These **nuggets**
 (a word I borrowed from the very talented Driss Guessous's
 [blog](https://drisspg.github.io/nuggets/)) were the real wins: they accelerated
 my learning, so that I can now reason about parallelism with more confidence.
+For example, working from first principles, it became evident that FSDP alone
+cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
+expert parallelism.
 
 I also want to give a shout-out to Edward Yang's excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
-a large part of what inspired this study, and this post is a similar exercise,
-with two aims of its own: finding these nuggets, and working out what a mental
-model for performance modeling should look like.
+a large part of what inspired this study.
 
 ## The recipe
 
@@ -68,25 +67,11 @@ The post turned out to be long, so here is the tldr of the approach
 4. **Rank the configs** by their predicted step time.
 5. **Validate the top few** with real runs, as precisely as you need.
 
-Note that this is a paper study: we could not keep the 512-GPU cluster, so the final
-rankings were never validated end to end on it. Fortunately, we could check
-parts of it: the model ranks seven earlier 512-GPU runs on GB200s in their
-measured order, and a real PP 8 run on GB300s lands within 1% of its
-prediction. Beyond that, every number that could
-be measured was measured on real GB300s: mostly through fake-process-group runs
-on a single node, plus short runs on up to 32 GPUs across hosts to measure
-communication.
-
-## How this post is organized
-
-- **Kimi K3 primer:** the model, the cluster and the training run.
-- **The memory problem:** what each parallelism shards, which configs fit, and
-  how to spend the memory that is left on remat and offload.
-- **The latency model:** compute at each config's shapes, and what
-  communication really costs once it overlaps with compute.
-- **Rankings:** which config wins, why, and how far to trust the ranking.
-- **Closing thoughts:** the answer, and the lessons worth carrying to the next model.
-
+This is a paper study: we could not keep the 512-GPU cluster, so the final
+ranking was never validated end to end. We could check parts of it: the model
+ranks seven earlier 512-GPU runs (on GB200s) in their measured order, and a real PP 8 run
+lands within 1% of its prediction. Everything else that could be measured was
+measured on real GB300s ([[methodology]] lists where).
 
 This post is the result of many people's help; see the
 [thank-yous at the end](#sec-thanks).

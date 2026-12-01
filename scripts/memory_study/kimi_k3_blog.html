@@ -412,7 +412,6 @@ first principles.</p>
 performance modeling, so you may well find inefficiencies. Your feedback is very
 welcome: email me at jainanimesh2305@gmail.com with the subject "Kimi K3
 Performance Model".</p>
-<h2>Why I wrote this blog</h2>
 <p>Everyone knows the prerequisite reads for distributed training, the two
 classics: the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale
 Playbook</a> and <a href="https://jax-ml.github.io/scaling-book/">How
@@ -427,12 +426,13 @@ FOMO, if you prefer).</p>
 others earned over years of working on distributed training. These <strong>nuggets</strong>
 (a word I borrowed from the very talented Driss Guessous's
 <a href="https://drisspg.github.io/nuggets/">blog</a>) were the real wins: they accelerated
-my learning, so that I can now reason about parallelism with more confidence.</p>
+my learning, so that I can now reason about parallelism with more confidence.
+For example, working from first principles, it became evident that FSDP alone
+cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
+expert parallelism.</p>
 <p>I also want to give a shout-out to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
 DeepSeek-V3</a> and its roofline. It was
-a large part of what inspired this study, and this post is a similar exercise,
-with two aims of its own: finding these nuggets, and working out what a mental
-model for performance modeling should look like.</p>
+a large part of what inspired this study.</p>
 <h2>The recipe</h2>
 <p>The post turned out to be long, so here is the tldr of the approach</p>
 <ol>
@@ -455,24 +455,11 @@ model for performance modeling should look like.</p>
 <li><strong>Rank the configs</strong> by their predicted step time.</li>
 <li><strong>Validate the top few</strong> with real runs, as precisely as you need.</li>
 </ol>
-<p>Note that this is a paper study: we could not keep the 512-GPU cluster, so the final
-rankings were never validated end to end on it. Fortunately, we could check
-parts of it: the model ranks seven earlier 512-GPU runs on GB200s in their
-measured order, and a real PP 8 run on GB300s lands within 1% of its
-prediction. Beyond that, every number that could
-be measured was measured on real GB300s: mostly through fake-process-group runs
-on a single node, plus short runs on up to 32 GPUs across hosts to measure
-communication.</p>
-<h2>How this post is organized</h2>
-<ul>
-<li><strong>Kimi K3 primer:</strong> the model, the cluster and the training run.</li>
-<li><strong>The memory problem:</strong> what each parallelism shards, which configs fit, and
-  how to spend the memory that is left on remat and offload.</li>
-<li><strong>The latency model:</strong> compute at each config's shapes, and what
-  communication really costs once it overlaps with compute.</li>
-<li><strong>Rankings:</strong> which config wins, why, and how far to trust the ranking.</li>
-<li><strong>Closing thoughts:</strong> the answer, and the lessons worth carrying to the next model.</li>
-</ul>
+<p>This is a paper study: we could not keep the 512-GPU cluster, so the final
+ranking was never validated end to end. We could check parts of it: the model
+ranks seven earlier 512-GPU runs (on GB200s) in their measured order, and a real PP 8 run
+lands within 1% of its prediction. Everything else that could be measured was
+measured on real GB300s (<a href="#sec-methodology">Appendix A</a> lists where).</p>
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
@@ -2542,7 +2529,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-11-30 22:54 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-11-30 22:57 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
