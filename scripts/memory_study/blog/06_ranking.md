@@ -40,41 +40,53 @@ other hand, now needs CP 4 or TP 4 to fit. That exposes 0.6-1.4 s of CP or TP
 communication, at least FSDP 512's whole penalty, and adds a 1.2 s bubble on
 top.
 
-## Why PP 8 Wins Over PP 16 and PP 4
+## Why PP 8 Wins
 
-With FSDP 512 out of the running at 8K, the next questions build up, one at a
-time, why the leader is the fastest. First: PP 8 or PP 16? At the same split
-and schedule, PP 16 is slower every time, by about a second, and by more with
-deep interleaving. Why?
+**PP 8 vs PP 16.** At the same split and schedule, PP 16 is slower every time:
+by about a second with 1F1B or `v = 2`, and by 2.4 s at `v = 4`.
 
-When we raise the PP degree, we usually think of the stages getting smaller.
-But it also shrinks everything inside a stage: with 512 GPUs, PP 16 leaves 32
-GPUs per stage instead of 64, so the stage's SPMD mesh, and with it EP, halves
-(EP 32 instead of EP 64). That is the main reason PP 16 is slower here:
+The natural suspect is EP. With 512 GPUs, PP 16 leaves 32 GPUs per stage, so EP
+drops to 32 and each expert gets half the rows ([[latency.1.2]]). But at 8K
+each expert still gets about 4,700 rows, right at the knee, and an MoE layer
+costs the same as at EP 64 to within 0.2%. EP is not what slows PP 16 here.
 
-- **Smaller expert GEMMs.** With EP 32 each GPU holds twice the experts (28
-  instead of 14) but processes the same tokens, so each expert gets half the
-  rows, and the expert kernels run less efficiently. Together with the LM
-  head, which weighs more on a 6-layer stage than on a 12-layer one, this
-  slows the slowest rank by about a second: most of the gap in the top
-  configs.
+The real cost is that PP 16 cuts the model into pieces twice as fine:
+
+- **Harder to balance.** Kimi K3's layers do not all cost the same: the first
+  layer costs about a quarter more than an MoE layer, and the full-attention
+  layers (every fourth) a little less. With 6 layers per rank instead of 12,
+  the expensive first layer weighs twice as much on the slowest rank, and it
+  gets none of the cheaper ones: at `v = 2` that rank computes 0.6 s longer
+  than PP 8's, for the same layers x microbatches. At `v = 4`, chunks of one or
+  two layers make the imbalance much worse, and the bubble grows by 1.9 s.
 - **Twice the hops.** A microbatch crosses twice as many stage boundaries, and
-  with half as many data-parallel replicas each pipeline runs twice the
-  microbatches.
-- **Uneven chunks at `v = 4`.** 93 layers over 64 virtual stages leaves chunks
-  of one or two layers, and the imbalance stalls the schedule: at `v = 4` this,
-  not the experts, is the bigger cost.
+  each pipeline runs twice the microbatches. With 1F1B, which exposes its hops,
+  that costs 0.7 s.
 
-> INSIGHT: Raising the PP degree shrinks everything inside a stage too. With a fixed number of GPUs, more stages mean fewer GPUs per stage, so smaller EP and smaller expert GEMMs.
+PP 16's extra microbatches do not shrink the bubble either: each stage's work
+per microbatch halves, but the pipeline is twice as deep, so warmup and
+cooldown cost about the same.
+
+**Why not give PP 16 bigger microbatches?** With 2 sequences per microbatch,
+PP 16 would have PP 8's microbatch count and rows per expert. It does recover
+the expert GEMMs (0.4 s of compute), but at 8K with `v = 2` the step goes from
+21.6 s to 26.0 s:
+
+- **It needs full remat to fit.** The first stage holds up to 16 microbatches
+  in flight, now twice as large: twice PP 8's activations. Replaying the whole
+  forward costs 2.7 s more than recomputing attention.
+- **The bubble doubles,** from 1.8 s to 3.9 s: each microbatch carries twice
+  the work, and the pipeline is still 16 stages deep.
+
+> NUGGET: Raising the PP degree cuts the model into finer pieces: layers of unequal cost become harder to balance, and there are more boundaries to cross. It also shrinks EP for a fixed number of GPUs, but in Kimi K3 the experts still get enough rows at EP 32.
 
 At 32K the same holds: both need a 4-way split to fit, and with CP 4 PP 16 is
-0.9 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys memory that PP 8
-does not need.
+0.9 s slower at `v = 2`. PP 16's one advantage, half the layers per stage, buys
+memory that PP 8 does not need.
 
 **And PP 4?** It holds twice the layers per stage, so it fits only at 8K, and
-it is the slowest PP of all: 30.3 s at best. The reason is the mirror image of
-PP 16's: with 128 GPUs per stage, EP grows to 128, and that spans two NVLink
-domains. Half of DistMoE's dispatch and combine then crosses InfiniBand, much
+it is the slowest PP of all: 30.3 s at best. Here EP is the reason: with 128
+GPUs per stage, EP grows to 128, and that spans two NVLink domains. Half of DistMoE's dispatch and combine then crosses InfiniBand, much
 much slower than NVLink: about 12 s of extra dispatch and combine time per
 step.
 
