@@ -141,15 +141,15 @@ ranking shows exactly that:
 ## How Far to Trust the Ranking: Iterate on the Model
 
 We have now worked out, from first principles, which configs to run and why.
-But in the end it is a performance model, and it can guess wrong. As a check,
-it ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
+But in the end it is a performance model, and it can guess wrong. As a check, it
+ranks seven real 512-GPU Kimi K3 runs from earlier work on GB200s in exactly
 their measured order, while its absolute step times are 8-28% optimistic. So
-trust the order more than the seconds.
+the ranking holds up, but the step times themselves are not accurate.
 
-The usual approach is to take the top five configs and run them on the
-cluster, and feed what they show back into the model. In a large pretraining
-run, a model like this can sit alongside the training: improved as the kernels
-improve and as new insights come in, helping infra engineers choose the right
-trade-offs.
+The usual approach is to take the top five configs and run them on the cluster,
+and feed what they show back into the model. In a large pretraining run, a model
+like this can sit alongside the training, updated continuously as the kernels
+improve and as new insights come in, helping infra engineers choose the
+right trade-offs.
 
 ## Notes
