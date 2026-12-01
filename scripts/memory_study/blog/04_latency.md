@@ -32,7 +32,7 @@ Once each operator performs well enough, the main tool is the fake process
 group. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
 and from them estimate the time of a layer, and so of the whole step, all from
-fake-process-group runs on a single GPU. All measurements run on one GB300
+fake process group runs on a single GPU. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.
 
@@ -149,7 +149,7 @@ fortunately the routed experts (98% of the weights) need no communication: a
 GPU's shard of them is two whole experts, which it orthogonalizes in place. The
 dense weights need only about 0.2 GB each way per GPU. So the optimizer is
 almost all compute, about the same per GPU in every config. Measured in
-fake-process-group steps at 8K, its GPU work is about 0.5 s per step with PP
+fake process group steps at 8K, its GPU work is about 0.5 s per step with PP
 and 0.8 s without.
 
 ### Putting the Compute Together (No Communication)

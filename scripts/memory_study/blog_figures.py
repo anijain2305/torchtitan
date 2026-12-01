@@ -1536,7 +1536,7 @@ def greedy_fit_row(ctx: str, cp: int, tp: int, pp: int, v: int = 1, mb: int = 1,
 def _compute_scale(ctx: str, cp: int, tp: int, mb: int = 1) -> float:
     """Measured over modeled compute (forward + backward GPU time) of the FSDP
     512 + EP 64 config with this split, each at its greedy pick
-    (bench/pick_sweep: fake-process-group steps on one GPU). PP and ZeRO-1 rows
+    (bench/pick_sweep: fake process group steps on one GPU). PP and ZeRO-1 rows
     use the FSDP run with the same split (ZeRO-1 TP 8: TP 4's). Splits without a
     measured run borrow the same split at the other context, then (for CP) a
     measured CP run, then the same context's no-split run."""
@@ -1985,7 +1985,7 @@ def distmoe_eff(tl: int, ep: int, precision: str = "mxfp8") -> float:
 
     What sets it is the rows each expert gets: tl x 16 (top-k) / (896 / ep)
     experts per GPU, so lowering EP at the same tokens hurts like shrinking the
-    tokens. Measured in the FSDP 512 + EP 64 and EP 32 fake-process-group
+    tokens. Measured in the FSDP 512 + EP 64 and EP 32 fake process group
     steps (their collectives move no data, so this is the kernels alone), as
     one curve over rows per expert (the two EPs agree within a point where they
     overlap); any EP reads that curve at its own rows per expert. Below
@@ -2030,7 +2030,7 @@ def compute_eff_table(ctx: str = "8K") -> str:
     """What each compute op reaches at each split's shapes, as a share of its
     peak: dense GEMMs (bf16, the KDA and MLA layers' linears weighted by layer
     count), DistMoE's expert kernels (MXFP8, EP 64, measured in the
-    fake-process-group steps), MLA (FA4, bf16, at the GPU's heads). KDA's
+    fake process group steps), MLA (FA4, bf16, at the GPU's heads). KDA's
     chunked kernel has no clean FLOP count: its column is the speedup over no
     split, against the split's degree."""
     T = 8192 if ctx == "8K" else 32768
@@ -2116,7 +2116,7 @@ def dense_m_chart() -> str:
 def rows_per_expert_chart() -> str:
     """DistMoE's expert kernels (share of MXFP8 peak, forward + recompute +
     backward) against a GPU's local tokens per microbatch, measured in
-    fake-process-group steps at EP 64 (the FSDP 512 sweep) and EP 32
+    fake process group steps at EP 64 (the FSDP 512 sweep) and EP 32
     (bench/ep32_sweep), one line per EP and context (solid 8K, dashed 32K: at
     the same tokens, 32K runs half the microbatches and comes out about 2
     points higher). Under the axis: the rows per expert (local tokens x 16 /
@@ -2630,7 +2630,7 @@ def fsdp_ib_formula() -> str:
 
 def ep_formula() -> str:
     """EP's dispatch and combine: the bytes that leave a GPU, over NVLink, less
-    the time the fake-process-group runs already spent moving them in HBM."""
+    the time the fake process group runs already spent moving them in HBM."""
     import kimi_k3_step_time as st
 
     out_b, tdir, tep = _v("bytes", "out"), _v("t", "dir"), _v("t", "EP")
@@ -2640,7 +2640,7 @@ def ep_formula() -> str:
          "(EP &minus; 1) / EP of the rows go to other GPUs"),
         ("def", tdir, f"{out_b} / NVLink &minus; {out_b} / HBM",
          f"one direction (dispatch or combine). NVLink: about {st.NVLINK_GBPS:.0f} GB/s per direction, since DistMoE moves "
-         "tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake-process-group runs already moved them"),
+         "tokens with its own loads and stores, not NCCL; HBM: 8 TB/s, where the fake process group runs already moved them"),
         ("def", "<i>passes</i>", "2 + the share of MoE layers that recompute",
          "forward and backward, plus DistMoE's recompute in the layers whose intermediates are not kept"),
         ("pen", tep, f"2 &times; <i>passes</i> &times; {tdir}", "dispatch and combine, per MoE layer and microbatch"),

@@ -5,7 +5,7 @@
 - DistMoE benchmark: EP 4 over NVLink, Kimi K3's 14 / 28 local experts,
   balanced routing, 25% scratch headroom (a benchmark setting; the memory model
   uses a capacity factor of 4); GEMM kernel time separated from helper kernels.
-- Fake-process-group runs: one GPU stands in for rank 0 of 512; real kernels,
+- Fake process group runs: one GPU stands in for rank 0 of 512; real kernels,
   collectives move no data; DistMoE with the real 896 experts, SwiGLU standing
   in for SiTU-GLU (same tensor sizes), balanced routing.
 - Communication: nccl-tests on 4 GPUs; multi-host NVLink (16, 32 GPUs) and
