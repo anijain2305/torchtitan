@@ -234,15 +234,6 @@ details.appendix[open] > summary::after { content: "  \\25BE  hide"; }
        border-radius: 3px; padding: 0 4px; }
 .tpfix-sum { display: inline-block; border: 1.5px solid #c98500; background: rgba(237, 161, 0, 0.12);
              border-radius: 6px; padding: 2px 10px; font-size: 12px; color: var(--text-primary); }
-@media (min-width: 1400px) {
-  .wrap { max-width: none; }
-  .blog { margin-left: max(0px, calc((100vw - 1300px) / 2 - 24px)); }
-  .fit-tree { display: block; position: fixed; top: 64px; width: 300px; z-index: 4;
-              right: max(24px, calc((100vw - 1300px) / 2)); opacity: 0; transition: opacity 0.3s;
-              pointer-events: none; }
-  .fit-tree.on { opacity: 1; pointer-events: auto; }
-  .tree-inline { display: none; }
-}
 """
 
 PLACEHOLDER = re.compile(r"^:::\s*(chart|table)\s+(\S+)\s*$", re.M)

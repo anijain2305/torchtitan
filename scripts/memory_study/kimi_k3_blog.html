@@ -368,15 +368,6 @@ details.appendix[open] > summary::after { content: "  \25BE  hide"; }
        border-radius: 3px; padding: 0 4px; }
 .tpfix-sum { display: inline-block; border: 1.5px solid #c98500; background: rgba(237, 161, 0, 0.12);
              border-radius: 6px; padding: 2px 10px; font-size: 12px; color: var(--text-primary); }
-@media (min-width: 1400px) {
-  .wrap { max-width: none; }
-  .blog { margin-left: max(0px, calc((100vw - 1300px) / 2 - 24px)); }
-  .fit-tree { display: block; position: fixed; top: 64px; width: 300px; z-index: 4;
-              right: max(24px, calc((100vw - 1300px) / 2)); opacity: 0; transition: opacity 0.3s;
-              pointer-events: none; }
-  .fit-tree.on { opacity: 1; pointer-events: auto; }
-  .tree-inline { display: none; }
-}
 
 </style>
 </head>
@@ -1036,9 +1027,7 @@ same mechanism inside PyTorch's own ops). We look at them in detail later.
 Without any rematerialization, offloading or DistMoE, one sequence stashes
 746 GB at 8K and 3.0 TB at 32K. We measure them with a simple pair of
 <a href="https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html">saved-tensor hooks</a>.</p>
-<p>All of this is deliberately simple: no parallelism, no remat, no offloading yet.
-As we bring those in, these two categories shrink, but new ones creep in, such
-as FSDP's transient buffers. Here is all of it:</p>
+<p>All of this is deliberately simple: no parallelism, no remat, no offloading yet. Here is all of it:</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><svg viewBox="0 0 760 160" width="100%" role="img" aria-label="persistent state by kind and saved activations at 8K, log2 axis">
 <line x1="250.0" x2="250.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
 <text x="250.0" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 GiB</text>
@@ -1135,14 +1124,13 @@ persistent state across those 512 copies is <a href="https://arxiv.org/abs/1910.
 <li><strong>ZeRO-2</strong> also shards the gradients.</li>
 <li><strong>ZeRO-3</strong> also shards the <em>compute weights</em>, the copy the matmuls run on and
   part of the <em>working set</em> (more on that below). This is what PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP</a> does by default, as
-  long as you are not using pipeline parallelism (why? we will see later), so I
+  long as you are not using pipeline parallelism (where it uses Zero-1 as we will see later). So, I
   use "ZeRO-3" and "FSDP" interchangeably.</li>
 </ul>
-<p>Let's apply them one at a time and watch what happens to the memory per GPU
-(green: less than the row above, red: more).</p>
+<p>Let's apply them one at a time and watch what happens to the memory per GPU.</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th colspan="2" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th rowspan="2" style="border-left: 2px solid #898781;">Persistent + working set</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights (MXFP8)</th><th style="text-align: center !important;">Gradients (fp32)</th></tr><tr><td>No sharding</td><td style="border-left: 2px solid #898781;">11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="border-left: 2px solid #898781;">-</td><td>-</td><td style="border-left: 2px solid #898781;"><b>33.4 TB</b></td></tr><tr><td>ZeRO-1</td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">2.84 TB<span class="sub">whole model</span></td><td>-</td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>14.0 TB</b></td></tr><tr><td>ZeRO-2</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(227, 73, 72, 0.15);">242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>3.15 TB</b></td></tr><tr><td>ZeRO-3 / FSDP</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);border-top: 2px solid #2a78d6; border-bottom: 2px solid #2a78d6;border-left: 2px solid #2a78d6;">61.8 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-top: 2px solid #2a78d6; border-bottom: 2px solid #2a78d6;border-right: 2px solid #2a78d6;">242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>378 GB</b></td></tr><tr><td colspan="4" style="border-bottom: 0;"></td><td colspan="2" style="border-bottom: 0; color: #2a78d6; font-weight: 600; white-space: normal;">&uarr; the floor: 304 GB, however many GPUs</td><td style="border-bottom: 0;"></td></tr></table></div><div class="ctx-fig" data-ctx="32K" hidden><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th colspan="2" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th rowspan="2" style="border-left: 2px solid #898781;">Persistent + working set</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights (MXFP8)</th><th style="text-align: center !important;">Gradients (fp32)</th></tr><tr><td>No sharding</td><td style="border-left: 2px solid #898781;">11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="border-left: 2px solid #898781;">-</td><td>-</td><td style="border-left: 2px solid #898781;"><b>33.4 TB</b></td></tr><tr><td>ZeRO-1</td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">2.84 TB<span class="sub">whole model</span></td><td>-</td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>14.0 TB</b></td></tr><tr><td>ZeRO-2</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td style="background: rgba(0, 131, 0, 0.12);">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.84 TB<span class="sub">whole model</span></td><td style="background: rgba(227, 73, 72, 0.15);">242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>3.15 TB</b></td></tr><tr><td>ZeRO-3 / FSDP</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);border-top: 2px solid #2a78d6; border-bottom: 2px solid #2a78d6;border-left: 2px solid #2a78d6;">61.8 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-top: 2px solid #2a78d6; border-bottom: 2px solid #2a78d6;border-right: 2px solid #2a78d6;">242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>378 GB</b></td></tr><tr><td colspan="4" style="border-bottom: 0;"></td><td colspan="2" style="border-bottom: 0; color: #2a78d6; font-weight: 600; white-space: normal;">&uarr; the floor: 304 GB, however many GPUs</td><td style="border-bottom: 0;"></td></tr></table></div></div>
 
-<p><strong>No sharding.</strong> Our problem statement: every GPU holds all 33.4 TB of
+<p><strong>No sharding.</strong> Our problem statement. Every GPU holds all 33.4 TB of
 persistent state.</p>
 <p><strong>ZeRO-1.</strong> Sharding the master weights and the optimizer state divides both by
 512: the two green cells under persistent state. A big improvement! But what is
@@ -1167,21 +1155,21 @@ weights. In MXFP8 that is 61.8 GB, about a quarter of the fp32 gradients. We
 get very close, 378 GB, but that is still over the 288 GB of one GPU.</p>
 <p>Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
 would the ZeRO-3 row look like? The persistent state halves, sure. But what
-about the working set? Does it budge? Not one byte: each GPU still holds two
+about the working set? Does it budge? No. Each GPU still holds two
 whole layers in flight, however many GPUs share the shards. Time for our first
 nugget:</p>
 <div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 304 GB per GPU for the two layers in flight (242 GB of gradients plus 61.8 GB of compute weights), more than a GPU holds, before counting a single activation.</p></div>
 
-<p>So FSDP is not enough; we need to shrink the working set itself. Almost all of
+<p>So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
 this same wall. Their answer was expert parallelism.</p>
 <h3 id="sec-weights-2-2">2.2.2 Shrinking the Expert Weights with EP</h3>
 
-<p><strong>How EP shards.</strong> EP does not need GPUs of its own; it is carved out of the
+<p><strong>How EP shards.</strong> EP does not need GPUs of its own. It is carved out of the
 same 512 GPUs that FSDP shards over. Let's take EP 64 as an example. Each
 layer's 896 experts are divided into 64 groups of 14, and each group is then
 FSDP-sharded over the remaining 512 / 64 = 8 GPUs. The dense layers do not
-take part in EP; they stay FSDP-sharded over all 512 GPUs.</p>
+take part in EP, they stay FSDP-sharded over all 512 GPUs.</p>
 <p>So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU <strong>gathers</strong> for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
@@ -1193,8 +1181,8 @@ and leaving about 200 GB for activations.</p>
 <p>EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.</p>
-<p><strong>Wait, why pair EP with FSDP and not with TP?</strong> That is what my colleague
-Tianyu asked me at this point, and I did not have a good answer. If you are
+<p><strong>Wait, why pair EP with FSDP and not with TP?</strong> My colleague Tianyu asked me
+*this question at this point during my walkthrough. If you are
 stumped like I was, look at how EP changes the makeup of the working set.
 Without EP, the routed experts are 97% of it. With EP, each GPU gathers only
 1/64 of them, while the dense layers stay the same, so their share grows to 62%:</p>
@@ -1204,11 +1192,11 @@ Without EP, the routed experts are 97% of it. With EP, each GPU gathers only
 while the dense layers stay at 7.6 GB, so the dense layers become the larger
 part. Percentages are each part's share of that config's working set.</em></p>
 <p>This flip is what Tianyu was pointing at. TP shards the dense layers. Before
-EP they were 3% of the working set, so TP had little to gain; after EP they are
+EP they were 3% of the working set, so TP had little to gain. After EP they are
 the larger part, and TP can go after them. So, let's take a step back from FSDP and explore TP.</p>
-<div class="note"><div class="note-label">Side note</div><p>The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so this config will likely be slow. We work it out anyway and add it to the configs that fit in memory; the rankings will show whether it is indeed slow.</p></div>
-
 <h3 id="sec-weights-2-3">2.2.3 Shrinking the Dense Weights with TP</h3>
+
+<div class="note"><div class="note-label">Side note</div><p>The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so this config will likely be slow. We work it out anyway and add it to the configs that fit in memory; the rankings will show whether it is indeed slow.</p></div>
 
 <p>Spoiler alert: TP shows up again later, to shrink the activations. For now,
 let's carry on shrinking the weights.</p>
@@ -1219,10 +1207,9 @@ the dense weights, and each TP shard is then FSDP-sharded over the FSDP axis.
 With TP 2, the mesh is 256 (FSDP) x 2 (TP), and a TP-sharded parameter is still
 split 2 x 256 = 512 ways, so the persistent state per GPU does not move.</p>
 <p>The interesting question is how TP works inside the MoE layers. TorchTitan has
-no expert TP. Instead, the TP ranks become EP ranks: EP is carved out of the
-FSDP and TP axes together. With EP 64 and TP 2, an EP group of 64 GPUs spans 32
-positions on the FSDP axis times the 2 TP ranks, and each group of 14 experts
-is still sharded over 8 GPUs. So TP changes nothing for the experts; it only
+no expert TP. Instead, <strong>the TP ranks become EP ranks</strong>: EP is carved out of the
+FSDP and TP axes together. With EP 64 and TP 2, each EP group still contains 14
+experts fsdp sharded over 8 GPUs. So TP changes nothing for the experts; it only
 shrinks the dense part.</p>
 <p><strong>What TP buys.</strong> For memory under FSDP + EP, not much: the dense part of the
 working set is already small. So let's go back to a clean slate and start from ZeRO-1,
@@ -2551,7 +2538,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-01 11:02 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-01 11:23 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
