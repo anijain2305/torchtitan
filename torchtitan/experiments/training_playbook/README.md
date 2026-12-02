@@ -1,0 +1,128 @@
+# Training Playbook: Pick a Parallelism Config Before the Hero Run
+
+A performance model for a training step, from memory to step time, and a
+search that uses it to rank parallelism configs. It formalizes the method of
+the post "What Is the Fastest Way to Train Kimi K3 on 512 GB300s?", with
+Kimi K3 as the worked example that reproduces the post's numbers.
+
+```
+   model config + recipe                cluster file              measured runs (optional)
+          |                                  |                              |
+  1. weights:   ShardingConfig walk ---------+------------------------------+
+     (memory/params.py, weights.py)          |                              |
+  2. activations: FakeTensorMode stash,      |            peaks override estimates
+     greedy remat / offload fit              |                              |
+     (memory/activations.py, fit.py) --------+------------------------------+
+  3. latency:  per-layer compute (model plug-in) + comm bytes x cluster
+     + overlap penalties + PP simulation (latency/)
+  4. rank:     enumerate -> fit -> step time -> report (search.py)
+```
+
+## The Four Steps
+
+1. **Weights** (`memory/params.py`, `memory/weights.py`). Build the model on
+   the meta device and record each parameter: routed expert or dense, and
+   TP-sharded or whole, both read from its `ShardingConfig` placements; its
+   optimizer from the recipe's `OptimizersContainer` patterns. The weight
+   footprint per GPU is the persistent state (master weights, gradients,
+   optimizer state, per ZeRO stage) plus the working set (compute weights and
+   unsharded gradients kept to compute): ZeRO-1 keeps the stage's whole,
+   ZeRO-3 two FSDP units in flight. EP is carved from the stage's GPUs, TP
+   has its own axis, PP holds one stage.
+2. **Activations** (`memory/activations.py`, `memory/fit.py`). One forward +
+   loss of the full-size model under `FakeTensorMode`, with the model's
+   `local_compile` regions on a fake-tensor backend and the recipe's remat
+   policy, under a `torch_remat` saved-tensor hook: every stashed storage,
+   deduplicated, billed to the module that saved it. A config's peak is its
+   weights + the in-flight share of the stash (1 without PP; the schedule's
+   microbatches in flight x chunk layers on PP rank 0) + extras (MoE scratch,
+   recompute working set, loss). The greedy search walks
+   `nothing -> offload -> MoE recomputes -> recompute attention -> full remat`
+   and buys back the MoE kernel's activation buffer with what is left.
+3. **Latency** (`latency/`). Per-layer forward / backward compute comes
+   from a model plug-in (`latency.step.ModelCosts`) measured at each config's
+   shapes. Communication comes from generic formulas: FSDP gathers each
+   layer's dense parameters (TP-sharded at `1 / tp`) and each EP rank's
+   experts; EP moves `tokens x top-k x dispatch width`; TP (SP) gathers and
+   reduce-scatters `tokens x dim` around attention and the feed-forward; CP
+   and the PP hop payload are model hooks. Collective times come from the
+   cluster file (`cluster/gb300.json`): NCCL's measured NVLink bus bandwidth
+   at the message size, and across NVLink domains the NICs the group has per
+   domain. A collective overlapping compute slows both down (measured
+   factors). PP is an event simulation of 1F1B / Interleaved 1F1B.
+4. **Rank** (`search.py`). Enumerate PP / VPP / CP / TP / EP / sequences per
+   microbatch under TorchTitan's constraints, fit each config, time the ones
+   that fit, rank. `validate.py` compares the model with measured runs.
+
+## Kimi K3 on GB300 (worked example)
+
+```bash
+P=torchtitan.experiments.training_playbook.examples.kimi_k3
+python -m $P.check_weights       # step 1: the post's weight footprints
+python -m $P.check_activations   # step 2: 746 GB per 8K sequence
+python -m $P.fit_tables          # step 2: the post's fit tables (47 configs)
+python -m $P.rank                # step 4: the post's ranking, 8K and 32K
+python -m $P.validate_runs       # the model vs 7 GB200 and 4 GB300 runs
+python -m $P.explore --gpus 1024 --seq-len 16384 --global-tokens 16777216
+```
+
+`explore` runs the whole playbook at any GPU count, sequence length and batch.
+Where the study measured the exact config (512 GPUs, 16M tokens, 8K / 32K,
+the post's configs), its fit uses the measured peaks; elsewhere it estimates
+them (`KimiK3Fit.estimate_fit`). On the post's 45 FSDP / PP configs, the
+estimate picks the same remat setting as the measured peaks.
+`--estimate-only` ignores the measurements; `--dense-precision mxfp8` runs
+the dense GEMMs in MXFP8 (measured kernels).
+
+Kimi-specific pieces live in `examples/kimi_k3/`: `costs.py` (kernel tables
+for the dense GEMMs, DistMoE, MLA and KDA; the memory-bound byte model; the
+remat calibration; AttnRes hop payloads and CP), `fit_tables.py` (how the
+study's runs anchor each config) and `bench/` (the study's measurements).
+
+Example at 512 GPUs, 8K, 16M tokens (top 3 of 400-odd configs that fit):
+
+| Rank | Config | Setting | Step | tok/s/GPU |
+|---|---|---|---|---|
+| 1 | PP 8, v = 4, EP 64 | offload + recompute attention, +25% DistMoE buffer | 20.1 s | 1,628 |
+| 2 | PP 8, v = 4, EP 64, CP 2, TP 2 | offload | 20.3 s | 1,615 |
+| 3 | PP 4, v = 4, EP 64 | offload + recompute attention, +5% DistMoE buffer | 20.6 s | 1,591 |
+
+Rows 2 and 3 were not in the post's search space (CP x TP together under PP;
+EP smaller than the stage).
+
+## Using It for Another Model or Cluster
+
+- **Cluster**: write `cluster/<name>.json` (same keys as `gb300.json`). The
+  NCCL curves come from nccl-tests (all-gather, reduce-scatter, all-to-all,
+  send/recv) on 4 GPUs and on 16 / 32 GPUs of one NVLink domain; the overlap
+  factors from running a GEMM and a memory-bound kernel under each collective.
+- **Model**: weights and activations need nothing model-specific beyond the
+  model config and the recipe. The latency model needs a `ModelCosts`
+  plug-in: per-layer compute at a config's shapes (from fake-PG runs, or
+  kernel benchmarks at those shapes), the memory-bound work, CP
+  communication, the PP hop payload, the head, and the optimizer step. The
+  memory fit needs a stash per remat setting (`measure_saved_activations`
+  with the recipe's remat config) and the extras, backed out of one measured
+  peak.
+
+## Caveats
+
+- **GB300 numbers** hold with NCCL's default 32 channels. 64-GPU groups use
+  the 32-GPU NVLink curve.
+- **Outside the measured range** (8K / 32K, CP <= 4, TP <= 8), Kimi K3's
+  kernel tables are interpolated over log sequence length and clamped: MLA's
+  FlashAttention efficiency, KDA's CP slowdown and TP speedup, the dense
+  GEMMs' time per row. The compute calibration (`compute_scale`) is taken
+  from the nearest measured context. The optimizer step scales with
+  `512 / num_gpus`.
+- **CP communication** is modeled as exposed (Ulysses for MLA, the KDA state
+  all-gather); long-context runs depend on it.
+- **Not modeled**: per-layer save policies (only full / attention / none),
+  fused collective-matmul TP (pytorch/torchtitan#6493; today's async TP is
+  modeled), DistMoE routing imbalance, CPU-side gaps.
+- **Offload** is assumed hidden behind compute; the measured 8K best run
+  dropped activation offload because it was slower.
+- **ZeRO-1 without PP** (the post's ZeRO-1 + EP 128 rows) is not something
+  TorchTitan runs; the search leaves it out.
+- **Absolute step times** are optimistic (8-28% on the GB200 runs, about
+  15% on the GB300 best runs); the ranking is what the model is for.
