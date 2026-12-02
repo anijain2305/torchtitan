@@ -26,6 +26,7 @@ file holds the study's measurements and how they anchor each config:
 
 import functools
 import json
+from collections.abc import Callable
 from pathlib import Path
 
 from torchtitan.experiments.training_playbook.examples.kimi_k3.check_weights import (
@@ -33,6 +34,7 @@ from torchtitan.experiments.training_playbook.examples.kimi_k3.check_weights imp
     kimi_k3_inventory,
     NUM_GPUS,
 )
+from torchtitan.experiments.training_playbook.latency.cluster import log_interp
 from torchtitan.experiments.training_playbook.memory.fit import (
     extrapolate_stash,
     FitInputs,
@@ -43,8 +45,10 @@ from torchtitan.experiments.training_playbook.memory.params import DTYPE_BYTES
 from torchtitan.experiments.training_playbook.memory.weights import (
     Dtypes,
     MeshShape,
+    pipeline_stages,
     weight_footprint,
 )
+from torchtitan.experiments.training_playbook.search import Candidate
 
 HERE = Path(__file__).resolve().parent
 BENCH = HERE / "bench"
@@ -327,6 +331,118 @@ class KimiK3Fit:
             ),
             GPU_BYTES,
         )
+
+    # ------------------------------------------------------------ estimates
+    # Configs without a measured anchor (other GPU counts, contexts, splits):
+    # peak = the config's own weight footprint (generic walk, real PP stage)
+    # + in-flight share x stash per local token x local tokens + extras per
+    # local token x local tokens (+ the PP calibration). Per-token stashes and
+    # extras come from the measured 8K and 32K runs, interpolated over local
+    # tokens (log) and clamped outside; a split without an inventory takes the
+    # no-split stash per token.
+
+    def _per_token(self, values: dict[float, float]) -> Callable[[float], float]:
+        pts = sorted(values.items())
+        return lambda tokens: log_interp(pts, tokens)
+
+    def stash_estimate(self, cp: int, tp: int, pol: str, local_tokens: float) -> float:
+        """One microbatch's stash through every layer."""
+        per_tok = {}
+        for ctx, T in SEQ.items():
+            try:
+                per_tok[T / (cp * tp)] = self.split_stash(ctx, cp, tp, pol) / (
+                    T / (cp * tp)
+                )
+            except FileNotFoundError:
+                continue
+        if not per_tok:
+            return self.stash_estimate(1, 1, pol, local_tokens)
+        return self._per_token(per_tok)(local_tokens) * local_tokens
+
+    def generic_weights(self, c: "Candidate") -> float:
+        if c.pp == 1:
+            mesh = MeshShape(c.num_gpus, tp=c.tp, cp=c.cp, ep=c.ep)
+            return weight_footprint(self.params, mesh, zero=3, dtypes=DTYPES).total
+        mesh = MeshShape(c.num_gpus, pp=c.pp, tp=c.tp, cp=c.cp, ep=c.ep)
+        units = pipeline_stages(self.num_layers, c.pp, c.v)[0]
+        return weight_footprint(
+            self.params, mesh, zero=1, dtypes=DTYPES, units=units
+        ).total
+
+    @functools.cached_property
+    def extras_estimate(self) -> Callable[[float], float]:
+        """Extras per local token: the measured FSDP 512 + EP 64 full-remat
+        peaks minus their weights and stash, at 8K and 32K."""
+        w = self.generic_weights(Candidate(NUM_GPUS, 8192, 0, ep=64))
+        per_tok = {}
+        for ctx, T in SEQ.items():
+            status, peak = self.measured_peak(ctx, 1, 1, "full")
+            per_tok[T] = (peak - w - self.fsdp_stash(ctx, "full")) / T
+        return self._per_token(per_tok)
+
+    def _peak_estimate(self, c: "Candidate", pol: str) -> float:
+        lt = c.rows * c.seq_len / (c.cp * c.tp)
+        share = inflight_share(self.num_layers, c.pp, c.v)
+        return (
+            self.generic_weights(c)
+            + share * self.stash_estimate(c.cp, c.tp, pol, lt)
+            + self.extras_estimate(lt) * lt
+        )
+
+    @functools.cached_property
+    def pp_calibration_estimate(self) -> float:
+        """Measured minus estimated peak of 8K, PP 4, full remat."""
+        r = _bench("fit_sweep/fd_runs.json")["runs"]["fd_8k_pp4_full"]
+        c = Candidate(NUM_GPUS, 8192, 16 * 1024 * 1024, pp=4, ep=128)
+        return r["peak_reserved_gib"] * GIB - self._peak_estimate(c, "full")
+
+    @functools.cached_property
+    def block_offload_per_token(self) -> float:
+        """What offloading the block inputs saves under full remat, per local
+        token (measured at 32K, FSDP 512 + EP 64)."""
+        runs = _bench("ladder_32k/eager_runs.json")["runs"]
+        saved = (
+            runs["full"]["peak_reserved_gib"] - runs["full_block"]["peak_reserved_gib"]
+        )
+        return saved * GIB / 32768
+
+    def estimate_fit(self, c: "Candidate", *, budget: float = GPU_BYTES):
+        lt = c.rows * c.seq_len / (c.cp * c.tp)
+        share = inflight_share(self.num_layers, c.pp, c.v)
+        cal = self.pp_calibration_estimate if c.pp > 1 else 0.0
+        E = {pol: self._peak_estimate(c, pol) + cal for pol in ("none", "sel", "full")}
+        block = share * self.block_offload_per_token * lt
+        return greedy_fit(
+            FitInputs(
+                peak_moe_recompute=E["none"],
+                peak_attn=E["sel"],
+                peak_full=E["full"],
+                moe_keep_bytes=share * self.moe_keep_bytes(lt),
+                offload_bytes=share * self.offload_bytes(lt),
+                host_bytes=HOST_BYTES_PER_GPU,
+                full_offload=E["full"] - block if block <= HOST_BYTES_PER_GPU else None,
+            ),
+            budget,
+        )
+
+    def fit_candidate(self, c: "Candidate", *, budget: float = GPU_BYTES):
+        """The measured route for the post's configs, the estimate otherwise."""
+        ctx = {T: k for k, T in SEQ.items()}.get(c.seq_len)
+        post_ep = NUM_GPUS // c.pp if c.pp > 1 else 64
+        if (
+            ctx is not None
+            and budget == GPU_BYTES
+            and (c.num_gpus, c.global_tokens, c.ep)
+            == (NUM_GPUS, 16 * 1024 * 1024, post_ep)
+            and any(
+                r[0] == ctx and (r[1], r[2], r[3]) == (c.cp, c.tp, c.pp)
+                for r in FIT_ROWS
+            )
+            and (c.rows == 1 or (ctx, c.cp, c.rows) in FIT_MICROBATCH)
+            and (c.tp == 1 or c.rows == 1)
+        ):
+            return self.fit_row(ctx, c.cp, c.tp, c.pp, c.v, mb=c.rows)
+        return self.estimate_fit(c, budget=budget)
 
     def fit_row(self, ctx, cp, tp, pp, v=1, mb=1, zero1=False):
         src = FIT_MICROBATCH[(ctx, cp, mb)] if mb > 1 else (ctx, cp, tp, pp)

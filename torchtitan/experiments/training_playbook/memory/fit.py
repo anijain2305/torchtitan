@@ -117,8 +117,9 @@ class FitInputs:
         host_bytes: Host memory one GPU can offload into.
         measured: Measured peaks that replace estimates, by state; None marks
             a run that ran out of memory.
-        full_offload: Full remat with the block inputs offloaded replaces the
-            full-remat state with this measured peak.
+        full_offload: Peak of full remat with the block inputs offloaded;
+            replaces the full-remat state when full remat does not fit. The
+            caller checks that the host holds the block inputs.
         buyback_cap: Upper bound on the buy-back (a measured run at the
             estimated buy-back ran out of memory).
     """
@@ -169,8 +170,14 @@ def greedy_fit(inputs: FitInputs, budget: float) -> FitResult:
             state("attn", inputs.peak_attn),
         ]
     states.append(state("full", inputs.peak_full))
-    if inputs.full_offload is not None:
-        states[-1] = FitState("full", inputs.full_offload, False)
+    block_offload = inputs.full_offload is not None and (
+        bool(states[-1].note) or states[-1].peak > budget
+    )
+    if block_offload:
+        assert inputs.full_offload is not None
+        states[-1] = FitState(
+            "full", inputs.full_offload, "full" not in inputs.measured
+        )
 
     pick = final = None
     for s in states:
@@ -186,6 +193,6 @@ def greedy_fit(inputs: FitInputs, budget: float) -> FitResult:
     offload = (
         pick == "off"
         or (pick in ("dm", "attn") and host_ok)
-        or (pick == "full" and inputs.full_offload is not None)
+        or (pick == "full" and block_offload)
     )
     return FitResult(tuple(states), pick, buyback, final, offload)
