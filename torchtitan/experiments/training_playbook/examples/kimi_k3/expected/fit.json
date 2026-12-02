@@ -1,0 +1,2214 @@
+{
+ "source": "blog_figures._rank_configs on kimi-k3-memory-study 59fac8c3b",
+ "rows": [
+  {
+   "context": "8K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.45,
+   "final_gib": 267.39250000000004,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 735.3855833816529,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 602.3355833816529,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 309.08558338165284,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 135.43,
+     "estimated": false,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 138.99,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "FSDP 512, EP 64, 2 sequences per microbatch",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 2,
+   "zero1": false,
+   "pick": "full",
+   "buyback": 0.1,
+   "final_gib": 226.45000000000002,
+   "offload": false,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1427.6003039360046,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 1161.5003039360045,
+     "estimated": true,
+     "note": "host full"
+    },
+    {
+     "name": "dm",
+     "peak_gib": 841.1003039360046,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 431.8185546875,
+     "estimated": true,
+     "note": "OOM"
+    },
+    {
+     "name": "full",
+     "peak_gib": 167.8,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.45,
+   "final_gib": 257.35625,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 404.525,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 338.0,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 191.37499999999997,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 109.33,
+     "estimated": false,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 110.51,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "nothing",
+   "buyback": 0.0,
+   "final_gib": 237.2025,
+   "offload": false,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 237.2025,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 203.94,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 130.6275,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 77.85,
+     "estimated": false,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 77.85,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "FSDP 256, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.35,
+   "final_gib": 264.47701034545895,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 426.30826034545896,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 359.783260345459,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 213.15826034545896,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 131.11718749999997,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 129.06,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "FSDP 128, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "nothing",
+   "buyback": 0.0,
+   "final_gib": 264.51171875,
+   "offload": false,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 264.51171875,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 231.24921875,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 157.93671875,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 116.5404441833496,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 115.34,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 4, 1F1B, EP 128",
+   "family": "pp",
+   "pp": 4,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.15,
+   "final_gib": 256.5736479334677,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 830.4761856177545,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 693.1342501338835,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 390.4245727145286,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 211.1671963205645,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 212.22,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 4, interleaved v = 2, EP 128",
+   "family": "pp",
+   "pp": 4,
+   "v": 2,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.1,
+   "final_gib": 258.7907584996377,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1068.7180381381127,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 879.87287684779,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 463.64707039617724,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 217.16817785447643,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 218.6157829137002,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 4, interleaved v = 4, EP 128",
+   "family": "pp",
+   "pp": 4,
+   "v": 4,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.15,
+   "final_gib": 268.08784837784305,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 949.5971118779336,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 786.5035634908368,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 427.03582155535287,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 214.16768708752045,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 215.41789145685007,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, 1F1B, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 259.486512290893,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 787.9825983622766,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 650.6406628784056,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 347.9309854590508,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 168.6736090650866,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 169.72641274452207,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 2, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 2,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.2,
+   "final_gib": 262.7037864460484,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1065.9314263026945,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 868.5023940446299,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 433.3572327543074,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 175.67475418798386,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 177.18815947717232,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 4, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 4,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.25,
+   "final_gib": 264.4060364652448,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 926.9570123324854,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 759.5715284615177,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 390.644109106679,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 172.17418162653516,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 173.4572861108472,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, 1F1B, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.35,
+   "final_gib": 253.37520253412183,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 766.7358047345376,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 629.3938692506666,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 326.68419183131186,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 147.42681543734764,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 148.4796191167831,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 2, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 2,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.25,
+   "final_gib": 266.0792520321569,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1064.5381203849854,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 862.8171526430499,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 418.21231393337246,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 154.9280423547375,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 156.4743477589084,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 4, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 4,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 263.2746063153975,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 915.6369625597615,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 746.1055109468583,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 372.4482528823422,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 151.17742889604264,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 152.47698343784575,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, 1F1B, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 1,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.1,
+   "final_gib": 260.7891873802418,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 465.679509960887,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 397.0085422189515,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 245.65370350927407,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 139.69384150779354,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 140.23098868521288,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 2, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 2,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.55,
+   "final_gib": 262.84683914612674,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 611.78631819261,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 513.0718020635777,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 295.49922141841637,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 143.18191979128804,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 143.95406885882838,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 4, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 4,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.65,
+   "final_gib": 261.33929193986336,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 538.7329140767484,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 455.0401721412646,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 270.5764624638452,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 141.43788064954077,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 142.09252877202061,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, 1F1B, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 1,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.35,
+   "final_gib": 264.0704028211138,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 431.1220157243397,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 362.4510479824042,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 211.09620927272675,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 126.40865020644652,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 121.22704738386588,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 2, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 2,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.05,
+   "final_gib": 265.0156768049769,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 570.4241445469124,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 471.70962841788014,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 254.13704777271883,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 132.39868161494104,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 124.95012755748135,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 8, interleaved v = 4, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 4,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.15,
+   "final_gib": 260.2861849743357,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 500.77308013562606,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 417.0803382001422,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 232.6166285227228,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 129.4036659106938,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 123.08858747067362,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, 1F1B, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 1,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.25,
+   "final_gib": 262.24561955895444,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 444.43271633314805,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 375.76174859121255,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 224.4069098815351,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 118.4470478800546,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 118.98419505747393,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 2, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 2,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.65,
+   "final_gib": 266.6808471930153,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 600.9757251528513,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 500.1152412818835,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 277.81282192704475,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 122.18427461237013,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 122.97320952920481,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 4, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 4,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.05,
+   "final_gib": 260.45129735590285,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 522.7042207429996,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 437.938494936548,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 251.10986590428996,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 120.31566124621234,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 120.97870229333938,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, 1F1B, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 1,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.45,
+   "final_gib": 267.5059207615439,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 419.422049793802,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 350.7510820518665,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 199.39624334218905,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 114.70868427590891,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 109.52708145332826,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 2, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 2,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.1,
+   "final_gib": 267.7416693848074,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 568.67433067513,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 467.81384680416227,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 245.5114274493235,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 121.12657507072444,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 113.51609592505912,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "PP 16, interleaved v = 4, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 4,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "dm",
+   "buyback": 0.2,
+   "final_gib": 259.819561202208,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 494.048190234466,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 409.2824644280144,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 222.45383539575636,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 117.91762967331668,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 111.52158868919369,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "8K",
+   "label": "ZeRO-1, EP 128",
+   "family": "zero1",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 8,
+   "rows": 1,
+   "zero1": true,
+   "pick": "dm",
+   "buyback": 0.35,
+   "final_gib": 267.2557036795123,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 307.7135161795123,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 291.08226617951226,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 254.4260161795123,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 233.7278788961871,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 232.24590868134334,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "full",
+   "buyback": 0.0,
+   "final_gib": 244.94,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 2664.115090789795,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 2131.9150907897947,
+     "estimated": true,
+     "note": "host full"
+    },
+    {
+     "name": "dm",
+     "peak_gib": 1491.115090789795,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 796.727109375,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 244.94,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 2,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "full",
+   "buyback": 0.15,
+   "final_gib": 255.775,
+   "offload": false,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1427.6003039360046,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 1161.5003039360045,
+     "estimated": true,
+     "note": "host full"
+    },
+    {
+     "name": "dm",
+     "peak_gib": 841.1003039360046,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 431.8185546875,
+     "estimated": true,
+     "note": "OOM"
+    },
+    {
+     "name": "full",
+     "peak_gib": 167.8,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 512, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.5,
+   "final_gib": 259.885,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 754.7419946098328,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 621.6919946098328,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 328.44199460983276,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 113.26,
+     "estimated": false,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 115.29,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 256, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "full",
+   "buyback": 0.1,
+   "final_gib": 265.78999999999996,
+   "offload": false,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1407.954540863037,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 1141.854540863037,
+     "estimated": true,
+     "note": "host full"
+    },
+    {
+     "name": "dm",
+     "peak_gib": 821.4545408630371,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 493.3187109375,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 207.14,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 128, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 254.59076171874997,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 758.4866120910644,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 625.4366120910645,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 332.18661209106443,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 166.61576171874998,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 154.76,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "FSDP 256, EP 64",
+   "family": "fsdp",
+   "pp": 1,
+   "v": 1,
+   "cp": 2,
+   "tp": 2,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.45,
+   "final_gib": 260.15185546875,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 749.803350353241,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 616.7533503532409,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 323.50335035324093,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 128.18935546874997,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 118.15,
+     "estimated": false,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, 1F1B, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 1,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 259.486512290893,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 787.9825983622766,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 650.6406628784056,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 347.9309854590508,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 168.6736090650866,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 169.72641274452207,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, interleaved v = 2, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 2,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.2,
+   "final_gib": 262.7037864460484,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1065.9314263026945,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 868.5023940446299,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 433.3572327543074,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 175.67475418798386,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 177.18815947717232,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, interleaved v = 4, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 4,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.25,
+   "final_gib": 264.4060364652448,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 926.9570123324854,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 759.5715284615177,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 390.644109106679,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 172.17418162653516,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 173.4572861108472,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, 1F1B, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 1,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.35,
+   "final_gib": 253.37520253412183,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 766.7358047345376,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 629.3938692506666,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 326.68419183131186,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 147.42681543734764,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 148.4796191167831,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, interleaved v = 2, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 2,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.25,
+   "final_gib": 266.0792520321569,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1064.5381203849854,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 862.8171526430499,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 418.21231393337246,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 154.9280423547375,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 156.4743477589084,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, interleaved v = 4, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 4,
+   "cp": 4,
+   "tp": 1,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 263.2746063153975,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 915.6369625597615,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 746.1055109468583,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 372.4482528823422,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 151.17742889604264,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 152.47698343784575,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, 1F1B, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 1,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.35,
+   "final_gib": 259.50218949760927,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 764.5172608496757,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 627.1753253658047,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 324.46564794644996,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 153.55380240083505,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 141.31559675567377,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, interleaved v = 2, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 2,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.2,
+   "final_gib": 253.38152597162795,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1044.612465233772,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 847.1834329757073,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 412.0382716853848,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 166.35249371356343,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 148.76007309864409,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 8, interleaved v = 4, EP 64",
+   "family": "pp",
+   "pp": 8,
+   "v": 4,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.25,
+   "final_gib": 252.18500289590895,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 904.5648630417238,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 737.1793791707561,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 368.2519598159174,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 159.9531480571993,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 145.0378349271589,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, 1F1B, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 1,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.4,
+   "final_gib": 267.71112128664004,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 757.5907087677388,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 620.2487732838678,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 317.539095864513,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 146.6272503188981,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 134.38904467373683,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, interleaved v = 2, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 2,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.2,
+   "final_gib": 249.26110161018545,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 1057.6927134649848,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 855.9717457230493,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 411.3669070133718,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 160.34013386824995,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 142.36526932691933,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "PP 16, interleaved v = 4, EP 32",
+   "family": "pp",
+   "pp": 16,
+   "v": 4,
+   "cp": 1,
+   "tp": 4,
+   "rows": 1,
+   "zero1": false,
+   "pick": "attn",
+   "buyback": 0.3,
+   "final_gib": 265.58086951292887,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 907.6417111163618,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 738.1102595034586,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 364.45300143894247,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 153.48369209357404,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 138.37715700032808,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  },
+  {
+   "context": "32K",
+   "label": "ZeRO-1, EP 128",
+   "family": "zero1",
+   "pp": 1,
+   "v": 1,
+   "cp": 1,
+   "tp": 8,
+   "rows": 1,
+   "zero1": true,
+   "pick": "attn",
+   "buyback": 0.05,
+   "final_gib": 266.09678766388726,
+   "offload": true,
+   "states": [
+    {
+     "name": "nothing",
+     "peak_gib": 554.7009628500446,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "off",
+     "peak_gib": 488.1759628500446,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "dm",
+     "peak_gib": 341.55096285004447,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "attn",
+     "peak_gib": 258.76553766388724,
+     "estimated": true,
+     "note": ""
+    },
+    {
+     "name": "full",
+     "peak_gib": 252.83765680451228,
+     "estimated": true,
+     "note": ""
+    }
+   ]
+  }
+ ]
+}
