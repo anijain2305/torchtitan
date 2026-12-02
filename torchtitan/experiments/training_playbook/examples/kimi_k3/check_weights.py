@@ -44,6 +44,7 @@ def kimi_k3_inventory():
     return build_param_inventory(
         model,
         optimizer_configs=optimizer.optimizers,
+        master_dtype="float32",
         param_dtype="bfloat16",
         expert_precision="mxfp8",
     )

@@ -90,6 +90,22 @@ Example at 512 GPUs, 8K, 16M tokens (top 3 of 400-odd configs that fit):
 Rows 2 and 3 were not in the post's search space (CP x TP together under PP;
 EP smaller than the stage).
 
+## DeepSeek-V3 (a model without measurements)
+
+`examples/deepseek_v3/explore.py` runs the playbook for DeepSeek-V3 671B
+with nothing model-specific but its attention shape: the generic weight walk
+and fake-tensor stash (no remat, default remat, full remat), and
+`latency/roofline.py`, which times layers from FLOPs and bytes at assumed
+efficiencies. At the verified 671B recipe's batch (512 GPUs, 4K, 63M tokens)
+the recipe's own config (PP 4 interleaved, EP 64, no remat) ranks fourth,
+within 3% of the first. Use it as a first ranking, then measure the top
+configs with fake-PG runs and replace the roofline's pieces.
+
+```bash
+python -m torchtitan.experiments.training_playbook.examples.deepseek_v3.explore \
+    --gpus 512 --seq-len 4096 --global-tokens 62914560
+```
+
 ## Using It for Another Model or Cluster
 
 - **Cluster**: write `cluster/<name>.json` (same keys as `gb300.json`). The
@@ -100,7 +116,8 @@ EP smaller than the stage).
   model config and the recipe. The latency model needs a `ModelCosts`
   plug-in: per-layer compute at a config's shapes (from fake-PG runs, or
   kernel benchmarks at those shapes), the memory-bound work, CP
-  communication, the PP hop payload, the head, and the optimizer step. The
+  communication, the PP hop payload, the head, and the optimizer step.
+  `latency/roofline.py` is a starting point that needs no measurements. The
   memory fit needs a stash per remat setting (`measure_saved_activations`
   with the recipe's remat config) and the extras, backed out of one measured
   peak.

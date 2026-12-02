@@ -24,6 +24,7 @@ microbatch size scale it by the tokens per GPU; PP multiplies it by the
 microbatches in flight (see ``fit.py``).
 """
 
+import inspect
 import re
 from collections import defaultdict
 from contextlib import contextmanager
@@ -179,11 +180,24 @@ def measure_saved_activations(
                 vocab = model_config.vocab_size
                 tokens = torch.randint(0, vocab, (seq_len,), device=device)
                 labels = torch.randint(0, vocab, (seq_len,), device=device)
+                kwargs = {}
+                if (
+                    "aux_loss_denominators"
+                    in inspect.signature(type(model).forward).parameters
+                ):
+                    # The trainer passes the global batch's routing-token
+                    # counts (one per depth, MTP included); any positive
+                    # value saves the same tensors.
+                    depths = 1 + len(getattr(model, "mtp_layers", None) or [])
+                    kwargs["aux_loss_denominators"] = torch.full(
+                        (depths,), float(seq_len), device=device
+                    )
                 with remat.saved_tensors_hooks(rec.pack, lambda t: t):
                     logits = model(
                         tokens,
                         positions=positions,
                         attention_metadata=attention_metadata,
+                        **kwargs,
                     )
                     rec.outside = LOSS
                     loss = cross_entropy_loss(logits, labels)

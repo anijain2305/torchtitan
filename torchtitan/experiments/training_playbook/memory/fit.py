@@ -185,7 +185,7 @@ def greedy_fit(inputs: FitInputs, budget: float) -> FitResult:
             pick, final = s.name, s.peak
             break
     buyback = 0.0
-    if pick in ("dm", "attn", "full"):
+    if pick in ("dm", "attn", "full") and D > 0:
         assert final is not None
         buyback = min(1.0, math.floor((budget - final) / D * 20) / 20)
         buyback = min(buyback, inputs.buyback_cap)

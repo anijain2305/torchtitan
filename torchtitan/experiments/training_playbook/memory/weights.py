@@ -96,7 +96,7 @@ class WeightFootprint:
 class Dtypes:
     """Bytes per element of the persistent state (``PrecisionConfig``)."""
 
-    master: int  # PrecisionConfig.dtype; optimizer state follows it
+    master: int  # PrecisionConfig.dtype
     reduce: int  # PrecisionConfig.reduce_dtype; unsharded gradients
 
 
@@ -150,9 +150,7 @@ def weight_footprint(
     held = [p for p in params if units is None or p.unit in units]
     shard = sum(_shard_numel(p, mesh) for p in held)
     master = dtypes.master * shard
-    optimizer = dtypes.master * sum(
-        p.optimizer_states * _shard_numel(p, mesh) for p in held
-    )
+    optimizer = sum(p.optimizer_state_bytes * _shard_numel(p, mesh) for p in held)
     sharded_grads = dtypes.master * shard
 
     per_unit_w: dict[int, float] = {}

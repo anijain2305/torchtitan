@@ -57,7 +57,7 @@ class ParamRecord:
         is_expert: Sharded on the EP axis (routed experts).
         tp_dim: Tensor dim TP shards, or None if whole on every TP rank.
         compute_bytes: Bytes per element of the copy the matmuls run on.
-        optimizer_states: Optimizer state tensors per element.
+        optimizer_state_bytes: Optimizer state bytes per element.
     """
 
     fqn: str
@@ -66,7 +66,7 @@ class ParamRecord:
     is_expert: bool
     tp_dim: int | None
     compute_bytes: float
-    optimizer_states: int
+    optimizer_state_bytes: int
 
     @property
     def numel(self) -> int:
@@ -93,13 +93,20 @@ def _sharded_dims(layout) -> dict[str, int]:
     return out
 
 
-def _optimizer_name(fqn: str, optimizer_configs: Sequence) -> str:
+def _optimizer_state_bytes(
+    fqn: str, optimizer_configs: Sequence, master_dtype: str
+) -> int:
+    """State tensors x bytes of the first optimizer whose pattern matches;
+    states follow the parameter dtype unless the optimizer sets
+    ``moment_dtype``."""
     for cfg in optimizer_configs:
         if re.search(cfg.pattern, fqn):
             name = type(cfg).__qualname__.split(".")[0]
             if name not in _OPTIMIZER_STATES:
                 raise ValueError(f"unknown optimizer {name!r} for {fqn}")
-            return name
+            moment = getattr(cfg, "moment_dtype", "parameter")
+            dtype = master_dtype if moment == "parameter" else moment
+            return _OPTIMIZER_STATES[name] * DTYPE_BYTES[dtype]
     raise ValueError(f"no optimizer pattern matches {fqn}")
 
 
@@ -107,6 +114,7 @@ def build_param_inventory(
     model_config,
     *,
     optimizer_configs: Sequence,
+    master_dtype: str,
     param_dtype: str,
     expert_precision: Precision,
     dense_precision: Precision = "bf16",
@@ -116,6 +124,7 @@ def build_param_inventory(
     Args:
         model_config: A model config built with TP > 1 and EP > 1.
         optimizer_configs: ``OptimizersContainer.Config.optimizers`` of the recipe.
+        master_dtype: ``PrecisionConfig.dtype``, the stored parameters.
         param_dtype: ``PrecisionConfig.param_dtype``, the compute copy of
             parameters that are not quantized.
         expert_precision: Compute precision of the routed experts.
@@ -160,9 +169,9 @@ def build_param_inventory(
                     is_expert=is_expert,
                     tp_dim=dims.get(MeshAxisName.TP.value),
                     compute_bytes=COMPUTE_BYTES[compute],
-                    optimizer_states=_OPTIMIZER_STATES[
-                        _optimizer_name(fqn, optimizer_configs)
-                    ],
+                    optimizer_state_bytes=_optimizer_state_bytes(
+                        fqn, optimizer_configs, master_dtype
+                    ),
                 )
             )
     num_layers = 1 + max(r.unit for r in records if r.unit != _AFTER)
