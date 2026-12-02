@@ -1,0 +1,38 @@
+{
+ "trace": "/home/anijain/local/torchtitan/outputs/profiling/ep32_32k_tp2/iteration_4/rank0_trace.json.gz",
+ "fwd_bwd_span_s": 22.45751883105469,
+ "fwd_bwd_busy_s": 21.662314973632814,
+ "fwd_bwd_busy_no_nccl_s": 21.662314973632814,
+ "optimizer_span_s": 0.1807820654296875,
+ "optimizer_busy_s": 0.06147903515625,
+ "fwd_bwd_by_class_s": {
+  "Dense GEMM bf16": 7.906177802999986,
+  "DistMoE grouped GEMM (+fused dispatch/combine)": 5.2517869340000525,
+  "Other elementwise, casts, reductions": 2.2516124580000136,
+  "MLA": 1.990317817999999,
+  "KDA": 1.903394717,
+  "Attention residuals": 1.0022168430000018,
+  "FSDP buffer copies": 0.9460891579999992,
+  "MXFP8 quantize": 0.31368841400000036,
+  "Norms (RMSNorm, L2)": 0.2154494740000003
+ },
+ "fwd_bwd_by_detailed_class_s": {
+  "Dense GEMM bf16": 7.906177802999986,
+  "DistMoE grouped GEMM": 5.2517869340000525,
+  "MLA (incl. cuDNN helpers)": 2.8555030650000015,
+  "KDA (incl. gates)": 2.007261414,
+  "FSDP buffer copies": 0.9460891579999992,
+  "Attention residuals: mix": 0.7358944990000008,
+  "Elementwise: adds, accumulation": 0.5560823079999997,
+  "DistMoE helpers": 0.3238007580000001,
+  "MXFP8 quantize": 0.31368841400000036,
+  "Elementwise: casts": 0.26693529100000074,
+  "Attention residuals: stack concat": 0.22759971499999965,
+  "Norms (RMSNorm, L2)": 0.2154494740000003,
+  "Elementwise: other": 0.17446478599999965
+ },
+ "local_tokens": 16384,
+ "ep": 32,
+ "context": 32768,
+ "note": "FSDP 512 + EP 32, 32K, TP 2, full remat, CUDA graphs, fake process group (one GB300). 2026-11-29."
+}

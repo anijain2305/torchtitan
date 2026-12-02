@@ -47,6 +47,7 @@ from torchtitan.experiments.training_playbook.memory.weights import (
 )
 
 HERE = Path(__file__).resolve().parent
+BENCH = HERE / "bench"
 GIB = 2**30
 # Host memory per GPU on a GB300 node: two Grace CPUs with 956 GB between
 # them, shared by four GPUs; an upper bound on what one GPU can offload.
