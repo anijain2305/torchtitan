@@ -1,0 +1,172 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Parameter inventory: every parameter of a meta-device model with what the
+memory model needs to know about it.
+
+The inventory is built from the model config's declarative ``ShardingConfig``
+placements, so it needs no per-model formulas:
+
+- a parameter sharded on the ``ep`` axis is a routed-expert parameter: EP
+  splits it, and FSDP shards it over the ``edp_shard`` axis;
+- a parameter sharded on the ``tp`` axis is split ``tp`` ways; every other
+  dense parameter is whole on each TP rank;
+- the optimizer that owns it comes from the recipe's ``OptimizersContainer``
+  patterns (first match wins, as in ``OptimizersContainer``).
+
+Build the model config with ``tensor_parallel_degree > 1`` and
+``expert_parallel_degree > 1`` so that the TP and EP placements are declared;
+the degrees themselves don't matter, the footprint formulas take them from a
+``MeshShape``.
+"""
+
+import re
+from collections.abc import Sequence
+from dataclasses import dataclass, replace
+from typing import Literal
+from unittest import mock
+
+import torch
+
+from torchtitan.distributed.parallelism_context import MeshAxisName
+
+
+# Bytes per element of each compute precision. MXFP8 weights carry one e8m0
+# scale per 32x32 block (DistMoE's weight layout), so 1 + 1 / 1024.
+COMPUTE_BYTES = {"bf16": 2.0, "fp32": 4.0, "mxfp8": 1.0 + 1.0 / 1024}
+DTYPE_BYTES = {"bfloat16": 2, "float32": 4}
+# State tensors per parameter, each in the parameter dtype.
+_OPTIMIZER_STATES = {"AdamW": 2, "Adam": 2, "DistMuon": 1, "Muon": 1}
+
+Precision = Literal["bf16", "mxfp8"]
+
+
+@dataclass(frozen=True, slots=True)
+class ParamRecord:
+    """One parameter at its global (unsharded) shape.
+
+    Attributes:
+        fqn: Fully qualified name.
+        shape: Global shape.
+        unit: FSDP unit / pipeline position: the decoder layer index; -1 for
+            parameters registered before the decoder layers (embedding);
+            ``num_layers`` for those after them (final norm, LM head).
+        is_expert: Sharded on the EP axis (routed experts).
+        tp_dim: Tensor dim TP shards, or None if whole on every TP rank.
+        compute_bytes: Bytes per element of the copy the matmuls run on.
+        optimizer_states: Optimizer state tensors per element.
+    """
+
+    fqn: str
+    shape: tuple[int, ...]
+    unit: int
+    is_expert: bool
+    tp_dim: int | None
+    compute_bytes: float
+    optimizer_states: int
+
+    @property
+    def numel(self) -> int:
+        n = 1
+        for s in self.shape:
+            n *= s
+        return n
+
+
+def _sharded_dims(layout) -> dict[str, int]:
+    """Mesh axis name -> the tensor dim it shards, for one SPMD layout."""
+    out = {}
+    for axis, axis_type in layout.local_type.items():
+        dim = getattr(axis_type, "dim", None)
+        if dim is not None:
+            out[str(axis)] = dim
+    if layout.partition_spec is not None:
+        for dim, entry in enumerate(layout.partition_spec):
+            axes = (
+                () if entry is None else entry if isinstance(entry, tuple) else (entry,)
+            )
+            for axis in axes:
+                out[str(axis)] = dim
+    return out
+
+
+def _optimizer_name(fqn: str, optimizer_configs: Sequence) -> str:
+    for cfg in optimizer_configs:
+        if re.search(cfg.pattern, fqn):
+            name = type(cfg).__qualname__.split(".")[0]
+            if name not in _OPTIMIZER_STATES:
+                raise ValueError(f"unknown optimizer {name!r} for {fqn}")
+            return name
+    raise ValueError(f"no optimizer pattern matches {fqn}")
+
+
+def build_param_inventory(
+    model_config,
+    *,
+    optimizer_configs: Sequence,
+    param_dtype: str,
+    expert_precision: Precision,
+    dense_precision: Precision = "bf16",
+) -> list[ParamRecord]:
+    """Build the model on the meta device and record every parameter.
+
+    Args:
+        model_config: A model config built with TP > 1 and EP > 1.
+        optimizer_configs: ``OptimizersContainer.Config.optimizers`` of the recipe.
+        param_dtype: ``PrecisionConfig.param_dtype``, the compute copy of
+            parameters that are not quantized.
+        expert_precision: Compute precision of the routed experts.
+        dense_precision: Compute precision of the dense linear weights
+            (``nn.Linear`` subclasses outside the experts). Norms,
+            embeddings and other parameters always use ``param_dtype``.
+    """
+    # TODO: VarlenInnerAttention picks a FlashAttention kernel at build time,
+    # which needs flash_attn on Blackwell; building on meta runs no kernel.
+    patch = mock.patch(
+        "torchtitan.tools.utils.get_cuda_flash_attention_impl", return_value=None
+    )
+    with torch.device("meta"), patch:
+        model = model_config.build()
+
+    param_bytes = {"bfloat16": "bf16", "float32": "fp32"}[param_dtype]
+    records = []
+    seen_layers = False
+    for mod_name, mod in model.named_modules():
+        sharding = getattr(mod, "_sharding_config", None)
+        for name, p in mod.named_parameters(recurse=False):
+            fqn = f"{mod_name}.{name}" if mod_name else name
+            dims = {}
+            if sharding is not None and name in sharding.state_shardings:
+                dims = _sharded_dims(sharding.state_shardings[name])
+            is_expert = MeshAxisName.EP.value in dims
+            if is_expert and dims[MeshAxisName.EP.value] != 0:
+                raise ValueError(f"{fqn}: EP must shard dim 0 (experts)")
+            m = re.match(r"layers\.(\d+)\.", fqn)
+            seen_layers |= m is not None
+            if is_expert:
+                compute = expert_precision
+            elif dense_precision == "mxfp8" and isinstance(mod, torch.nn.Linear):
+                compute = "mxfp8"
+            else:
+                compute = param_bytes
+            records.append(
+                ParamRecord(
+                    fqn=fqn,
+                    shape=tuple(p.shape),
+                    unit=int(m.group(1)) if m else (_AFTER if seen_layers else -1),
+                    is_expert=is_expert,
+                    tp_dim=dims.get(MeshAxisName.TP.value),
+                    compute_bytes=COMPUTE_BYTES[compute],
+                    optimizer_states=_OPTIMIZER_STATES[
+                        _optimizer_name(fqn, optimizer_configs)
+                    ],
+                )
+            )
+    num_layers = 1 + max(r.unit for r in records if r.unit != _AFTER)
+    return [r if r.unit != _AFTER else replace(r, unit=num_layers) for r in records]
+
+
+_AFTER = -2  # placeholder for parameters after the decoder layers
