@@ -1,6 +1,6 @@
 {
  "name": "GB300 NVL72, 512 GPUs (study cluster)",
- "notes": "Measured on the study's GB300 cluster with NCCL's default 32 channels; see training_playbook/README.md. NCCL curves: busbw GB/s at message size (bytes) per world size; 4 GPUs from nccl-tests on one host, 16 / 32 GPUs from one NVL72 domain. Groups larger than the largest measured world reuse its curve.",
+ "notes": "Measured on the study's GB300 cluster with NCCL's default 32 channels; see training_playbook/README.md. NCCL curves: busbw GB/s at message size (bytes) per world size; 4 GPUs from nccl-tests on one host, 16 / 32 GPUs from one NVL72 domain. Groups larger than the largest measured world reuse its curve. pp_chunk_overhead_s: exposed PP send / receive time per microbatch per pipeline chunk beyond the ideal schedule, from a 512-GB300 Kimi K3 run's trace (64K, PP 8, v = 2, 64 microbatches: 2.8 s of PP waiting vs a 2.3 s ideal bubble), with CUDA_DEVICE_MAX_CONNECTIONS=32 and one NCCL kernel per same-peer PP hop (pytorch/pytorch#207183); about 10 ms before those fixes.",
  "nvlink_domain": 64,
  "hbm_bytes": 288000000000.0,
  "hbm_GBps": 8000.0,
@@ -14,6 +14,7 @@
  "ib_p2p_eff": 0.9,
  "ib_coll_eff": 0.92,
  "ib_coll_eff_one_nic": 0.82,
+ "pp_chunk_overhead_s": 0.0039,
  "overlap": {
   "nvlink": {
    "compute": 1.29,

@@ -145,14 +145,15 @@ class RooflineCosts:
         at_peak = self._peak("bf16") * a.attention_efficiency
         at_f, at_b = flop / at_peak, 3.5 * flop / at_peak
         r_dense, r_attn, r_moe = fwd_d, at_f, ex_f
-        save = ((r_dense if c.remat != "full" else 0.0) + (r_attn if c.remat == "none" else 0.0)
+        dense_saved = 0.0 if c.remat == "full" else c.dense_keep * r_dense
+        save = (dense_saved + (r_attn if c.remat == "none" else 0.0)
                 + c.moe_keep * r_moe)  # fmt: skip
         out = {
             "fwd": fwd_d + ex_f + at_f,
             "bwd": bwd_d + ex_b + at_b - save,
             "dense_fwd": fwd_d,
-            "dense_bwd": bwd_d - (r_dense if c.remat != "full" else 0.0),
-            "recompute": ((r_dense if c.remat == "full" else 0.0)
+            "dense_bwd": bwd_d - dense_saved,
+            "recompute": (r_dense - dense_saved
                           + (r_attn if c.remat != "none" else 0.0)
                           + (1 - c.moe_keep) * r_moe),  # fmt: skip
             "offload": 0.0,

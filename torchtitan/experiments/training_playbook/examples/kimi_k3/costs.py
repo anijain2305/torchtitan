@@ -49,6 +49,21 @@ LATENT = 3584  # LatentMoE dispatch width
 NUM_EXPERTS, TOP_K = 896, 16
 BLOCK = 12  # attention-residual block size
 MX_BYTES = 2 + 1 + 1 / 32  # MXFP8 quantization: read bf16, write fp8 + a scale per 32
+# FA4 at 256K tokens, 6 heads (MLA shapes, causal), from a 512-GB300 run's
+# trace (PP 1, CP 16; the 512-GB300 climb log, "MLA backward kernel"):
+# forward 68.7 ms at 1.92 PFLOP/s, backward 249.5 ms; forward + backward
+# counted as 3.5 forwards like the benchmark table. FA4 is flat over heads
+# at long sequences (12-96 heads within 5% at 16K and 32K), so it extends
+# every head count's curve past the benchmark's 32K.
+_FA4_256K = dict(
+    seq_len=262144, fwd_tflops=1920.0, fwd_bwd_tflops=3.5 * 1.32e14 / 0.3182 / 1e12
+)
+# Dense MXFP8's quantization kernels (activations, gradients, weights) in a
+# 512-GB300 run's trace: 1.15 s per GPU per step (PP 8, v = 2, 2 x 4K rows
+# per microbatch, 33.55M tokens, feed-forward linears saved; the 512-GB300 climb log, "Trace findings (4K 33.55M rows2 + late core saves run)").
+_DENSE_QUANT_TRACE = dict(
+    seq_len=4096, rows=2, pp=8, v=2, global_tokens=32 * 2**20, seconds=1.15
+)
 # KDA per token per layer at TP 1, CP 1 (measured), forward and forward +
 # remat forward + backward
 KDA_FWD_BWD_US, KDA_FWD_US = 0.40, 0.05
@@ -81,7 +96,11 @@ class KimiK3Costs:
     Args:
         params: The parameter inventory.
         cluster: The cluster file (peaks, HBM bandwidth).
-        dense_precision: "bf16" (the post) or "mxfp8" for the dense GEMMs.
+        dense_precision: The dense GEMMs: "bf16" (the post); "mxfp8" (the
+            attention projections, shared experts and layer-0 FFN, as in the
+            GB300 recipes' dense MXFP8; the router and the LatentMoE
+            projections stay bf16); "mxfp8_latent" (also the LatentMoE
+            projections).
     """
 
     num_layers = 93
@@ -90,8 +109,14 @@ class KimiK3Costs:
     default_transport = {1: "chain", 2: "cache"}  # TorchTitan's 1F1B / interleaved
 
     def __init__(self, params, cluster: Cluster, *, dense_precision: str = "bf16"):
+        if dense_precision not in ("bf16", "mxfp8", "mxfp8_latent"):
+            raise ValueError(f"unknown dense precision {dense_precision!r}")
         self.cluster = cluster
-        self.dense_mxfp8 = dense_precision == "mxfp8"
+        self.dense_mxfp8 = dense_precision != "bf16"
+        # GEMMs that stay bf16 under dense MXFP8
+        self._bf16_gemms = {"router"} | (
+            {"routed_down", "routed_up"} if dense_precision == "mxfp8" else set()
+        )
         self.dense_peak = cluster.peak_flops["mxfp8" if self.dense_mxfp8 else "bf16"]
         self.mla_layers = set(range(3, 92, 4)) | {92}
         per_layer: dict[int, list[int]] = {}
@@ -101,9 +126,12 @@ class KimiK3Costs:
                 d[p.is_expert] += p.numel
         self.n_expert = per_layer[1][1] / NUM_EXPERTS  # parameters per routed expert
         self.dense_kda, self.dense_mla = per_layer[1][0], per_layer[3][0]
-        self.shapes = _bench("shapes_GB300.json")[
-            "dense" if self.dense_mxfp8 else "dense_bf16"
-        ]["data"]
+        self.shapes_bf16 = _bench("shapes_GB300.json")["dense_bf16"]["data"]
+        self.shapes = (
+            _bench("shapes_GB300.json")["dense"]["data"]
+            if self.dense_mxfp8
+            else self.shapes_bf16
+        )
         self.fa4 = _bench("mla_fa4_GB300.json")["mla_fa4"]["data"]["heads"]
         self.lm = _bench("kernels_GB300_summary.json")["linears"]["bf16"]["lm_head"]
         tp_ms = _bench("kda_tp_GB300.json")
@@ -112,7 +140,15 @@ class KimiK3Costs:
             ms = {r["heads"]: r["fwd_bwd_ms"] for r in tp_ms if r["seq_len"] == s}
             self.kda_tp[s][8] = self.kda_tp[s][4] * ms[24] / ms[12]
         self._moe_eff: dict[tuple, float] = {}
-        self._calibrate_remat()
+        if self.dense_mxfp8:
+            # The ladder runs that calibrate remat ran bf16 dense GEMMs: take
+            # the multipliers from the bf16 model, so a replayed dense GEMM
+            # costs k_dense x its own (MXFP8) forward.
+            ref = KimiK3Costs(params, cluster)
+            self.k_dense, self.attn_rest_per_tok = ref.k_dense, ref.attn_rest_per_tok
+            self.k_dm, self.offload_per_tok = ref.k_dm, ref.offload_per_tok
+        else:
+            self._calibrate_remat()
 
     # ------------------------------------------------------------ kernels
     def _dense_gemms(self, m: int, tp: int, scope: str) -> tuple[float, float, float]:
@@ -120,9 +156,13 @@ class KimiK3Costs:
         dense GEMMs at m rows."""
         key = f"m{m}_tp{tp}"
         if key in self.shapes:
-            g = self.shapes[key][scope]
-            fwd = sum(x["fwd"] for x in g["gemms"]) * 1e-3
-            bwd = sum(x["fwd"] + x["dgrad"] + x["wgrad"] for x in g["gemms"]) * 1e-3
+            bf16 = {x["name"]: x for x in self.shapes_bf16[key][scope]["gemms"]}
+            gemms = [
+                bf16[x["name"]] if x["name"] in self._bf16_gemms else x
+                for x in self.shapes[key][scope]["gemms"]
+            ]
+            fwd = sum(x["fwd"] for x in gemms) * 1e-3
+            bwd = sum(x["fwd"] + x["dgrad"] + x["wgrad"] for x in gemms) * 1e-3
             return fwd, bwd, self.shapes[key]["kda_layer"]["eff"]
         pts = sorted(
             int(k[1:].split("_")[0]) for k in self.shapes if k.endswith(f"_tp{tp}")
@@ -182,6 +222,8 @@ class KimiK3Costs:
         h = str(min(avail, key=lambda a: abs(math.log(a / max(heads, 1)))))
         f = {int(s): x[h]["fwd_tflops"] for s, x in self.fa4.items()}
         fb = {int(s): x[h]["fwd_bwd_tflops"] for s, x in self.fa4.items()}
+        f[_FA4_256K["seq_len"]] = _FA4_256K["fwd_tflops"]
+        fb[_FA4_256K["seq_len"]] = _FA4_256K["fwd_bwd_tflops"]
         return _interp_by_seq(f, seq_len), _interp_by_seq(fb, seq_len)
 
     def _kda_cp_factor(self, seq_len: int, cp: int) -> dict[str, float]:
@@ -250,14 +292,14 @@ class KimiK3Costs:
         r_dense = self.k_dense * fwd_d
         r_attn = at_f + self.attn_rest_per_tok * c.local_tokens
         r_dm = self.k_dm * ex_f
-        save = ((r_dense if c.remat != "full" else 0.0) + (r_attn if c.remat == "none" else 0.0)
+        dense_saved = 0.0 if c.remat == "full" else c.dense_keep * r_dense
+        save = (dense_saved + (r_attn if c.remat == "none" else 0.0)
                 + c.moe_keep * r_dm)  # fmt: skip
         off = self.offload_per_tok * c.local_tokens if c.offload else 0.0
         out["bwd"] += off / 2 - save
         out["fwd"] += off / 2
-        if c.remat != "full":
-            out["dense_bwd"] -= r_dense
-        out["recompute"] = ((r_dense if c.remat == "full" else 0.0)
+        out["dense_bwd"] -= dense_saved
+        out["recompute"] = (r_dense - dense_saved
                             + (r_attn if c.remat != "none" else 0.0)
                             + (1 - c.moe_keep) * r_dm)  # fmt: skip
         out["offload"] = off
@@ -324,6 +366,8 @@ class KimiK3Costs:
         def lin_q(linears, weights_only=False):
             total = 0.0
             for k, n, lay in linears:
+                if lay == "rep_local" and "routed_down" in self._bf16_gemms:
+                    continue  # the LatentMoE projections stay bf16
                 t = tok * (1 if lay == "rep_local" else tp)
                 kk, nn = (
                     (k // tp, n)
@@ -348,11 +392,14 @@ class KimiK3Costs:
             * (c.expert_precision == "mxfp8")
         )
         dense_q = (n_kda * lin_q(_KDA_LIN) + n_mla * lin_q(_MLA_LIN)) * self.dense_mxfp8
-        out["MXFP8 quantize"] = dense_q + expert_q
+        dense_wq = (
+            n_kda * lin_q(_KDA_LIN, True) + n_mla * lin_q(_MLA_LIN, True)
+        ) * self.dense_mxfp8
+        out["MXFP8 quantize"] = expert_q
+        out["Dense MXFP8 quantize"] = dense_q
         if split_weights:
-            out["MXFP8 quantize (weights)"] = (
-                n_kda * lin_q(_KDA_LIN, True) + n_mla * lin_q(_MLA_LIN, True)
-            ) * self.dense_mxfp8 + expert_q
+            out["MXFP8 quantize (weights)"] = expert_q
+            out["Dense MXFP8 quantize (weights)"] = dense_wq
         dense = (n_kda * self.dense_kda + n_mla * self.dense_mla) / L
         gathered = dense / tp + experts_local
         copies = mb * L if P == 1 and not c.zero1 else L / P
@@ -373,15 +420,32 @@ class KimiK3Costs:
         ref = self.nonmatmul_bytes(
             StepConfig(num_gpus=REF_GPUS, seq_len=8192, global_tokens=REF_TOKENS, ep=64)
         )
-        return {k: ref[k] / self.cluster.hbm_bw / meas[k] for k in ref}
+        eff = {k: ref[k] / self.cluster.hbm_bw / meas[k] for k in ref if k in meas}
+        # the 8K step ran bf16 dense GEMMs; dense quantization's bandwidth
+        # comes from the GB300 run's trace
+        t = dict(_DENSE_QUANT_TRACE)
+        seconds = t.pop("seconds")
+        c = StepConfig(num_gpus=REF_GPUS, ep=64, **t)
+        own, self._bf16_gemms = self._bf16_gemms, {"router", "routed_down", "routed_up"}
+        dense = self.nonmatmul_bytes(c)["Dense MXFP8 quantize"]  # as in the run
+        self._bf16_gemms = own
+        eff["Dense MXFP8 quantize"] = (
+            dense / self.cluster.hbm_bw / seconds if self.dense_mxfp8 else 1.0
+        )
+        return eff
 
     def memory_bound(self, c: StepConfig) -> tuple[float, float, float]:
         hbm, eff = self.cluster.hbm_bw, self._class_eff
         nm = self.nonmatmul_bytes(c, split_weights=True)
         wq = nm.pop("MXFP8 quantize (weights)")
+        dwq = nm.pop("Dense MXFP8 quantize (weights)")
         t = {k: b / hbm / eff[k] for k, b in nm.items()}
         once = t.pop("FSDP buffer copies") if c.pp > 1 or c.zero1 else 0.0
-        weights = wq / hbm / eff["MXFP8 quantize"] + t.get("FSDP buffer copies", 0.0)
+        weights = (
+            wq / hbm / eff["MXFP8 quantize"]
+            + dwq / hbm / eff["Dense MXFP8 quantize"]
+            + t.get("FSDP buffer copies", 0.0)
+        )
         wfrac = weights / sum(t.values())
         calls = self.num_layers / c.pp * c.num_microbatches
         return sum(t.values()) / calls * c.compute_scale, once * c.compute_scale, wfrac

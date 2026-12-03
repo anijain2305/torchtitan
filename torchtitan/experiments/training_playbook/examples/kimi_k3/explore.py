@@ -12,7 +12,10 @@ the exact config, estimates otherwise), rank by predicted step time.
         --gpus 1024 --seq-len 16384 --global-tokens 16777216 --top 15
 
 Outside the measured range (8K / 32K, 512 GPUs) the kernel tables are
-interpolated over log sequence length and clamped; see README.md.
+interpolated over log sequence length and clamped; see README.md. Unlike
+``rank`` (the post's model), the pipeline pays the cluster's measured
+per-chunk PP overhead (``pp_chunk_overhead_s``), which the 512-GB300
+runs' traces showed.
 """
 
 import argparse
@@ -25,7 +28,7 @@ from torchtitan.experiments.training_playbook.examples.kimi_k3.rank import (
     pick_label,
     remat_policy,
 )
-from torchtitan.experiments.training_playbook.latency.step import StepConfig
+from torchtitan.experiments.training_playbook.latency.step import StepConfig, StepModel
 from torchtitan.experiments.training_playbook.search import (
     Candidate,
     enumerate_candidates,
@@ -47,7 +50,8 @@ def explore(gpus, seq_len, global_tokens, *, cluster="gb300", estimate_only=Fals
         rk.costs = KimiK3Costs(
             rk.fit.params, rk.cluster, dense_precision=dense_precision
         )
-        rk.model.costs = rk.costs
+    rk.model = StepModel(rk.costs, rk.fit.params, rk.cluster,
+                         chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
     budget = rk.cluster.hbm_bytes
 
     def fit(c: Candidate):
@@ -89,7 +93,9 @@ def main() -> int:
         action="store_true",
         help="ignore the study's measured peaks; first-principles memory only",
     )
-    ap.add_argument("--dense-precision", choices=["bf16", "mxfp8"], default="bf16")
+    ap.add_argument(
+        "--dense-precision", choices=["bf16", "mxfp8", "mxfp8_latent"], default="bf16"
+    )
     ap.add_argument("--json", help="write the full ranking to this file")
     args = ap.parse_args()
     ranked = explore(args.gpus, args.seq_len, args.global_tokens, cluster=args.cluster,

@@ -61,6 +61,9 @@ class KimiK3Ranking:
         self.cluster = Cluster.load(cluster)
         self.costs = KimiK3Costs(self.fit.params, self.cluster)
         self.model = StepModel(self.costs, self.fit.params, self.cluster)
+        # the fake-PG runs behind compute_scale ran bf16 dense GEMMs: compare
+        # them with this bf16 model even when self.model changes
+        self._calibration_model = self.model
         self._scales: dict[tuple, float] = {}
 
     def compute_scale(self, ctx: str, cp: int, tp: int, mb: int = 1) -> float:
@@ -94,7 +97,9 @@ class KimiK3Ranking:
             if path.exists():
                 measured = json.loads(path.read_text())["fwd_bwd_busy_s"]
                 g = self.fit.fit_row(c, k, t, 1, mb=m)
-                d = self.model.step(self.config(c, 1, 1, k, t, m, False, g))["detail"]
+                d = self._calibration_model.step(
+                    self.config(c, 1, 1, k, t, m, False, g)
+                )["detail"]
                 return measured / (d["compute"] + d["recompute"] + d["offload"]
                                    + d["memory"] + d["weight_prep"])  # fmt: skip
         return 1.0

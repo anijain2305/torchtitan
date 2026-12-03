@@ -71,6 +71,7 @@ class Cluster:
     overlap_ib: Slowdown
     overlap_one_nic: Slowdown
     overlap_pp_hop: Slowdown
+    pp_chunk_overhead_s: float  # see the cluster file's notes
     curves: dict[
         str, dict[int, list[tuple[float, float]]]
     ]  # op -> world -> (bytes, bytes/s)
@@ -98,6 +99,7 @@ class Cluster:
             overlap_ib=Slowdown(**ov["ib"]),
             overlap_one_nic=Slowdown(**ov["one_nic"]),
             overlap_pp_hop=Slowdown(**ov["pp_hop"]),
+            pp_chunk_overhead_s=d["pp_chunk_overhead_s"],
             curves={
                 op: {
                     int(w): [(float(b), bw * 1e9) for b, bw in pts]

@@ -9,26 +9,43 @@
 GB200 runs (the post's check): 512 GPUs, 16.78M tokens per step, fp32 master
 weights, gradients and optimizer state, bf16 dense GEMMs, full remat,
 DistMoE with forced-balanced routing, CUDA graphs. The model takes them as is
-(no compute_scale), as in the post.
+(no compute_scale, ideal pipeline), as in the post.
 
-GB300 runs (512 GB300s, after the post): the model with full remat and with
-attention-only recompute brackets the runs' partial-save policies, which the
-model does not express; the two "best" runs also use MXFP8 dense GEMMs,
-shown in a third column.
+GB300 runs: the 512-GB300 climb from 4K to 1M (the 512-GB300 climb log,
+"Kimi K3 on 512 GB300: perf climb"; median of updates 8-12, forced routing,
+CUDA graphs, DistMuon). Each run's per-layer save / offload policy is mapped
+to the model's closest setting:
+
+- remat: "full"; "attn" when the dense linears' inputs are saved (on GPU or
+  offloaded) and core attention recomputed; "none" when core attention is
+  saved or offloaded too;
+- dense_keep: which dense linears are saved: attention projections and
+  feed-forward 1.0, feed-forward only 0.3, projections only 0.7 (their
+  shares of a layer's dense forward GEMM time);
+- DistMoE "saved state offloaded" is its dispatch input: the kernel still
+  recomputes its intermediates (moe_keep 0); "slot factor" s is moe_keep s;
+- runtime "pre": before 32 hardware queues and the P2P coalescing fix
+  (about 10 ms of exposed PP time per chunk-microbatch, from the 4K run's
+  trace); "post": after (the cluster file's 3.9 ms, from the 64K trace).
+
+compute_scale comes from the nearest measured context, as in ``explore``.
+Within a context the layouts below were run with the same features, so the
+rank correlation per context is the check that matters for picking a layout.
+Repeats of one recipe differ by up to 5% (4K best: 1,850 and 1,754).
 
     python -m torchtitan.experiments.training_playbook.examples.kimi_k3.validate_runs
 """
 
-from torchtitan.experiments.training_playbook.examples.kimi_k3.check_weights import (
-    kimi_k3_inventory,
-)
 from torchtitan.experiments.training_playbook.examples.kimi_k3.costs import KimiK3Costs
-from torchtitan.experiments.training_playbook.latency.cluster import Cluster
+from torchtitan.experiments.training_playbook.examples.kimi_k3.explore import (
+    nearest_context,
+)
+from torchtitan.experiments.training_playbook.examples.kimi_k3.rank import KimiK3Ranking
 from torchtitan.experiments.training_playbook.latency.step import StepConfig, StepModel
 from torchtitan.experiments.training_playbook.validate import report, RunComparison
 
-GPUS, TOKENS = 512, 16 * 1024 * 1024
-TOKENS_PER_GPU = TOKENS / GPUS
+GPUS, K = 512, 1024
+T16, T33 = 16 * 2**20, 32 * 2**20
 
 # name, StepConfig kwargs, measured tokens/s/GPU
 GB200_RUNS = [
@@ -45,52 +62,107 @@ GB200_RUNS = [
      dict(seq_len=32768, cp=8, expert_precision="bf16", prefetch=False), 419.0),
 ]  # fmt: skip
 
-# name, StepConfig kwargs, measured tokens/s/GPU, dense MXFP8 in the run
+F, A, N = "full", "attn", "none"
+B, MX, LX = "bf16", "mxfp8", "mxfp8_latent"
+_MLA_BALANCED = (6,) * 9 + (5,) + (6,) * 5 + (4,)
+
+# context group, name, seq, tokens, pp, v, cp, tp, rows, remat, dense_keep,
+# offload, moe_keep, dense precision, expert precision, runtime, layer split,
+# measured tokens/s/GPU
 GB300_RUNS = [
-    ("Upstream 4K: PP 8, VPP 1", dict(seq_len=4096, pp=8), 1186, False),
-    ("8K baseline: PP 8, VPP 1", dict(seq_len=8192, pp=8), 1064, False),
-    ("4K best: PP 8, VPP 2, 2 rows (dense MXFP8, partial saves)",
-     dict(seq_len=4096, pp=8, v=2, rows=2), 1613, True),
-    ("8K best: PP 8, VPP 2 (dense MXFP8, FFN linears saved)",
-     dict(seq_len=8192, pp=8, v=2), 1544, True),
+    ("4K, 16.78M", "PP8 v1, main's recipe", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "pre", None, 1187),
+    ("4K, 16.78M", "PP8 v1, dense MXFP8", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, MX, MX, "pre", None, 1319),
+    ("4K, 16.78M", "PP8 v1, offload projections", 4 * K, T16, 8, 1, 1, 1, 1, A, 0.7, 1, 0, B, MX, "pre", None, 1230),
+    ("4K, 16.78M", "PP8 v2, save FFN", 4 * K, T16, 8, 2, 1, 1, 1, A, 0.3, 0, 0, B, MX, "pre", None, 1341),
+    ("4K, 16.78M", "PP8 v2, offload proj + save FFN", 4 * K, T16, 8, 2, 1, 1, 1, A, 1.0, 1, 0, B, MX, "pre", None, 1393),
+    ("4K, 16.78M", "PP8 v4, offload proj + save FFN", 4 * K, T16, 8, 4, 1, 1, 1, A, 1.0, 1, 0, B, MX, "pre", None, 1383),
+    ("4K, 16.78M", "PP8 v2, + dense MXFP8", 4 * K, T16, 8, 2, 1, 1, 1, A, 1.0, 1, 0, MX, MX, "pre", None, 1532),
+    ("4K, 16.78M", "PP8 v2, + DistMoE slot factor 0.3", 4 * K, T16, 8, 2, 1, 1, 1, A, 1.0, 1, 0.3, MX, MX, "pre", None, 1501),
+    ("4K, 16.78M", "PP8 v2, 2 rows, save FFN, MXFP8", 4 * K, T16, 8, 2, 1, 1, 2, A, 0.3, 0, 0, MX, MX, "pre", None, 1601),
+    ("4K, 33.55M", "PP8 v2, 128 x 4K, offload proj + FFN", 4 * K, T33, 8, 2, 1, 1, 1, A, 1.0, 1, 0, MX, MX, "pre", None, 1631),
+    ("4K, 33.55M", "PP8 v2, 2 rows, save FFN", 4 * K, T33, 8, 2, 1, 1, 2, A, 0.3, 0, 0, MX, MX, "pre", None, 1739),
+    ("4K, 33.55M", "PP4 v2, offload proj + FFN", 4 * K, T33, 4, 2, 1, 1, 1, A, 1.0, 1, 0, MX, MX, "pre", None, 1786),
+    ("8K, 16.78M", "PP8 v1, main's recipe", 8 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "pre", None, 1064),
+    ("8K, 16.78M", "PP8 v2, save FFN, MXFP8", 8 * K, T16, 8, 2, 1, 1, 1, A, 0.3, 0, 0, MX, MX, "pre", None, 1546),
+    ("16K", "PP4 v2 CP4 (S1)", 16 * K, T33, 4, 2, 4, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1609),
+    ("16K", "PP4 v4 CP4 (R3)", 16 * K, T33, 4, 4, 4, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1603),
+    ("16K", "PP8 v4 CP4 (R2)", 16 * K, T33, 8, 4, 4, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1592),
+    ("16K", "PP1 CP1 (R1b)", 16 * K, T33, 1, 1, 1, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1615),
+    ("64K", "PP4 v2 CP16 (A + fixes)", 64 * K, T33, 4, 2, 16, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1327),
+    ("64K", "PP4 v4 CP16 (A-VPP4)", 64 * K, T33, 4, 4, 16, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1332),
+    ("64K", "PP8 v2 CP8, MLA-balanced (C2b + P2P fix)", 64 * K, T33, 8, 2, 8, 1, 1, A, 0.7, 1, 0, MX, MX, "post",
+     _MLA_BALANCED, 1329),
+    ("256K", "PP1 CP32 (A)", 256 * K, T33, 1, 1, 32, 1, 1, N, 1.0, 1, 0, LX, MX, "post", None, 762),
+    ("256K", "PP1 CP16 (B)", 256 * K, T33, 1, 1, 16, 1, 1, N, 1.0, 1, 0, LX, MX, "post", None, 892),
+    ("256K", "PP1 CP8 (D, rank skew in its collectives)", 256 * K, T33, 1, 1, 8, 1, 1, N, 1.0, 1, 0, LX, MX, "post",
+     None, 717),
+    ("256K", "PP8 v2 CP32 (E2)", 256 * K, T33, 8, 2, 32, 1, 1, N, 1.0, 1, 0, LX, MX, "post", None, 780),
+    ("1M", "PP1 CP32, full remat, Flex MLA (D2)", 1024 * K, T33, 1, 1, 32, 1, 1, F, 1.0, 0, 0, B, B, "post", None, 255),
+    ("1M", "PP1 CP32, full remat, FA4 varlen (D3-4)", 1024 * K, T33, 1, 1, 32, 1, 1, F, 1.0, 0, 0, B, B, "post", None,
+     294),
+    ("1M", "TP2 CP16, full remat, FA4 varlen", 1024 * K, T33, 1, 1, 16, 2, 1, F, 1.0, 0, 0, B, B, "post", None, 291),
+    ("1M", "PP1 CP32, MLA offload, DistMoE (best)", 1024 * K, T33, 1, 1, 32, 1, 1, N, 1.0, 1, 0, LX, MX, "post", None,
+     378),
+    ("1M", "TP2 CP16, the best's policy", 1024 * K, T33, 1, 1, 16, 2, 1, N, 1.0, 1, 0, LX, MX, "post", None, 372),
 ]  # fmt: skip
+PRE_FIX_CHUNK_OVERHEAD_S = (
+    0.0097  # the 4K rows2 trace: (3.02 s - the model's 1.77 s) / 128
+)
 
 
-def config(**kw) -> StepConfig:
-    pp = kw.get("pp", 1)
-    return StepConfig(
-        num_gpus=GPUS, global_tokens=TOKENS, ep=GPUS // pp if pp > 1 else 64, **kw
-    )
+def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:
+    params, cluster = rk.fit.params, rk.cluster
+    costs = {p: KimiK3Costs(params, cluster, dense_precision=p) for p in (B, MX, LX)}
+    overhead = {"pre": PRE_FIX_CHUNK_OVERHEAD_S, "post": cluster.pp_chunk_overhead_s}
+    models = {(p, r): StepModel(costs[p], params, cluster, chunk_overhead_s=o)
+              for p in costs for r, o in overhead.items()}  # fmt: skip
+    out = []
+    for (grp, name, seq, tok, pp, v, cp, tp, rows, remat, dense_keep, offload,
+         moe_keep, dense, experts, runtime, split, tps) in GB300_RUNS:  # fmt: skip
+        c = StepConfig(
+            num_gpus=GPUS, seq_len=seq, global_tokens=tok, pp=pp, v=v, cp=cp, tp=tp, ep=64,
+            rows=rows, remat=remat, dense_keep=dense_keep, offload=bool(offload),
+            moe_keep=moe_keep, expert_precision=experts, async_tp=True, layer_split=split,
+            compute_scale=rk.compute_scale(nearest_context(seq), min(cp, 4), tp, rows),
+        )  # fmt: skip
+        step = models[(dense, runtime)].step(c)["step"]
+        out.append((grp, RunComparison(name, tok / GPUS / tps, step)))
+    return out
 
 
 def main() -> int:
-    params = kimi_k3_inventory()
-    cluster = Cluster.load("gb300")
+    rk = KimiK3Ranking()
+    params, cluster = rk.fit.params, rk.cluster
     bf16 = StepModel(KimiK3Costs(params, cluster), params, cluster)
-    mx = StepModel(
-        KimiK3Costs(params, cluster, dense_precision="mxfp8"), params, cluster
-    )
 
     print("GB200 runs, 512 GPUs (model: full remat)")
     runs = [
-        RunComparison(name, TOKENS_PER_GPU / tps, bf16.step(config(**kw))["step"])
+        RunComparison(
+            name,
+            T16 / GPUS / tps,
+            bf16.step(
+                StepConfig(
+                    num_gpus=GPUS,
+                    global_tokens=T16,
+                    ep=GPUS // kw["pp"] if kw.get("pp", 1) > 1 else 64,
+                    **kw,
+                )
+            )["step"],
+        )  # fmt: skip
         for name, kw, tps in GB200_RUNS
     ]
     print(report(runs))
 
-    print("\nGB300 runs, 512 GPUs: tokens/s/GPU")
-    print(
-        f"{'run':<60} {'measured':>8} {'full remat':>10} {'attn only':>9} {'+MXFP8 dense':>12}"
-    )
-    for name, kw, tps, dense_mx in GB300_RUNS:
-        full = TOKENS_PER_GPU / bf16.step(config(**kw))["step"]
-        attn = TOKENS_PER_GPU / bf16.step(config(remat="attn", **kw))["step"]
-        mxv = (
-            f"{TOKENS_PER_GPU / mx.step(config(remat='attn', **kw))['step']:12.0f}"
-            if dense_mx
-            else ""
-        )
-        print(f"{name:<60} {tps:8.0f} {full:10.0f} {attn:9.0f} {mxv}")
+    print("\nGB300 climb runs, 512 GPUs")
+    rows = gb300(rk)
+    groups = list(dict.fromkeys(g for g, _ in rows))
+    for grp in groups:
+        runs = [r for g, r in rows if g == grp]
+        print(f"\n{grp}")
+        print(report(runs))
+    err = sorted(r.error for _, r in rows)
+    print(f"\nall {len(rows)} GB300 runs: model error {err[0]:+.0%} to {err[-1]:+.0%}, "
+          f"median {err[len(err) // 2]:+.0%}")  # fmt: skip
     return 0
 
 

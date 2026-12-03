@@ -62,7 +62,7 @@ python -m $P.check_weights       # step 1: the post's weight footprints
 python -m $P.check_activations   # step 2: 746 GB per 8K sequence
 python -m $P.fit_tables          # step 2: the post's fit tables (47 configs)
 python -m $P.rank                # step 4: the post's ranking, 8K and 32K
-python -m $P.validate_runs       # the model vs 7 GB200 and 4 GB300 runs
+python -m $P.validate_runs       # the model vs 7 GB200 and 30 GB300 runs (4K to 1M)
 python -m $P.explore --gpus 1024 --seq-len 16384 --global-tokens 16777216
 ```
 
@@ -72,23 +72,40 @@ the post's configs), its fit uses the measured peaks; elsewhere it estimates
 them (`KimiK3Fit.estimate_fit`). On the post's 45 FSDP / PP configs, the
 estimate picks the same remat setting as the measured peaks.
 `--estimate-only` ignores the measurements; `--dense-precision mxfp8` runs
-the dense GEMMs in MXFP8 (measured kernels).
+the dense GEMMs in MXFP8 as the GB300 recipes do (router and LatentMoE
+projections stay bf16; `mxfp8_latent` converts those too). Unlike `rank`
+(the post's ideal pipeline), `explore` charges the cluster's measured PP
+overhead per microbatch per chunk.
 
 Kimi-specific pieces live in `examples/kimi_k3/`: `costs.py` (kernel tables
 for the dense GEMMs, DistMoE, MLA and KDA; the memory-bound byte model; the
 remat calibration; AttnRes hop payloads and CP), `fit_tables.py` (how the
 study's runs anchor each config) and `bench/` (the study's measurements).
 
-Example at 512 GPUs, 8K, 16M tokens (top 3 of 400-odd configs that fit):
+Example at 512 GPUs, 8K, 16M tokens (top 3 of 372 configs that fit):
 
 | Rank | Config | Setting | Step | tok/s/GPU |
 |---|---|---|---|---|
-| 1 | PP 8, v = 4, EP 64 | offload + recompute attention, +25% DistMoE buffer | 20.1 s | 1,628 |
-| 2 | PP 8, v = 4, EP 64, CP 2, TP 2 | offload | 20.3 s | 1,615 |
-| 3 | PP 4, v = 4, EP 64 | offload + recompute attention, +5% DistMoE buffer | 20.6 s | 1,591 |
+| 1 | PP 8, v = 4, EP 64 | offload + recompute attention, +25% DistMoE buffer | 20.7 s | 1,587 |
+| 2 | PP 4, v = 4, EP 64 | offload + recompute attention, +5% DistMoE buffer | 20.9 s | 1,571 |
+| 3 | PP 8, v = 2, EP 64 | offload + recompute attention, +20% DistMoE buffer | 21.1 s | 1,557 |
 
-Rows 2 and 3 were not in the post's search space (CP x TP together under PP;
-EP smaller than the stage).
+Row 2 was not in the post's search space (EP smaller than the stage).
+
+### Validation on 512 GB300 (4K to 1M)
+
+`validate_runs` replays 30 runs of the 512-GB300 climb (the 512-GB300 climb log) with each run's layout, batch, precision and closest
+remat / offload setting. Errors are model over measured step time:
+
+| Context | Runs | Model error | Layout order within the context |
+|---|---|---|---|
+| 4K / 8K (before the runtime fixes) | 14 | -15% to 0% | Spearman +0.80 (16.78M), +0.50 (33.55M) |
+| 16K | 4 | -4% to +7% | exact (Spearman +1.00) |
+| 64K | 3 | +6% to +10% | the three measured within 0.4%; the model spreads them 4% |
+| 256K | 4 | -8% to -2%; CP 8 -24% | right except CP 8, whose run had rank skew in its collectives |
+| 1M | 5 | -8% to -5%; Flex MLA -20% | right; the model assumes FA4 (no Flex) |
+
+Repeats of one recipe differ by up to 5%, so gaps under that are noise.
 
 ## DeepSeek-V3 (a model without measurements)
 
@@ -97,8 +114,10 @@ with nothing model-specific but its attention shape: the generic weight walk
 and fake-tensor stash (no remat, default remat, full remat), and
 `latency/roofline.py`, which times layers from FLOPs and bytes at assumed
 efficiencies. At the verified 671B recipe's batch (512 GPUs, 4K, 63M tokens)
-the recipe's own config (PP 4 interleaved, EP 64, no remat) ranks fourth,
-within 3% of the first. Use it as a first ranking, then measure the top
+the recipe's own config (PP 4 interleaved, v = 4, EP 64, no remat) ranks
+11th, 7% behind PP 2 (fourth and within 3% with the post's ideal pipeline;
+the per-chunk PP overhead was measured on Kimi K3 and is assumed to carry
+over). Use it as a first ranking, then measure the top
 configs with fake-PG runs and replace the roofline's pieces.
 
 ```bash
@@ -129,17 +148,28 @@ python -m torchtitan.experiments.training_playbook.examples.deepseek_v3.explore 
 - **Outside the measured range** (8K / 32K, CP <= 4, TP <= 8), Kimi K3's
   kernel tables are interpolated over log sequence length and clamped: MLA's
   FlashAttention efficiency, KDA's CP slowdown and TP speedup, the dense
-  GEMMs' time per row. The compute calibration (`compute_scale`) is taken
-  from the nearest measured context. The optimizer step scales with
+  GEMMs' time per row. Past 32K, FA4 follows one point from a 256K run's
+  trace. The compute calibration (`compute_scale`) is taken from the
+  nearest measured context. The optimizer step scales with
   `512 / num_gpus`.
 - **CP communication** is modeled as exposed (Ulysses for MLA, the KDA state
   all-gather); long-context runs depend on it.
-- **Not modeled**: per-layer save policies (only full / attention / none),
-  fused collective-matmul TP (pytorch/torchtitan#6493; today's async TP is
+- **Save policies**: full remat, attention-only recompute (with
+  `dense_keep`, the share of dense linears saved), or none; per-layer
+  overrides are not modeled. Keeping DistMoE intermediates (slot factor
+  0.3) measured -2% at 4K where the model predicts +4%.
+- **PP overhead**: the event simulation is ideal; `pp_chunk_overhead_s`
+  (cluster file) adds the exposed PP send / receive time per microbatch per
+  chunk measured in traces (3.9 ms with 32 hardware queues and the P2P
+  fix, about 10 ms before). Layer splits default to even layer counts;
+  `StepConfig.layer_split` takes a balanced one.
+- **Not modeled**: fused collective-matmul TP (pytorch/torchtitan#6493; today's async TP is
   modeled), DistMoE routing imbalance, CPU-side gaps.
 - **Offload** is assumed hidden behind compute; the measured 8K best run
   dropped activation offload because it was slower.
 - **ZeRO-1 without PP** (the post's ZeRO-1 + EP 128 rows) is not something
   TorchTitan runs; the search leaves it out.
-- **Absolute step times** are optimistic (8-28% on the GB200 runs, about
-  15% on the GB300 best runs); the ranking is what the model is for.
+- **Absolute step times**: 8-28% optimistic on the GB200 runs; -15% to +10%
+  on the 512-GB300 runs (median -5%). Runtime stalls (8 hardware queues,
+  chained PP receive kernels), Flex attention and rank skew are outside the
+  model; the ranking is what the model is for.

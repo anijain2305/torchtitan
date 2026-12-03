@@ -65,10 +65,16 @@ class StepConfig:
         remat: "full", "attn" (only attention replays) or "none".
         moe_keep: Share of MoE layers whose MoE kernel keeps its
             intermediates (the rest recompute them).
+        dense_keep: Without full remat, the share of the dense layers'
+            replay that saved activations avoid (1.0: every dense linear's
+            input saved; e.g. saving only the feed-forward linears saves
+            their share and replays the attention projections).
         offload: Activations offloaded to host memory.
         zero1: ZeRO-1 without PP (gather / reduce-scatter once per step).
         async_tp: TorchTitan's async TP linears.
         compute_scale: Multiplies every compute and memory-bound time.
+        layer_split: Layers per virtual stage (pp * v entries), e.g. a split
+            that balances expensive layers; None: as even as possible.
     """
 
     num_gpus: int
@@ -85,10 +91,12 @@ class StepConfig:
     prefetch: bool = True
     remat: Remat = "full"
     moe_keep: float = 0.0
+    dense_keep: float = 1.0
     offload: bool = False
     zero1: bool = False
     async_tp: bool = False
     compute_scale: float = 1.0
+    layer_split: tuple[int, ...] | None = None
     # derived
     stage_gpus: int = field(init=False)
     dp: int = field(init=False)
@@ -120,13 +128,21 @@ class StepConfig:
         set_(self, "async_tp", self.async_tp and self.tp > 1)
         if self.num_microbatches < 1:
             raise ValueError(f"fewer than one microbatch per pipeline: {self}")
+        if self.layer_split is not None and len(self.layer_split) != self.pp * self.v:
+            raise ValueError(f"layer_split needs pp * v = {self.pp * self.v} entries")
 
 
-def virtual_stages(num_layers: int, pp: int, v: int) -> list[list[int]]:
-    """``pp * v`` virtual stages, the first ``num_layers % (pp v)`` one layer
-    longer; rank r runs virtual stages r, r + pp, ..."""
-    base, extra = divmod(num_layers, pp * v)
-    sizes = [base + (1 if i < extra else 0) for i in range(pp * v)]
+def virtual_stages(
+    num_layers: int, pp: int, v: int, sizes: Sequence[int] | None = None
+) -> list[list[int]]:
+    """``pp * v`` virtual stages of ``sizes`` layers (default: the first
+    ``num_layers % (pp v)`` one layer longer); rank r runs virtual stages r,
+    r + pp, ..."""
+    if sizes is None:
+        base, extra = divmod(num_layers, pp * v)
+        sizes = [base + (1 if i < extra else 0) for i in range(pp * v)]
+    elif sum(sizes) != num_layers:
+        raise ValueError(f"layer split {sizes} does not sum to {num_layers}")
     starts = [sum(sizes[:i]) for i in range(pp * v)]
     return [list(range(s, s + n)) for s, n in zip(starts, sizes)]
 
@@ -182,6 +198,11 @@ class StepModel:
         cluster: The cluster file.
         param_bytes: Bytes per element FSDP gathers (param dtype).
         reduce_bytes: Bytes per element FSDP reduce-scatters.
+        chunk_overhead_s: Exposed seconds per microbatch per pipeline chunk
+            (forward + backward) that the event simulation does not see:
+            the PP send / receive kernels' launches and waits, measured on
+            real runs (the cluster file's ``pp_chunk_overhead_s``). 0 keeps
+            the ideal simulation (the post's model).
     """
 
     def __init__(
@@ -192,8 +213,10 @@ class StepModel:
         *,
         param_bytes: int = 2,
         reduce_bytes: int = 4,
+        chunk_overhead_s: float = 0.0,
     ):
         self.costs, self.cluster = costs, cluster
+        self.chunk_overhead_s = chunk_overhead_s
         self.param_bytes, self.reduce_bytes = param_bytes, reduce_bytes
         L = costs.num_layers
         self._dense_sharded = [0] * L  # TP-sharded dense elements per layer
@@ -368,6 +391,7 @@ class StepModel:
                 res["step"] += z1 + once
             res["detail"] = dict(
                 pa,
+                pp_overhead=0.0,
                 memory=pa["memory"] * (1 - wfrac),
                 weight_prep=pa["memory"] * wfrac + once,
                 penalty_hop=0.0,
@@ -381,7 +405,7 @@ class StepModel:
         cl = self.cluster
         P, v = c.pp, c.v
         Q = P * v
-        vst = virtual_stages(L, P, v)
+        vst = virtual_stages(L, P, v, c.layer_split)
         if c.transport is None:
             c = _replace(c, transport=self.costs.default_transport[min(v, 2)])
         hop_pen = 1 - 1 / cl.overlap_pp_hop.compute
@@ -392,6 +416,7 @@ class StepModel:
         vstage = []  # per virtual stage: [seconds per microbatch, forward share, parts]
         for q in range(Q):
             per = self.stage_period(c, vst[q])
+            per["pp_overhead"] = self.chunk_overhead_s
             lcs = [self.costs.layer_compute(c, i) for i in vst[q]]
             fwd = sum(x["fwd"] for x in lcs)
             share = fwd / max(fwd + sum(x["bwd"] for x in lcs), 1e-12)
@@ -461,5 +486,5 @@ def _split(d: dict) -> dict:
         + d["penalty_fsdp_comm"]
         + d["penalty_hop"]
         + d["penalty_tpcp"],
-        "pipeline": d["bubble"] + d["hops"] + d["zero1"],
+        "pipeline": d["bubble"] + d["hops"] + d["zero1"] + d["pp_overhead"],
     }

@@ -110,8 +110,9 @@ class DeepSeekV3Playbook:
             num_experts=NUM_EXPERTS, attention=[MLA] * self.num_layers, dtypes=DTYPES,
         )  # fmt: skip
         self.model = StepModel(
-            self.costs, self.params, self.cluster, reduce_bytes=DTYPES.reduce
-        )
+            self.costs, self.params, self.cluster, reduce_bytes=DTYPES.reduce,
+            chunk_overhead_s=self.cluster.pp_chunk_overhead_s,
+        )  # fmt: skip
         self.stash_per_token, max_layer = {}, 0.0
         for pol, kind in REMAT.items():
             inv = measure_saved_activations(
