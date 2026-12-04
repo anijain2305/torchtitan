@@ -26,7 +26,9 @@ to the model's closest setting:
   recomputes its intermediates (moe_keep 0); "slot factor" s is moe_keep s;
 - runtime "pre": before 32 hardware queues and the P2P coalescing fix
   (about 10 ms of exposed PP time per chunk-microbatch, from the 4K run's
-  trace); "post": after (the cluster file's 3.9 ms, from the 64K trace).
+  trace); "post": after (the cluster file's 3.9 ms, from the 64K trace);
+  "main": "pre" with main's recipe, before the fused Triton attention
+  residuals.
 
 compute_scale comes from the nearest measured context, as in ``explore``.
 Within a context the layouts below were run with the same features, so the
@@ -74,9 +76,9 @@ _MLA_BALANCED = (6,) * 9 + (5,) + (6,) * 5 + (4,)
 # offload, moe_keep, dense precision, expert precision, runtime, layer split,
 # measured tokens/s/GPU
 GB300_RUNS = [
-    ("4K, 16.78M", "PP8 v1, main's recipe", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "pre", None, 1187),
-    ("4K, 16.78M", "PP8 v1, dense MXFP8", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, MX, MX, "pre", None, 1319),
-    ("4K, 16.78M", "PP8 v1, offload projections", 4 * K, T16, 8, 1, 1, 1, 1, A, 0.7, 1, 0, B, MX, "pre", None, 1230),
+    ("4K, 16.78M", "PP8 v1, main's recipe", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "main", None, 1187),
+    ("4K, 16.78M", "PP8 v1, dense MXFP8", 4 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, MX, MX, "main", None, 1319),
+    ("4K, 16.78M", "PP8 v1, offload projections", 4 * K, T16, 8, 1, 1, 1, 1, A, 0.7, 1, 0, B, MX, "main", None, 1230),
     ("4K, 16.78M", "PP8 v2, save FFN", 4 * K, T16, 8, 2, 1, 1, 1, A, 0.3, 0, 0, B, MX, "pre", None, 1341),
     ("4K, 16.78M", "PP8 v2, offload proj + save FFN", 4 * K, T16, 8, 2, 1, 1, 1, A, 1.0, 1, 0, B, MX, "pre", None, 1393),
     ("4K, 16.78M", "PP8 v4, offload proj + save FFN", 4 * K, T16, 8, 4, 1, 1, 1, A, 1.0, 1, 0, B, MX, "pre", None, 1383),
@@ -86,7 +88,7 @@ GB300_RUNS = [
     ("4K, 33.55M", "PP8 v2, 128 x 4K, offload proj + FFN", 4 * K, T33, 8, 2, 1, 1, 1, A, 1.0, 1, 0, MX, MX, "pre", None, 1631),
     ("4K, 33.55M", "PP8 v2, 2 rows, save FFN", 4 * K, T33, 8, 2, 1, 1, 2, A, 0.3, 0, 0, MX, MX, "pre", None, 1739),
     ("4K, 33.55M", "PP4 v2, offload proj + FFN", 4 * K, T33, 4, 2, 1, 1, 1, A, 1.0, 1, 0, MX, MX, "pre", None, 1786),
-    ("8K, 16.78M", "PP8 v1, main's recipe", 8 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "pre", None, 1064),
+    ("8K, 16.78M", "PP8 v1, main's recipe", 8 * K, T16, 8, 1, 1, 1, 1, F, 1.0, 0, 0, B, MX, "main", None, 1064),
     ("8K, 16.78M", "PP8 v2, save FFN, MXFP8", 8 * K, T16, 8, 2, 1, 1, 1, A, 0.3, 0, 0, MX, MX, "pre", None, 1546),
     ("16K", "PP4 v2 CP4 (S1)", 16 * K, T33, 4, 2, 4, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1609),
     ("16K", "PP4 v4 CP4 (R3)", 16 * K, T33, 4, 4, 4, 1, 1, A, 1.0, 1, 0, LX, MX, "post", None, 1603),
@@ -116,11 +118,16 @@ PRE_FIX_CHUNK_OVERHEAD_S = (
 
 def _models(rk: KimiK3Ranking) -> dict:
     params, cluster = rk.fit.params, rk.cluster
-    costs = {p: KimiK3Costs(params, cluster, dense_precision=p, climb_traces=True)
-             for p in (B, MX, LX)}  # fmt: skip
-    overhead = {"pre": PRE_FIX_CHUNK_OVERHEAD_S, "post": cluster.pp_chunk_overhead_s}
-    return {(p, r): StepModel(costs[p], params, cluster, chunk_overhead_s=o)
-            for p in costs for r, o in overhead.items()}  # fmt: skip
+    overhead = {"pre": PRE_FIX_CHUNK_OVERHEAD_S, "post": cluster.pp_chunk_overhead_s,
+                "main": PRE_FIX_CHUNK_OVERHEAD_S}  # fmt: skip
+    return {
+        (p, r): StepModel(
+            KimiK3Costs(params, cluster, dense_precision=p, climb_traces=True,
+                        triton_attnres=r != "main"),
+            params, cluster, chunk_overhead_s=o,
+        )
+        for p in (B, MX, LX) for r, o in overhead.items()
+    }  # fmt: skip
 
 
 def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:

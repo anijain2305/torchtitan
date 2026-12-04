@@ -131,6 +131,9 @@ class KimiK3Costs:
             changed since the post's measurements (attention residuals,
             MXFP8 quantization, KDA under CP >= 8). False reproduces the
             post.
+        triton_attnres: With ``climb_traces``, attention residuals run the
+            fused Triton kernels of the climb's recipes (False: the post's
+            kernels, as main's recipe ran them).
     """
 
     num_layers = 93
@@ -145,8 +148,10 @@ class KimiK3Costs:
         *,
         dense_precision: str = "bf16",
         climb_traces: bool = False,
+        triton_attnres: bool = True,
     ):
         self.climb_traces = climb_traces
+        self.triton_attnres = triton_attnres
         # DistMoE with MXFP8 experts quantizes the tokens before dispatching
         # them (its quantize kernel runs ahead of the dispatch in the traces)
         self.ep_fp8_dispatch = climb_traces
@@ -486,7 +491,7 @@ class KimiK3Costs:
         )
         if self.climb_traces:
             for k, scale in _CLIMB_TIME_SCALE.items():
-                if k in eff:
+                if k in eff and (k != "Attention residuals" or self.triton_attnres):
                     eff[k] /= scale
         return eff
 

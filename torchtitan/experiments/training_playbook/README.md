@@ -95,17 +95,32 @@ Row 2 was not in the post's search space (EP smaller than the stage).
 ### Validation on 512 GB300 (4K to 1M)
 
 `validate_runs` replays 30 runs of the 512-GB300 climb (the 512-GB300 climb log) with each run's layout, batch, precision and closest
-remat / offload setting. Errors are model over measured step time:
+remat / offload setting, on the climb's trace calibration
+(`KimiK3Costs(climb_traces=True)`, which `explore` uses too). Errors are
+model over measured step time:
 
 | Context | Runs | Model error | Layout order within the context |
 |---|---|---|---|
-| 4K / 8K (before the runtime fixes) | 14 | -15% to 0% | Spearman +0.80 (16.78M), +0.50 (33.55M) |
-| 16K | 4 | -4% to +7% | exact (Spearman +1.00) |
-| 64K | 3 | +6% to +10% | the three measured within 0.4%; the model spreads them 4% |
-| 256K | 4 | -8% to -2%; CP 8 -24% | right except CP 8, whose run had rank skew in its collectives |
-| 1M | 5 | -8% to -5%; Flex MLA -20% | right; the model assumes FA4 (no Flex) |
+| 4K / 8K (before the runtime fixes) | 14 | -15% to -4% | Spearman +0.88 (16.78M), +0.50 (33.55M) |
+| 16K | 4 | -8% to +3% | exact (Spearman +1.00) |
+| 64K | 3 | +4% to +7% | the three measured within 0.4%; the model spreads them 3% |
+| 256K | 4 | -10% to -2%; CP 8 -23% | right except CP 8, whose run had rank skew in its collectives |
+| 1M | 5 | -7% to -5%; Flex MLA -19% | right; the model assumes FA4 (no Flex) |
 
-Repeats of one recipe differ by up to 5%, so gaps under that are noise.
+It also replays the climb's policy-only steps (same layout, per-layer
+`LayerPolicy`), model gain vs measured gain: 1M MLA core attention
+offloaded on 10 layers +6.7% vs +7.5%, then on all 19 +5.8% vs +6.3%; 4K
+chunk-last layers kept on GPU + core attention saved on layers 79-92 +1.3%
+vs +1.7%; 64K latent MXFP8 + MLA core saved on stages 2-7 +1.5% vs +4.9%;
+16K KDA-40 +0.5% vs +3.0%. Repeats of one recipe differ by up to 5%, so
+gaps under that are noise.
+
+What the climb's traces changed (per class, model vs trace on the 16K, 64K
+(all 8 PP ranks), 256K and 1M runs): attention residuals run in half the
+post's time (fused Triton kernels); KDA under CP >= 8 costs 2.0x-3.2x its
+CP 1 time per token; DistMoE dispatches MXFP8 tokens; CP collectives run
+exposed (nothing overlaps them under CUDA graphs), as the model assumes;
+offload copies are mostly hidden (0.1-0.6 s exposed per step).
 
 ## DeepSeek-V3 (a model without measurements)
 
@@ -149,15 +164,24 @@ python -m torchtitan.experiments.training_playbook.examples.deepseek_v3.explore 
   kernel tables are interpolated over log sequence length and clamped: MLA's
   FlashAttention efficiency, KDA's CP slowdown and TP speedup, the dense
   GEMMs' time per row. Past 32K, FA4 follows one point from a 256K run's
-  trace. The compute calibration (`compute_scale`) is taken from the
+  trace; KDA under CP >= 8 follows the climb's traces (by tokens per GPU).
+  The compute calibration (`compute_scale`) is taken from the
   nearest measured context. The optimizer step scales with
   `512 / num_gpus`.
 - **CP communication** is modeled as exposed (Ulysses for MLA, the KDA state
-  all-gather); long-context runs depend on it.
+  all-gather), as the climb's traces show it. Their sizes match within 25%
+  at 64K / 256K; at CP 8 the KDA state all-gather also absorbs skew between
+  CP ranks (0.9 s at 64K vs the model's 0.2 s), and at 1M (no CUDA graphs)
+  the all-to-alls took 2.2 s vs 0.6 s.
 - **Save policies**: full remat, attention-only recompute (with
-  `dense_keep`, the share of dense linears saved), or none; per-layer
-  overrides are not modeled. Keeping DistMoE intermediates (slot factor
-  0.3) measured -2% at 4K where the model predicts +4%.
+  `dense_keep`, the share of dense linears saved), dense-only recompute
+  (core attention saved) or none, per layer (`StepConfig.layer_policy`) in
+  the latency model. The memory fit still picks one setting for all layers,
+  and outside the post's configs its estimates are off by tens of GiB both
+  ways (it does not know the climb's levers: DistMoE's saved state
+  offloaded, MLA core attention saved or offloaded per layer). Keeping
+  DistMoE intermediates (slot factor 0.3) measured -2% at 4K where the
+  model predicts +4%.
 - **PP overhead**: the event simulation is ideal; `pp_chunk_overhead_s`
   (cluster file) adds the exposed PP send / receive time per microbatch per
   chunk measured in traces (3.9 ms with 32 hardware queues and the P2P
@@ -165,11 +189,16 @@ python -m torchtitan.experiments.training_playbook.examples.deepseek_v3.explore 
   `StepConfig.layer_split` takes a balanced one.
 - **Not modeled**: fused collective-matmul TP (pytorch/torchtitan#6493; today's async TP is
   modeled), DistMoE routing imbalance, CPU-side gaps.
-- **Offload** is assumed hidden behind compute; the measured 8K best run
-  dropped activation offload because it was slower.
+- **Offload**: each chunk's last layer is not offloaded by default (its
+  reload would have nothing to hide behind; `offload_last` overrides). The
+  copies cross the host link (`host_link_GBps`) behind the neighbouring
+  layer's forward / backward and are exposed when that is too short;
+  `offload_prefetch="microbatch"` models a PP schedule that prefetches
+  behind other microbatches instead (not in TorchTitan today). Offloaded
+  bytes per token per layer come from the 64K trace whatever is offloaded.
 - **ZeRO-1 without PP** (the post's ZeRO-1 + EP 128 rows) is not something
   TorchTitan runs; the search leaves it out.
-- **Absolute step times**: 8-28% optimistic on the GB200 runs; -15% to +10%
-  on the 512-GB300 runs (median -5%). Runtime stalls (8 hardware queues,
+- **Absolute step times**: 8-28% optimistic on the GB200 runs; -15% to +7%
+  on the 512-GB300 runs (median -7%). Runtime stalls (8 hardware queues,
   chained PP receive kernels), Flex attention and rank skew are outside the
   model; the ranking is what the model is for.

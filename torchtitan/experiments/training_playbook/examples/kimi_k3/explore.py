@@ -46,10 +46,8 @@ def nearest_context(seq_len: int) -> str:
 def explore(gpus, seq_len, global_tokens, *, cluster="gb300", estimate_only=False,
             dense_precision="bf16", rk=None):  # fmt: skip
     rk = rk or KimiK3Ranking(cluster)
-    if dense_precision != "bf16":
-        rk.costs = KimiK3Costs(
-            rk.fit.params, rk.cluster, dense_precision=dense_precision
-        )
+    rk.costs = KimiK3Costs(rk.fit.params, rk.cluster, dense_precision=dense_precision,
+                           climb_traces=True)  # fmt: skip
     rk.model = StepModel(rk.costs, rk.fit.params, rk.cluster,
                          chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
     budget = rk.cluster.hbm_bytes
@@ -75,8 +73,10 @@ def explore(gpus, seq_len, global_tokens, *, cluster="gb300", estimate_only=Fals
         num_layers=rk.costs.num_layers,
         num_experts=896,
         nvlink_domain=rk.cluster.nvlink_domain,
-        # KDA's CP kernel was measured up to CP 4
-        cp_degrees=(1, 2, 4),
+        # KDA under CP: measured at CP 2 and 4, and in the climb's traces at
+        # CP 8 to 32; CP x TP stays inside an NVLink domain
+        cp_degrees=(1, 2, 4, 8, 16, 32),
+        max_split=min(32, rk.cluster.nvlink_domain),
     )
     return search(cands, fit=fit, step=step)
 
