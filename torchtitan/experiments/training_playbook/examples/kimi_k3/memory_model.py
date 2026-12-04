@@ -115,6 +115,10 @@ class MemConfig:
     chunk_last_gpu: bool = False
     moe_path: Literal["dist_moe", "a2a"] = "dist_moe"
     moe_state: Literal["gpu", "host"] = "gpu"
+    # Dist-MoE routing-pointer tables sized by receive capacity (a pending Dist-MoE fix)
+    # instead of the topology worst case (what the climb ran).
+    moe_capacity_ptrs: bool = False
+    moe_scratch_factor: float = 1.0
     dense_mxfp8: bool = True
     cuda_graphs: bool = True
     # Ulysses CP for MLA (its all-to-all buffers are saved with core attention).
@@ -253,6 +257,22 @@ def layer_bpt(c: MemConfig, i: int, *, last_in_chunk: bool) -> tuple[float, floa
     return gpu, host
 
 
+# Dist-MoE saves three int64 routing-pointer tables per MoE layer. Sized for the
+# topology worst case they hold EP x local experts = 896 entries per token
+# (doc line 2147: 3 x 224 MiB at 32K tokens); sized by receive capacity
+# (a pending Dist-MoE fix), top_k x scratch factor entries.
+_PTR_TABLES_WORST_BPT = 3 * 896 * 8
+TOP_K = 16
+
+
+def _moe_state_bpt(c: MemConfig, k: Coeffs) -> float:
+    if not c.moe_capacity_ptrs:
+        return k.moe_state_bpt
+    return (
+        k.moe_state_bpt - _PTR_TABLES_WORST_BPT + 3 * TOP_K * c.moe_scratch_factor * 8
+    )
+
+
 def chunk_bytes(c: MemConfig, layers: list[int], k: Coeffs) -> tuple[float, float]:
     """(GPU, host) bytes one microbatch of this chunk keeps."""
     t = c.local_tokens
@@ -265,7 +285,7 @@ def chunk_bytes(c: MemConfig, layers: list[int], k: Coeffs) -> tuple[float, floa
         # Dist-MoE saves its inputs through autograd and opts out of block
         # recompute; the all-to-all path's routed experts follow the layer's
         # remat (full remat in every a2a run of the climb).
-        moe = 0 if i == 0 or c.moe_path != "dist_moe" else k.moe_state_bpt * t
+        moe = 0 if i == 0 or c.moe_path != "dist_moe" else _moe_state_bpt(c, k) * t
         if c.moe_state == "gpu":
             gpu += moe
         else:
