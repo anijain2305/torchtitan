@@ -67,19 +67,34 @@ r8 = lambda *v: dict(enumerate(v))
 # ---- 4K / 8K PP8 (16.78M tokens/update)
 run(
     "4K main PP8 full",
-    MemConfig(seq_len=4096, global_tokens=T // 2, pp=8, dense_mxfp8=False, layers=None),
+    MemConfig(
+        moe_capacity_ptrs=False,
+        seq_len=4096,
+        global_tokens=T // 2,
+        pp=8,
+        dense_mxfp8=False,
+        layers=None,
+    ),
     r8(162.4, 151.8, 148.8, 145.6, 141.6, 137.1, 132.4, 131.7),
     fit=False,
 )
 run(
     "8K main PP8 full",
-    MemConfig(seq_len=8192, global_tokens=T // 2, pp=8, dense_mxfp8=False, layers=None),
+    MemConfig(
+        moe_capacity_ptrs=False,
+        seq_len=8192,
+        global_tokens=T // 2,
+        pp=8,
+        dense_mxfp8=False,
+        layers=None,
+    ),
     r8(198.4, 190.8, 184.7, 178.0, 170.9, 162.1, 152.8, 144.8),
     fit=False,
 )
 run(
     "4K PP8v2 saveffn bf16",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=4096,
         global_tokens=T // 2,
         pp=8,
@@ -92,6 +107,7 @@ run(
 run(
     "4K PP8v2 offp saveffn mx",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=4096,
         global_tokens=T // 2,
         pp=8,
@@ -103,6 +119,7 @@ run(
 run(
     "4K PP8v4 offp saveffn bf16",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=4096,
         global_tokens=T // 2,
         pp=8,
@@ -114,18 +131,33 @@ run(
 )
 run(
     "8K PP8v2 saveffn mx",
-    MemConfig(seq_len=8192, global_tokens=T // 2, pp=8, v=2, layers=pol(ffn="gpu")),
+    MemConfig(
+        moe_capacity_ptrs=False,
+        seq_len=8192,
+        global_tokens=T // 2,
+        pp=8,
+        v=2,
+        layers=pol(ffn="gpu"),
+    ),
     r8(243.0, 233.8, 228.3, 215.5, 211.9, 197.9, 192.0, 165.2),
 )
 run(
     "8K PP8v4 saveffn mx (OOM)",
-    MemConfig(seq_len=8192, global_tokens=T // 2, pp=8, v=4, layers=pol(ffn="gpu")),
+    MemConfig(
+        moe_capacity_ptrs=False,
+        seq_len=8192,
+        global_tokens=T // 2,
+        pp=8,
+        v=4,
+        layers=pol(ffn="gpu"),
+    ),
     {0: 236.0 + 12.0},
     fit=False,
 )
 run(
     "4K PP8v2 late savecore",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=4096,
         global_tokens=T // 2,
         pp=8,
@@ -138,7 +170,12 @@ run(
 run(
     "4K PP4v2 off proj+ffn",
     MemConfig(
-        seq_len=4096, global_tokens=T, pp=4, v=2, layers=pol(proj="host", ffn="host")
+        moe_capacity_ptrs=False,
+        seq_len=4096,
+        global_tokens=T,
+        pp=4,
+        v=2,
+        layers=pol(proj="host", ffn="host"),
     ),
     r8(225.5, 222.1, 216.2, 201.7),
 )
@@ -146,6 +183,7 @@ lasts4 = split_from_lasts([10, 22, 34, 46, 58, 70, 82, 92])
 run(
     "4K PP4v2 lastgpu savecore",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=4096,
         global_tokens=T,
         pp=4,
@@ -160,6 +198,7 @@ run(
 run(
     "16K PP4v2 CP4",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
         pp=4,
@@ -174,6 +213,7 @@ kda_r = KDA
 run(
     "16K PP1 B",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
         moe_state="host",
@@ -192,6 +232,7 @@ run(
 run(
     "16K PP1 kda40",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
         moe_state="host",
@@ -209,6 +250,7 @@ run(
 run(
     "16K PP1 kda45",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
         moe_state="host",
@@ -229,6 +271,7 @@ split_a = (12,) * 7 + (9,)
 run(
     "64K PP4v2 CP16 A",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=65536,
         global_tokens=T,
         pp=4,
@@ -244,6 +287,7 @@ split_c = (6,) * 15 + (3,)
 run(
     "64K PP8v2 CP8 C2b",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=65536,
         global_tokens=T,
         pp=8,
@@ -260,6 +304,7 @@ cand_mla = [15, 59, 63, 19, 67, 27, 71, 75, 31, 79, 39, 43]
 run(
     "64K PP8v2 CP8 best",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=65536,
         global_tokens=T,
         pp=8,
@@ -278,6 +323,7 @@ run(
 run(
     "256K PP1 CP32 A",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=262144,
         global_tokens=T,
         cp=32,
@@ -289,6 +335,7 @@ run(
 run(
     "256K PP1 CP16 B",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=262144,
         global_tokens=T,
         cp=16,
@@ -312,7 +359,12 @@ best1m = [
 run(
     "256K PP1 CP8 D",
     MemConfig(
-        seq_len=262144, global_tokens=T, cp=8, moe_state="host", layers=pol(over=best1m)
+        moe_capacity_ptrs=False,
+        seq_len=262144,
+        global_tokens=T,
+        cp=8,
+        moe_state="host",
+        layers=pol(over=best1m),
     ),
     {0: 216.0},
 )
@@ -320,6 +372,7 @@ run(
 run(
     "1M D2 a2a full",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         cp=32,
@@ -332,6 +385,7 @@ run(
 run(
     "1M a2a savemla4",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         cp=32,
@@ -344,6 +398,7 @@ run(
 run(
     "1M a2a offmla19",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         cp=32,
@@ -361,6 +416,7 @@ run(
 run(
     "1M a2a TP2 CP16 savemla4",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         cp=16,
@@ -374,6 +430,7 @@ run(
 run(
     "1M dist best",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         cp=32,
@@ -386,6 +443,7 @@ run(
 run(
     "1M megatron TP4 PP4 eager",
     MemConfig(
+        moe_capacity_ptrs=False,
         seq_len=2**20,
         global_tokens=T,
         pp=4,

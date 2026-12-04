@@ -115,9 +115,10 @@ class MemConfig:
     chunk_last_gpu: bool = False
     moe_path: Literal["dist_moe", "a2a"] = "dist_moe"
     moe_state: Literal["gpu", "host"] = "gpu"
-    # Dist-MoE routing-pointer tables sized by receive capacity (a pending Dist-MoE fix)
-    # instead of the topology worst case (what the climb ran).
-    moe_capacity_ptrs: bool = False
+    # Dist-MoE routing-pointer tables sized by receive capacity (a pending Dist-MoE fix),
+    # as the post assumes (its Dist-MoE inputs are the latent token input
+    # alone); False: sized for the topology worst case, as the climb ran.
+    moe_capacity_ptrs: bool = True
     moe_scratch_factor: float = 1.0
     dense_mxfp8: bool = True
     cuda_graphs: bool = True
