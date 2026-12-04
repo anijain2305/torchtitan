@@ -340,15 +340,15 @@ class KimiK3Costs:
         r_dense = self.k_dense * fwd_d
         r_attn = at_f + self.attn_rest_per_tok * c.local_tokens
         r_dm = self.k_dm * ex_f
-        dense_saved = 0.0 if c.remat == "full" else c.dense_keep * r_dense
-        save = (dense_saved + (r_attn if c.remat == "none" else 0.0)
+        dense_saved = 0.0 if c.remat in ("full", "dense") else c.dense_keep * r_dense
+        save = (dense_saved + (r_attn if c.remat in ("none", "dense") else 0.0)
                 + c.moe_keep * r_dm)  # fmt: skip
         off = self.offload_per_tok * c.local_tokens if c.offload else 0.0
         out["bwd"] += off / 2 - save
         out["fwd"] += off / 2
         out["dense_bwd"] -= dense_saved
         out["recompute"] = (r_dense - dense_saved
-                            + (r_attn if c.remat != "none" else 0.0)
+                            + (r_attn if c.remat in ("full", "attn") else 0.0)
                             + (1 - c.moe_keep) * r_dm)  # fmt: skip
         out["offload"] = off
         return {k: x * c.compute_scale for k, x in out.items()}

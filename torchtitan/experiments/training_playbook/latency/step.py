@@ -44,7 +44,7 @@ from torchtitan.experiments.training_playbook.latency.pipeline import (
 )
 from torchtitan.experiments.training_playbook.memory.params import ParamRecord
 
-Remat = Literal["full", "attn", "none"]
+Remat = Literal["full", "attn", "dense", "none"]
 
 
 @dataclass(frozen=True)
@@ -71,7 +71,8 @@ class StepConfig:
         rows: Sequences per microbatch.
         expert_precision: Routed experts' GEMMs.
         prefetch: FSDP prefetches the next layer's all-gather in backward.
-        remat: "full", "attn" (only attention replays) or "none".
+        remat: "full", "attn" (only attention replays), "dense" (only the
+            dense linears replay: core attention saved) or "none".
         moe_keep: Share of MoE layers whose MoE kernel keeps its
             intermediates (the rest recompute them).
         dense_keep: Without full remat, the share of the dense layers'
@@ -152,6 +153,8 @@ class StepConfig:
             raise ValueError(f"fewer than one microbatch per pipeline: {self}")
         if self.layer_split is not None and len(self.layer_split) != self.pp * self.v:
             raise ValueError(f"layer_split needs pp * v = {self.pp * self.v} entries")
+        if self.remat not in ("full", "attn", "dense", "none"):
+            raise ValueError(f"unknown remat {self.remat!r}")
         if self.offload_prefetch not in ("layer", "microbatch"):
             raise ValueError(f"unknown offload_prefetch {self.offload_prefetch!r}")
 
@@ -410,8 +413,8 @@ class StepModel:
             out["exposed_ep"] += cm["ep"]
             # TP's collectives sit in the dense layers (replayed under full
             # remat), CP's around attention (replayed whenever attention is)
-            n_tp = 3 if ci.remat == "full" else 2
-            n_cp = 2 if ci.remat == "none" else 3
+            n_tp = 3 if ci.remat in ("full", "dense") else 2
+            n_cp = 2 if ci.remat in ("none", "dense") else 3
             if c.async_tp:
                 # four equal collectives per pass; async TP overlaps three with
                 # their GEMMs, the gather before attention stays exposed
@@ -423,7 +426,7 @@ class StepModel:
                 )
                 # the attention input's gather is recomputed instead of kept,
                 # unless full remat replays the layer anyway
-                regather = q if ci.remat != "full" else 0.0
+                regather = q if ci.remat not in ("full", "dense") else 0.0
                 out["exposed_tp"] += n_tp * q + regather + e
                 out["penalty_tpcp"] += p + x
             else:

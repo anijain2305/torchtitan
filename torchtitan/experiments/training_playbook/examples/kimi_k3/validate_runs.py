@@ -41,7 +41,11 @@ from torchtitan.experiments.training_playbook.examples.kimi_k3.explore import (
     nearest_context,
 )
 from torchtitan.experiments.training_playbook.examples.kimi_k3.rank import KimiK3Ranking
-from torchtitan.experiments.training_playbook.latency.step import StepConfig, StepModel
+from torchtitan.experiments.training_playbook.latency.step import (
+    LayerPolicy,
+    StepConfig,
+    StepModel,
+)
 from torchtitan.experiments.training_playbook.validate import report, RunComparison
 
 GPUS, K = 512, 1024
@@ -110,13 +114,17 @@ PRE_FIX_CHUNK_OVERHEAD_S = (
 )
 
 
-def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:
+def _models(rk: KimiK3Ranking) -> dict:
     params, cluster = rk.fit.params, rk.cluster
     costs = {p: KimiK3Costs(params, cluster, dense_precision=p, climb_traces=True)
              for p in (B, MX, LX)}  # fmt: skip
     overhead = {"pre": PRE_FIX_CHUNK_OVERHEAD_S, "post": cluster.pp_chunk_overhead_s}
-    models = {(p, r): StepModel(costs[p], params, cluster, chunk_overhead_s=o)
-              for p in costs for r, o in overhead.items()}  # fmt: skip
+    return {(p, r): StepModel(costs[p], params, cluster, chunk_overhead_s=o)
+            for p in costs for r, o in overhead.items()}  # fmt: skip
+
+
+def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:
+    models = _models(rk)
     out = []
     for (grp, name, seq, tok, pp, v, cp, tp, rows, remat, dense_keep, offload,
          moe_keep, dense, experts, runtime, split, tps) in GB300_RUNS:  # fmt: skip
@@ -129,6 +137,79 @@ def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:
         step = models[(dense, runtime)].step(c)["step"]
         out.append((grp, RunComparison(name, tok / GPUS / tps, step)))
     return out
+
+
+_MLA = sorted(set(range(3, 92, 4)) | {92})
+_KDA = [i for i in range(93) if i not in _MLA]
+
+
+def _policy(default: LayerPolicy | None, over: dict) -> tuple:
+    return tuple(over.get(i, default) for i in range(93))
+
+
+def _kda_saved(n: int) -> tuple:
+    """16K PP1: the last n KDA layers keep their projections on GPU, the other
+    KDA layers recompute them (feed-forward saved and offloaded); MLA layers
+    save and offload their projections."""
+    over = {i: LayerPolicy("attn", 1.0, True) for i in _MLA}
+    over |= {i: LayerPolicy("attn", 1.0, False) if i in _KDA[-n:]
+             else LayerPolicy("attn", 0.3, True) for i in _KDA}  # fmt: skip
+    return _policy(None, over)
+
+
+def _mla_1m(n_offloaded: int) -> tuple:
+    """1M full remat with MLA core attention saved on 4 MLA layers; then layer
+    92 saved and core attention offloaded on n more MLA layers."""
+    over = {i: LayerPolicy("dense") for i in _MLA[-5:-1]}
+    if n_offloaded:
+        over[92] = LayerPolicy("none")
+        rest = [i for i in _MLA if i not in over]
+        over |= {i: LayerPolicy("dense", 1.0, True) for i in rest[-n_offloaded:]}
+    return _policy(LayerPolicy("full"), over)
+
+
+_64K = dict(seq_len=64 * K, pp=8, v=2, cp=8, remat=A, dense_keep=0.7, offload=True,
+            layer_split=_MLA_BALANCED)  # fmt: skip
+_64K_SAVED = {15, 59, 63, 19, 67, 27, 71, 75, 31, 79, 39, 43}  # stages 2-7's MLA blocks
+_1M = dict(seq_len=1024 * K, cp=32, expert_precision=B)
+_4K = dict(seq_len=4 * K, pp=4, v=2, remat=A, offload=True)
+# the 4K run's last layer of each chunk (PP 4, v = 2, even split)
+_4K_CHUNK_LAST = {11, 23, 35, 46, 58, 70, 82, 92}
+# Policy-only steps of the climb (same layout): name, (dense precision,
+# runtime, config) before and after, measured tokens/s/GPU before and after
+POLICY_STEPS = [
+    ("16K PP1: 10 more KDA layers' projections on GPU (KDA-40)",
+     (LX, "post", dict(seq_len=16 * K, layer_policy=_kda_saved(30))),
+     (LX, "post", dict(seq_len=16 * K, layer_policy=_kda_saved(40))), 1615, 1664),
+    ("16K PP1: 5 more (KDA-45)", (LX, "post", dict(seq_len=16 * K, layer_policy=_kda_saved(40))),
+     (LX, "post", dict(seq_len=16 * K, layer_policy=_kda_saved(45))), 1664, 1661),
+    ("64K PP8: latent MXFP8 + MLA core saved on stages 2-7", (MX, "post", _64K),
+     (LX, "post", dict(_64K, layer_policy=_policy(None, {
+         i: LayerPolicy(N if i in _64K_SAVED else A, 0.7, True) for i in range(93)}))), 1329, 1394),
+    ("1M PP1: layer 92 saved, MLA core offloaded on 10 layers", (B, "post", dict(_1M, layer_policy=_mla_1m(0))),
+     (B, "post", dict(_1M, layer_policy=_mla_1m(10))), 294, 316),
+    ("1M PP1: MLA core offloaded on all 19", (B, "post", dict(_1M, layer_policy=_mla_1m(10))),
+     (B, "post", dict(_1M, layer_policy=_mla_1m(19))), 316, 336),
+    ("4K PP4: chunk-last layers on GPU + core saved on 79-92", (MX, "pre", dict(_4K, offload_last=True)),
+     (MX, "pre", dict(_4K, layer_policy=_policy(None, {
+         i: LayerPolicy(N if i >= 79 else A, 1.0, i not in _4K_CHUNK_LAST) for i in range(93)}))), 1786, 1816),
+]  # fmt: skip
+
+
+def policy_steps(rk: KimiK3Ranking) -> list[tuple[str, float, float]]:
+    """(name, measured gain, model gain) of each policy-only climb step."""
+    models = _models(rk)
+
+    def step(dense, runtime, kw):
+        scale = rk.compute_scale(
+            nearest_context(kw["seq_len"]), min(kw.get("cp", 1), 4), 1
+        )
+        c = StepConfig(num_gpus=GPUS, global_tokens=T33, ep=64, async_tp=True,
+                       compute_scale=scale, **kw)  # fmt: skip
+        return models[(dense, runtime)].step(c)["step"]
+
+    return [(name, after / before - 1, step(*a) / step(*b) - 1)
+            for name, a, b, before, after in POLICY_STEPS]  # fmt: skip
 
 
 def main() -> int:
@@ -164,6 +245,10 @@ def main() -> int:
     err = sorted(r.error for _, r in rows)
     print(f"\nall {len(rows)} GB300 runs: model error {err[0]:+.0%} to {err[-1]:+.0%}, "
           f"median {err[len(err) // 2]:+.0%}")  # fmt: skip
+    print("\nGB300 policy-only climb steps (same layout): throughput gain")
+    print(f"{'step':<60} {'measured':>9} {'model':>7}")
+    for name, meas, model in policy_steps(rk):
+        print(f"{name:<60} {meas:+9.1%} {model:+7.1%}")
     return 0
 
 
