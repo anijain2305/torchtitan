@@ -271,6 +271,24 @@ sections' changes, then one regeneration of the figures.
   and scratch factor 1.0; the post sizes scratch for imbalance 4.
 - Change: replace the buffer buy-back with per-layer buy-back (3.3); add
   "offload Dist-MoE saved state" as a greedy step.
+- Mechanics (checked 2026-12-04): Dist-MoE's mandatory saved state (3 int64
+  routing-pointer tables + the latent token input) goes through autograd's
+  `save_for_backward`, so the saved-tensor-hook offloader can move it. The
+  climb did, numerics unverified. The annex (activation slots, scratch,
+  symmetric buffers) is a preallocated arena that hooks never see, so it can't
+  be offloaded. The 1M problem: 94 GiB of saved inputs + the 41 GiB arena didn't
+  fit HBM, and offloading everything else blew the host limit; offloading
+  exactly the Dist-MoE state + recomputing 6 MLA layers fit both budgets.
+- A pending Dist-MoE fix (accepted, not landed) sizes the
+  routing tables by receive capacity instead of the topology worst case:
+  3 x 896 x 8 B -> 3 x top_k x scratch factor x 8 B per token (56x at factor
+  1.0). Saved state 28.7 -> 7.5 KB/token/layer. Memory model option
+  `moe_capacity_ptrs` (playbook d4637b8ee). Effect at the climb's bests:
+  4K PP4 -8.5 GiB HBM (worst rank), 64K PP8 -17.6 GiB, 16K PP1 -30 GiB host,
+  1M PP1 -59 GiB host (1M was host-bound). Keeping the state on GPU at PP1
+  still doesn't fit (16K 264, 1M 271 GiB). The fit's Dist-MoE state carries
+  ~12 KB/token beyond the probe's tables + latent input, unexplained. Needs
+  to reach GitHub dist_moe for TorchTitan.
 
 ### 3.3 Policies should be per layer, not uniform [proposed] (must change)
 
