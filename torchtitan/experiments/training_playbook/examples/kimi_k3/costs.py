@@ -348,7 +348,12 @@ class KimiK3Costs:
         dense_saved = 0.0 if c.remat in ("full", "dense") else c.dense_keep * r_dense
         save = (dense_saved + (r_attn if c.remat in ("none", "dense") else 0.0)
                 + c.moe_keep * r_dm)  # fmt: skip
-        off = self.offload_per_tok * c.local_tokens if c.offload else 0.0
+        # the calibrated slowdown, per byte for layers that offload more or less
+        # than the calibration's attention projections + feed-forward
+        scale = (
+            1.0 if c.offload_bpt is None else c.offload_bpt / OFFLOAD_BYTES_PER_TOKEN
+        )
+        off = self.offload_per_tok * c.local_tokens * scale if c.offload else 0.0
         out["bwd"] += off / 2 - save
         out["fwd"] += off / 2
         out["dense_bwd"] -= dense_saved
@@ -393,7 +398,10 @@ class KimiK3Costs:
 
     def offload_bytes(self, c: StepConfig, i: int) -> float:
         # the post's model takes the copies as hidden
-        return OFFLOAD_BYTES_PER_TOKEN * c.local_tokens if self.climb_traces else 0.0
+        if not self.climb_traces:
+            return 0.0
+        bpt = OFFLOAD_BYTES_PER_TOKEN if c.offload_bpt is None else c.offload_bpt
+        return bpt * c.local_tokens
 
     # ------------------------------------------------------------ memory-bound
     def nonmatmul_bytes(

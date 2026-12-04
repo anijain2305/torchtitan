@@ -82,11 +82,14 @@ Where = Literal["gpu", "host", "recompute"]
 @dataclass(frozen=True)
 class LayerKeep:
     """Where one layer's saved regions live: kept on GPU, offloaded to host, or
-    recomputed. The block input is always kept; the default is full remat."""
+    recomputed. The block input is always kept; the default is full remat.
+    ``moe``: Dist-MoE's mandatory saved state (autograd-saved, so the offloader
+    can move it; it can't be recomputed)."""
 
     core: Where = "recompute"
     proj: Where = "recompute"
     ffn: Where = "recompute"
+    moe: Literal["gpu", "host"] = "gpu"
 
 
 FULL = LayerKeep()
@@ -114,7 +117,6 @@ class MemConfig:
     # its "chunk-last blocks on GPU" fix).
     chunk_last_gpu: bool = False
     moe_path: Literal["dist_moe", "a2a"] = "dist_moe"
-    moe_state: Literal["gpu", "host"] = "gpu"
     # Dist-MoE routing-pointer tables sized by receive capacity (a pending fix),
     # as the post assumes (its Dist-MoE inputs are the latent token input
     # alone); False: sized for the topology worst case, as the climb ran.
@@ -182,18 +184,20 @@ def _ops(pp: int, v: int, nmb: int, rank: int):
 
 
 @functools.cache
-def live_at_peak(pp: int, v: int, nmb: int, rank: int, weights: tuple[float, ...]):
-    """Chunk -> live microbatches at the moment rank ``rank`` holds the most
-    bytes, ``weights[s]`` being chunk s's bytes per microbatch (virtual stage
-    index s = local index * pp + rank)."""
+def live_sets(
+    pp: int, v: int, nmb: int, rank: int
+) -> tuple[tuple[tuple[int, int], ...], ...]:
+    """Every distinct set of live chunk-microbatches rank ``rank`` passes
+    through in the schedule, as ((virtual stage, count), ...) tuples (virtual
+    stage index s = local index * pp + rank)."""
     if pp == 1:
-        return {0: 1}
+        return (((0, 1),),)
     if v == 1:
-        return {rank: min(pp - rank, nmb)}
+        return (((rank, min(pp - rank, nmb)),),)
     from torch.distributed.pipelining.schedules import _ComputationType
 
     live: dict[tuple[int, int], None] = {}
-    best, best_set = -1.0, {}
+    seen: dict[tuple[tuple[int, int], ...], None] = {}
     for a in _ops(pp, v, nmb, rank):
         if a is None:
             continue
@@ -202,10 +206,19 @@ def live_at_peak(pp: int, v: int, nmb: int, rank: int, weights: tuple[float, ...
             live[key] = None
         else:
             live.pop(key, None)
-        w = sum(weights[s] for s, _ in live)
-        if w > best:
-            best, best_set = w, dict(Counter(s for s, _ in live))
-    return best_set
+        seen[tuple(sorted(Counter(s for s, _ in live).items()))] = None
+    # drop sets another set dominates (no more of any chunk), keep the rest
+    sets = list(seen)
+    dom = lambda a, b: a != b and all(dict(b).get(s, 0) >= n for s, n in a)
+    return tuple(x for x in sets if not any(dom(x, y) for y in sets))
+
+
+def live_at_peak(pp: int, v: int, nmb: int, rank: int, weights: tuple[float, ...]):
+    """Chunk -> live microbatches at the moment rank ``rank`` holds the most
+    bytes, ``weights[s]`` being chunk s's bytes per microbatch."""
+    best = max(live_sets(pp, v, nmb, rank),
+               key=lambda m: sum(n * weights[s] for s, n in m))  # fmt: skip
+    return dict(best)
 
 
 def chunks(c: MemConfig) -> list[list[int]]:
@@ -287,7 +300,7 @@ def chunk_bytes(c: MemConfig, layers: list[int], k: Coeffs) -> tuple[float, floa
         # recompute; the all-to-all path's routed experts follow the layer's
         # remat (full remat in every a2a run of the climb).
         moe = 0 if i == 0 or c.moe_path != "dist_moe" else _moe_state_bpt(c, k) * t
-        if c.moe_state == "gpu":
+        if c.keep(i).moe == "gpu":
             gpu += moe
         else:
             host += moe

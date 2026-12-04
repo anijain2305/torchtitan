@@ -54,6 +54,8 @@ class LayerPolicy:
     remat: Remat
     dense_keep: float = 1.0
     offload: bool = False
+    # Bytes per token the layer offloads (None: the cost model's default).
+    offload_bpt: float | None = None
 
 
 @dataclass(frozen=True)
@@ -83,6 +85,8 @@ class StepConfig:
             last of each pipeline chunk, whose reload nothing could hide,
             unless ``offload_last``).
         offload_last: Offload the chunk's last layer too.
+        offload_bpt: Bytes per token one layer offloads (None: the cost
+            model's default for the attention projections + feed-forward).
         offload_prefetch: When reloads start: "layer" (TorchTitan: behind
             the next layer's backward in the same chunk, so the chunk's last
             layer cannot hide its reload) or "microbatch" (behind the other
@@ -114,6 +118,7 @@ class StepConfig:
     dense_keep: float = 1.0
     offload: bool = False
     offload_last: bool = False
+    offload_bpt: float | None = None
     offload_prefetch: Literal["layer", "microbatch"] = "layer"
     layer_policy: tuple[LayerPolicy, ...] | None = None
     zero1: bool = False
@@ -342,6 +347,7 @@ class StepModel:
                     cache.clear()
                 cache[key] = _replace(c, remat=pol.remat, dense_keep=pol.dense_keep,
                                       offload=pol.offload, offload_last=True,
+                                      offload_bpt=pol.offload_bpt,
                                       layer_policy=None)  # fmt: skip
             out.append(cache[key])
         return out

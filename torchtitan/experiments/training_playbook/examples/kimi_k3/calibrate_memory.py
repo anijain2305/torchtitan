@@ -36,12 +36,12 @@ KDA = [i for i in range(N) if i not in MLA_LAYERS]
 MLA = sorted(MLA_LAYERS)
 
 
-def pol(proj="recompute", ffn="recompute", core="recompute", over=None):
-    base = LayerKeep(core=core, proj=proj, ffn=ffn)
+def pol(proj="recompute", ffn="recompute", core="recompute", moe="gpu", over=None):
+    base = LayerKeep(core=core, proj=proj, ffn=ffn, moe=moe)
     out = [base] * N
     for layers, kw in over or []:
         for i in layers:
-            d = dict(core=out[i].core, proj=out[i].proj, ffn=out[i].ffn)
+            d = dict(core=out[i].core, proj=out[i].proj, ffn=out[i].ffn, moe=out[i].moe)
             d.update(kw)
             out[i] = LayerKeep(**d)
     return tuple(out)
@@ -216,15 +216,15 @@ run(
         moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
-        moe_state="host",
         ulysses=False,
         layers=pol(
+            moe="host",
             over=[
                 (MLA, dict(proj="host")),
                 (kda_r[:27], {}),
                 (kda_r[27:39], dict(proj="host")),
                 (kda_r[39:], dict(proj="gpu")),
-            ]
+            ],
         ),
     ),
     {0: 209.7},
@@ -235,14 +235,14 @@ run(
         moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
-        moe_state="host",
         ulysses=False,
         layers=pol(
+            moe="host",
             over=[
                 (MLA, dict(proj="host")),
                 (kda_r[17:29], dict(proj="host")),
                 (kda_r[29:], dict(proj="gpu")),
-            ]
+            ],
         ),
     ),
     {0: 230.8},
@@ -253,14 +253,14 @@ run(
         moe_capacity_ptrs=False,
         seq_len=16384,
         global_tokens=T,
-        moe_state="host",
         ulysses=False,
         layers=pol(
+            moe="host",
             over=[
                 (MLA, dict(proj="host")),
                 (kda_r[12:24], dict(proj="host")),
                 (kda_r[24:], dict(proj="gpu")),
-            ]
+            ],
         ),
     ),
     {0: 240.0},
@@ -327,8 +327,7 @@ run(
         seq_len=262144,
         global_tokens=T,
         cp=32,
-        moe_state="host",
-        layers=pol(over=[(MLA, dict(core="gpu"))]),
+        layers=pol(moe="host", over=[(MLA, dict(core="gpu"))]),
     ),
     {0: 141.2},
 )
@@ -339,8 +338,10 @@ run(
         seq_len=262144,
         global_tokens=T,
         cp=16,
-        moe_state="host",
-        layers=pol(over=[(MLA[:12], dict(core="host")), (MLA[12:], dict(core="gpu"))]),
+        layers=pol(
+            moe="host",
+            over=[(MLA[:12], dict(core="host")), (MLA[12:], dict(core="gpu"))],
+        ),
     ),
     {0: 170.8},
 )
@@ -363,8 +364,7 @@ run(
         seq_len=262144,
         global_tokens=T,
         cp=8,
-        moe_state="host",
-        layers=pol(over=best1m),
+        layers=pol(moe="host", over=best1m),
     ),
     {0: 216.0},
 )
@@ -434,9 +434,8 @@ run(
         seq_len=2**20,
         global_tokens=T,
         cp=32,
-        moe_state="host",
         cuda_graphs=False,
-        layers=pol(over=best1m),
+        layers=pol(moe="host", over=best1m),
     ),
     {0: 216.1},
 )
@@ -478,10 +477,11 @@ def points(k):
                 c.pp, c.v, c.num_microbatches, rr, tuple(round(g) for g, _ in per)
             )
             moe_live = (
-                sum(n * sum(1 for i in ch[s] if i > 0) for s, n in live.items()) * t
-                if (c.moe_path == "dist_moe" and c.moe_state == "gpu")
+                sum(n * sum(1 for i in ch[s] if i > 0 and c.keep(i).moe == "gpu")
+                    for s, n in live.items()) * t
+                if c.moe_path == "dist_moe"
                 else 0.0
-            )
+            )  # fmt: skip
             known = (
                 p["weights"] + p["activations"] - k.moe_state_bpt * moe_live + p["loss"]
             )
