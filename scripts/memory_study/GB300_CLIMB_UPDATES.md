@@ -114,6 +114,23 @@ sections' changes, then one regeneration of the figures.
   38 GiB reserve, then a "<= 240 GiB" rule after the 4K OOMs.
 - So PyTorch's real ceiling is about 229-257 GiB. The post and the playbook use
   288e9 bytes (268 GiB) as the budget: 10-40 GiB too generous.
+- Where the non-PyTorch memory goes (measured 2026-12-04, the NCCL memory probes (scripts/memory_study/nccl_memory)): NCCL
+  P2P connection buffers in HBM. GB300 NVLink peers get 32 channels each
+  (`ncclTopoGetNchannels`: 2 x 18 links, capped at 32), and NCCL only lowers
+  that when a communicator spans more than one NVLink domain. On 4 GPUs:
+  - ~1.0 GiB of ring/tree buffers per communicator;
+  - ~0.38 GiB per all-to-all peer;
+  - 0.7 GiB CUDA context;
+  - CUDA graph capture adds ~0.
+  Predicted for the climb: EP64 a2a ~24 GiB + CP32 Ulysses ~12 GiB + rings
+  ~5-8 GiB, which matches the measured ~48 GiB at 1M D2. The mechanism is known
+  (an internal GB200 study: NCCL_MAX_NCHANNELS=8 freed 23 GB);
+  its share of the climb's budget was not.
+- Lever: per-group `ProcessGroupNCCL.Options().config.max_ctas` (8: 1.91 ->
+  0.43 GiB per communicator, but a2a 413 -> 130 GB/s on 4 ranks). Cap the
+  groups off the critical path. Bandwidth at 31-63 peers is untested.
+- Model: non-PyTorch = 0.7 + ~1.0 x communicators + 0.38 x NVLink all-to-all
+  peers (GiB), instead of one constant.
 - Change: add a fixed-overhead row (non-PyTorch memory) to the weight tables,
   and carry the smaller budget into section 3's fits. "About 200 GB left
   for activations" under FSDP + EP 64 becomes about 150-180 GB. Also update
@@ -129,6 +146,11 @@ sections' changes, then one regeneration of the figures.
   activations just freed. Under CUDA graphs the private pool keeps its peak
   reserved, so the optimizer scratch adds on top ("graphs at this layout need
   every stage under ~245 GiB eager, or a capturable DistMuon").
+- Known and documented (`torchtitan/distributed/ACCELERATOR_GRAPH.md`): the
+  optimizer shares the graph pool only when it is captured
+  (`optim.enable_accelerator_graph=True`). DistMuon has no `capturable` support
+  (torchtitan raises `ValueError`), and no issue tracks adding it. Writeup in
+  the NCCL memory writeup (section B).
 - Change: peak = persistent + max(working set + activations, optimizer
   scratch outside the graph pool). Size of the scratch: TODO, measure on
   one GPU (largest Newton-Schulz matrix, temporaries).
