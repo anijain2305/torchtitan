@@ -102,6 +102,36 @@ D1, D2 -> step 0 (0a-0d can run in parallel on the 4 local GPUs) -> step 1
 -> step 2 -> pause for section 4 and 5 review -> step 3 together with those
 sections' changes, then one regeneration of the figures.
 
+## Status (2026-12-04)
+
+- Step 0b done: non-PyTorch memory measured and explained (NCCL connection
+  buffers; the NCCL memory probes (scripts/memory_study/nccl_memory)). Model: CUDA context + 1.0 GiB per communicator +
+  0.38 GiB per NVLink all-to-all peer + ~18 GiB Dist-MoE symmetric buffers
+  (fit to the climb's 29 / 21.6 GiB with Dist-MoE).
+- Steps 1 and 2 (memory model + validation) done in the playbook, commit
+  1fad00b83 (`examples/kimi_k3/memory_model.py`, `calibrate_memory.py`):
+  - Per-layer, per-PP-rank: weights per rank; live chunk-microbatches from
+    PyTorch's own Interleaved 1F1B order; regions (core / attention
+    projections / FFN linears) on GPU, host or recomputed; Ulysses buffers
+    with MLA core; Dist-MoE saved state (offloadable) and buffers; backward
+    working set; loss on the last rank; chunk-last layers kept on GPU.
+  - Fit on 79 per-rank peaks of 23 real runs (4K-1M): mean abs error 3.3 GiB,
+    max 11.5. Leave one context out: 1.0-7.1 GiB for 4K-256K; 1M must stay in
+    the fit (it alone pins the working set).
+  - Fit / OOM calls: 7 of 10 right. Misses: 8K VPP4 (12 GiB of extra CUDA
+    graph pools the model lacks), a borderline 4K rows2 run (model ~10 GiB
+    high at the ceiling), the 8K recipe C host OOM (host model lacks the
+    process baseline and pinned-block rounding).
+  - Findings used in the fit: TorchTitan's default layer split (embedding 1
+    unit, norm + head 2) explains the stage-to-stage slope the climb's own
+    model got wrong; PP4 stages need ~22% of their unsharded weights +
+    gradients on top (reduction buffers); main's recipe (compiled fp32
+    AttnRes) saves more than the model assumes (held out).
+- Still open: optimizer scratch under CUDA graphs (2.2); host memory model
+  (baseline, rounding); per-layer greedy in the search (step 1.4); the
+  offload penalty (step 1.6); 8K offload ramp (0c); post text (step 3). D1
+  (contexts) still undecided.
+
 ## Section 2: Fitting the weights
 
 ### 2.1 The memory budget is smaller than 288 GB [proposed] (must change)
