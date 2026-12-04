@@ -9,6 +9,99 @@ is edited into the post until agreed.
 Status tags: [proposed] not yet agreed, [agreed] to do, [done] in the post,
 [dropped] decided against.
 
+## Plan for sections 2 and 3 [proposed]
+
+Sections 2 and 3 are the memory half of the model. Their changes come down
+to one job: a memory fit that matches the climb's measured peaks, OOMs and
+host use. Then the prose and figures follow from it. The fits feed the
+ranking, so section 5's numbers move too; regenerate them after the section 4
+review, not before.
+
+### Decisions needed first
+
+- D1. Contexts. The post teaches at 8K (speed) and 32K (memory), 16.78M
+  tokens/update. The climb measured 8K (6 runs, 16.78M) but never 32K; its
+  long-context data is 64K, 256K and 1M at 33.55M. Recommendation: keep 8K,
+  replace 32K with 64K (11 runs, PP + CP, the richest memory story). Option:
+  move everything to the climb's 33.55M setting.
+- D2. One model. The post's figures come from `scripts/memory_study`
+  (`blog_figures.py`); the playbook (`experiments/training_playbook`) is a
+  separate copy that reproduces them. Recommendation: make the changes once,
+  in the playbook, and have the affected figures read from it. The
+  alternative is changing both.
+
+### Step 0: measurements (local GB300, one node, no MAST)
+
+- 0a. DistMuon Newton-Schulz scratch: peak over the optimizer step on one
+  GPU, for the stage shapes we use (eager and with a CUDA-graphed
+  forward-backward holding its pool). Feeds 2.2.
+- 0b. Non-PyTorch memory: NCCL buffers and CUDA context per communicator on 4
+  GPUs, to turn the climb's 20 / 48 GiB into a per-layout formula (number of
+  communicators, all-to-all buffers). Fallback: take the climb's numbers as
+  constants. Feeds 2.1.
+- 0c. 8K offload ramp: offload a few 8K layers on one GPU, 12+ updates, and
+  check whether throughput ramps (pinned-host allocation, block rounding).
+  Decides whether 3.1 is a model term or a bug to fix (it may tie into the
+  host allocator side project). Feeds 3.1.
+- 0d. Dist-MoE sizes vs tokens per rank (saved inputs, fixed buffer), one
+  GPU, to check the climb's 1.03 GiB per layer and 40.8 GiB at 32K tokens per rank.
+  Feeds 3.2.
+
+### Step 1: memory model (playbook)
+
+1. Budget: 276.6 GiB usable minus non-PyTorch memory (0b); host budget
+   205 GiB per GPU with pinned-block rounding (2.1, 3.1).
+2. Optimizer scratch with CUDA-graph pool semantics (2.2, 0a).
+3. Activation inventory split: attention projections / core attention /
+   Ulysses all-to-all buffers; Dist-MoE saved inputs as an offloadable item;
+   Dist-MoE fixed buffer scaling with tokens per rank (3.2, 3.4).
+4. Per-layer greedy over `LayerPolicy`: steps priced per layer by cost per
+   byte and by lifetime (late and chunk-last layers are cheaper to keep);
+   chunk-last never offloaded; buy-back per layer instead of the Dist-MoE
+   buffer (3.1, 3.3).
+5. Fit every PP stage, with the MLA-balanced split; per-stage policies
+   (3.5). Recheck the interleaved model against 8K VPP4 OOM and 64K VPP4.
+6. Offload efficiency: a calibrated penalty from 4K (0.44 vs 0.49 of
+   ceiling); the 8K ramp per 0c.
+7. TP constraints: TP4/TP8 keep KDA `beta` in bf16; DistMuon TP needs PR
+   #5678 (2.3).
+
+### Step 2: validate the fit against the climb
+
+- Data: every peak the doc reports (per stage where given), every HBM and
+  host OOM, every fake dry run (PyTorch peak and host RSS), about 40 points.
+- Target: within 10 GiB of measured peaks, and every measured OOM / fit
+  called correctly. Add this as a memory table in `validate_runs`.
+- Then rerun the config search with the trusted fit (it replaces the
+  shape-matching filter).
+
+### Step 3: post text and figures
+
+- Section 2:
+  - A non-PyTorch row and the smaller budget line in zero-table,
+    zero-ep-table, ep-tp-table and pp-weight-table.
+  - An optimizer scratch paragraph.
+  - TP blockers and the measured TP2 tie (2.3).
+  - The PP qualifier (2.4).
+  - Confirmations as notes (2.5).
+- Section 3:
+  - Rework remat-offload-frontier (per-layer greedy, no buffer buy-back).
+  - Qualify the offload nugget; add a host budget.
+  - Dist-MoE saved-state offload in activations-distmoe.
+  - Split attention into three steps.
+  - Fit every stage; per-stage policies.
+  - The CP limit sentence.
+  - A dry-run methodology paragraph.
+  - Regenerate fit-configs*.
+- Cite climb runs as the evidence for each nugget, as the post already does
+  with its own measurements.
+
+### Order
+
+D1, D2 -> step 0 (0a-0d can run in parallel on the 4 local GPUs) -> step 1
+-> step 2 -> pause for section 4 and 5 review -> step 3 together with those
+sections' changes, then one regeneration of the figures.
+
 ## Section 2: Fitting the weights
 
 ### 2.1 The memory budget is smaller than 288 GB [proposed] (must change)
