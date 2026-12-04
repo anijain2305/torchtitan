@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 """Fit memory_model.Coeffs on the 512-GB300 climb's real per-rank peaks
-(PyTorch peak reserved; the 512-GB300 climb log), and print each run's
+(PyTorch peak reserved), and print each run's
 error. Pass a context (e.g. 64K) to leave it out of the fit and report the
 held-out error.
 

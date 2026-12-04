@@ -5,7 +5,7 @@
 # LICENSE file in the root directory of this source tree.
 
 """Per-layer, per-PP-rank memory model for Kimi K3 on GB300, calibrated on the
-512-GB300 climb (the 512-GB300 climb log).
+512-GB300 climb.
 
 Peak PyTorch-managed memory on PP rank r:
 
@@ -115,7 +115,7 @@ class MemConfig:
     chunk_last_gpu: bool = False
     moe_path: Literal["dist_moe", "a2a"] = "dist_moe"
     moe_state: Literal["gpu", "host"] = "gpu"
-    # Dist-MoE routing-pointer tables sized by receive capacity (a pending Dist-MoE fix),
+    # Dist-MoE routing-pointer tables sized by receive capacity (a pending fix),
     # as the post assumes (its Dist-MoE inputs are the latent token input
     # alone); False: sized for the topology worst case, as the climb ran.
     moe_capacity_ptrs: bool = True
@@ -355,9 +355,9 @@ def rank_peak(c: MemConfig, rank: int, k: Coeffs) -> dict[str, float]:
 
 
 # ---------------------------------------------------------------- non-PyTorch
-# Measured on one GB300 node (scripts/memory_study/nccl_memory): CUDA context, ring/tree buffers per
-# NCCL communicator, and P2P buffers per NVLink all-to-all peer (32 channels per
-# NVLink peer on GB300).
+# Measured on one GB300 node (memory study, nccl_memory probes): CUDA context,
+# ring/tree buffers per NCCL communicator, and P2P buffers per NVLink
+# all-to-all peer (32 channels per NVLink peer on GB300).
 CUDA_CONTEXT = 0.68 * GIB
 PER_COMMUNICATOR = 1.0 * GIB
 PER_NVLINK_A2A_PEER = 0.38 * GIB

@@ -94,7 +94,8 @@ Row 2 was not in the post's search space (EP smaller than the stage).
 
 ### Validation on 512 GB300 (4K to 1M)
 
-`validate_runs` replays 30 runs of the 512-GB300 climb (the 512-GB300 climb log) with each run's layout, batch, precision and closest
+`validate_runs` replays 30 runs of the 512-GB300 climb with each run's
+layout, batch, precision and closest
 remat / offload setting, on the climb's trace calibration
 (`KimiK3Costs(climb_traces=True)`, which `explore` uses too). Errors are
 model over measured step time:

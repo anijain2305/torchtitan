@@ -50,7 +50,7 @@ NUM_EXPERTS, TOP_K = 896, 16
 BLOCK = 12  # attention-residual block size
 MX_BYTES = 2 + 1 + 1 / 32  # MXFP8 quantization: read bf16, write fp8 + a scale per 32
 # FA4 at 256K tokens, 6 heads (MLA shapes, causal), from a 512-GB300 run's
-# trace (PP 1, CP 16; the 512-GB300 climb log, "MLA backward kernel"):
+# trace (PP 1, CP 16; the climb log's "MLA backward kernel"):
 # forward 68.7 ms at 1.92 PFLOP/s, backward 249.5 ms; forward + backward
 # counted as 3.5 forwards like the benchmark table. FA4 is flat over heads
 # at long sequences (12-96 heads within 5% at 16K and 32K), so it extends
@@ -60,12 +60,12 @@ _FA4_256K = dict(
 )
 # Dense MXFP8's quantization kernels (activations, gradients, weights) in a
 # 512-GB300 run's trace: 1.15 s per GPU per step (PP 8, v = 2, 2 x 4K rows
-# per microbatch, 33.55M tokens, feed-forward linears saved; the 512-GB300 climb log, "Trace findings (4K 33.55M rows2 + late core saves run)").
+# per microbatch, 33.55M tokens, feed-forward linears saved; the climb log's
+# "Trace findings (4K 33.55M rows2 + late core saves run)").
 _DENSE_QUANT_TRACE = dict(
     seq_len=4096, rows=2, pp=8, v=2, global_tokens=32 * 2**20, seconds=1.15
 )
-# Newer kernels in the 512-GB300 climb's traces (the 512-GB300 climb log:
-# 16K PP 1 CP 1, 64K PP 8 v = 2 CP 8 (all 8 ranks), 256K PP 1 CP 16, 1M PP 1
+# Newer kernels in the 512-GB300 climb's traces (16K PP 1 CP 1, 64K PP 8 v = 2 CP 8 (all 8 ranks), 256K PP 1 CP 16, 1M PP 1
 # CP 32; 65,536 tokens per GPU per step each), as multipliers on the 8K
 # step's per-class times (``climb_traces=True``):
 # - attention residuals: 1.4-1.6 s per GPU per step vs the model's 2.95;

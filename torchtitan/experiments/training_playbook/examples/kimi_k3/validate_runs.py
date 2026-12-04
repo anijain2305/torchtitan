@@ -11,8 +11,7 @@ weights, gradients and optimizer state, bf16 dense GEMMs, full remat,
 DistMoE with forced-balanced routing, CUDA graphs. The model takes them as is
 (no compute_scale, ideal pipeline), as in the post.
 
-GB300 runs: the 512-GB300 climb from 4K to 1M (the 512-GB300 climb log,
-"Kimi K3 on 512 GB300: perf climb"; median of updates 8-12, forced routing,
+GB300 runs: the 512-GB300 climb from 4K to 1M ("Kimi K3 on 512 GB300: perf climb"; median of updates 8-12, forced routing,
 CUDA graphs, DistMuon). Each run's per-layer save / offload policy is mapped
 to the model's closest setting:
 
