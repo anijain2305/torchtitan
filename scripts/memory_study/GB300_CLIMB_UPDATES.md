@@ -1,0 +1,202 @@
+# Blog updates from the 512-GB300 climb
+
+Running note: what Shuhua Yu's 512-GB300 Kimi K3 climb ("Kimi K3 on 512 GB300: Experiments (4K to 1M)", 67
+full-scale runs, 56 completed) teaches that the post does not yet say. Scope:
+GB300 and Kimi K3 only. One entry per finding, grouped by post section, each
+with the evidence (doc section or run) and the proposed change. Nothing here
+is edited into the post until agreed.
+
+Status tags: [proposed] not yet agreed, [agreed] to do, [done] in the post,
+[dropped] decided against.
+
+## Section 2: Fitting the weights
+
+### 2.1 The memory budget is smaller than 288 GB [proposed] (must change)
+
+- Evidence: the doc's "Setup common to all runs" table: 276.6 GiB usable per GPU.
+  Memory PyTorch doesn't manage: about 20 GiB (NCCL buffers, CUDA context)
+  in most runs. At 1M, PP1/CP32 Ulysses a2a: about 48 GiB (savemla10 OOM at
+  224.0 GiB allocated, 272.7 GiB in use). The 1M run-2 stage-0 OOM:
+  254.6 GiB allocated + 21.6 GiB non-PyTorch. The climb's own sweeps used a
+  38 GiB reserve, then a "<= 240 GiB" rule after the 4K OOMs.
+- So PyTorch's real ceiling is about 229-257 GiB. The post and the playbook use
+  288e9 bytes (268 GiB) as the budget: 10-40 GiB too generous.
+- Change: add a fixed-overhead row (non-PyTorch memory) to the weight tables,
+  and carry the smaller budget into section 3's fits. "About 200 GB left
+  for activations" under FSDP + EP 64 becomes about 150-180 GB. Also update
+  `cluster/gb300.json` (`hbm_bytes`) in the playbook, or add a reserve
+  field there.
+
+### 2.2 Optimizer scratch memory is not counted [proposed] (must change)
+
+- Evidence: three OOMs inside DistMuon's Newton-Schulz step: the 4K run at
+  67.1M tokens/update (stage 5, update 3), and 1M runs 3 and 5 (first CUDA-graph
+  replay, "Gram matrix, 252 MiB request").
+- Why it bites: in eager mode the optimizer reuses the memory the
+  activations just freed. Under CUDA graphs the private pool keeps its peak
+  reserved, so the optimizer scratch adds on top ("graphs at this layout need
+  every stage under ~245 GiB eager, or a capturable DistMuon").
+- Change: peak = persistent + max(working set + activations, optimizer
+  scratch outside the graph pool). Size of the scratch: TODO, measure on
+  one GPU (largest Newton-Schulz matrix, temporaries).
+
+### 2.3 TP subsection: practical blockers and the measured tie [proposed]
+
+- DistMuon on main rejects TP > 1 for K3 (TODO #3353). It needs PR #5678
+  (DistMuon TP storage-to-compute layouts), which is not merged.
+- MXFP8 32x32 weight quantization rejects KDA's `beta` projection at TP4:
+  96 heads / 4 = 24 rows, not divisible by 32 (1M run 1 attempt 1). TP4/TP8
+  must leave `beta` in bf16; TP2 is fine.
+- The NOTE says TP "will likely be slow". Measured, TP2/CP16 at 1M was within
+  1-2% of CP32: 291 vs 294 tok/s/GPU, and 372 vs 378 for the best policy.
+- The post's own EP 128 + TP4/TP8 fits were never run.
+
+### 2.4 PP motivation needs a qualifier [proposed]
+
+- The post motivates PP by FSDP's exposed communication. In the climb, PP1
+  (ZeRO-3) won at 16K, 256K and 1M, despite 2.7-10.5 s of exposed FSDP per
+  step (traces). PP won only at 4K and 64K.
+- Change: one sentence plus a forward pointer. PP pays off at short context,
+  where FSDP's per-microbatch traffic outweighs the bubble; at long context
+  the bubble and CP costs dominate.
+
+### 2.5 Confirmations worth citing (no change)
+
+- FSDP under PP really is ZeRO-1. PyTorch's `PipelineStage` calls
+  `set_reshard_after_backward(False)` on every backward microbatch, and
+  per-layer reshard saves nothing under PP (doc, 4K "model and calibration").
+- PP1 needs ZeRO-3: `reshard_after_forward="never"` at PP1 OOMed (about 85 GB
+  of expert weights; "Candidate 1 blockers").
+- MXFP8 compute weights at about 1 byte per parameter are right in steady state:
+  main's FSDP gathers bf16, quantizes after the all-gather and frees the bf16
+  copy (`torchtitan/quantization/_fsdp_tensor.py`). There is a one-layer bf16
+  transient per gather. The all-gather itself moves 2 bytes per parameter:
+  check this in section 4's FSDP communication.
+
+## Section 3: Fitting the activations
+
+### 3.1 Offload is not always free [proposed] (must change)
+
+- 8K: every offload run ramped for 12+ updates and lost badly to no offload:
+  933 (4K best recipe at 8K, still ramping) vs 1,546 without offload; recipe A
+  was 890, still ramping. No 4K or 1M run ramps. The cause is not known; a
+  pinned-host allocation effect is the doc's guess (each offloaded tensor is
+  2x the 4K size).
+- 4K: offload runs land at 0.44-0.45 of the model's ceiling vs 0.49 without
+  offload: H2D copies stall compute (~0.33 s) and copy streams contend.
+- 1M: offload works as the post says. MLA core offloaded on 10 layers:
+  +7.5%; on all 19: +6.3%; no ramp.
+- Host memory binds:
+  - The container limit is 845 GiB per 4-GPU host (about 205-211 GiB per
+    process).
+  - Host OOMs: 8K recipe C, 1M debug run 2.
+  - 64K C2/C4 and core-attention offload at 64K needed 332-472 GiB host
+    per process.
+  - Pinned blocks rounding up to powers of 2 can inflate host use (about 90
+    to up to 145 GiB at 1M).
+  - Dry-run RSS tracks real host use.
+- The chunk-last layer's reload can't hide (it is needed right away): keeping
+  chunk-last blocks on GPU (+ core saves on 79-92) gave +1.7% at 4K.
+- Measured copy rate: about 175 GB/s (64K trace).
+- Change: qualify the nugget ("free once it hides, and only where it has been
+  measured to hide"), make host memory a first-class budget next to HBM, and
+  never offload the chunk-last layer.
+
+### 3.2 The Dist-MoE buffer buy-back measured as a loss; Dist-MoE saved-state offload is missing [proposed] (must change)
+
+- The post's greedy path buys back speed by growing Dist-MoE's activation
+  buffer (+25% / +30%). Measured at 4K: slot factor 0.3 cost -2.0%
+  (1,532 -> 1,501) and +67 GiB on stage 0. "Keeping 30% of the slots does
+  not remove enough replay to pay for saving them."
+- The post says Dist-MoE's inputs "always count toward the peak". The climb
+  offloads them ("Dist-MoE saved state offloaded"), and that is in the 16K, 256K
+  and 1M bests (1M bundle +12.5%).
+- Sizes at 32K tokens per rank (1M): saved inputs about 1.03 GiB per MoE layer per
+  microbatch (94 GiB total); fixed device buffer 40.8 GiB (activation slot
+  minimum 20.1 + scratch 20.7). Both scale with tokens per rank. At 32K
+  tokens per rank it fits neither HBM nor host without offload plus per-layer
+  MLA policies.
+- Setting difference, not a finding: the climb used forced (balanced) routing
+  and scratch factor 1.0; the post sizes scratch for imbalance 4.
+- Change: replace the buffer buy-back with per-layer buy-back (3.3); add
+  "offload Dist-MoE saved state" as a greedy step.
+
+### 3.3 Policies should be per layer, not uniform [proposed] (must change)
+
+- Every climb best uses a mixed per-layer policy:
+  - 4K: chunk-last on GPU, core saved on 79-92.
+  - 16K: KDA projections saved on 40 late layers.
+  - 64K: MLA core saved on PP ranks 2-7.
+  - 256K: MLA core on GPU on 12 layers, offloaded on 12.
+  - 1M: MLA core on GPU on 1 layer, recomputed on 6, offloaded on 17.
+- The post's greedy applies each step to all layers, then buys back with the
+  Dist-MoE buffer. Per-layer granularity removes the overshoot problem the post
+  describes and is what the climb tuned.
+- Late layers (and chunk-last layers) hold their activations for less time,
+  so saving there costs less peak.
+- Measured per-layer gains: KDA-40 +3.0%, late core saves +1.0-1.6%, 1M MLA
+  offload +7.5% / +6.3%.
+- Playbook status: `LayerPolicy` exists (a96b2becf); the greedy fit does not
+  use it yet.
+
+### 3.4 Core attention is its own step; Ulysses stashes its all-to-all buffers [proposed]
+
+- At long context MLA core attention is the bytes most expensive to recompute
+  (quadratic). The climb saves or offloads it per layer, separately from
+  the projections. The post's "recompute attention" is one step.
+- Ulysses CP stashes its all-to-all input and output too. At 1M, offloaded
+  per update: cp_all_to_all_in 26.3 + flash 7.6 + cp_all_to_all_out 7.5 GiB,
+  so the CP buffers are about 4.5x the core's own stash. The first offmla10
+  dry run matched only the flash region and peaked 28 GiB higher.
+- Core attention's saved state is about 3x a block's projections (64K).
+- Change: split "attention" into projections / core / CP buffers in the
+  activation inventory and the greedy.
+
+### 3.5 PP memory: not just the first stage; larger v did not give memory back [proposed]
+
+- Stage peaks differ by about 40 GiB: 1M eager 254.5 / 250.1 / 236.6 / 210.8;
+  64K rank 0 250.5 vs rank 3 209.6. OOMs hit stage 3 (full 4k-1, VPP1) and
+  stage 5 (4K at 67.1M tokens), the stages with the late saves, not stage 0.
+- The climb uses that skew: per-stage policies (MLA core saved on PP ranks
+  2-7), MLA-balanced split.
+- Larger v: the post says "a larger v gives some of that back". Measured:
+  8K VPP4 OOMed where VPP2 fit (both without offload); 64K VPP4 needed Dist-MoE
+  + chunk-last offload to fit; 4K VPP4 = VPP2 in speed. Check the post's
+  interleaved memory model against these.
+- Change: fit every stage, not only the first; mention per-stage policies.
+
+### 3.6 Bigger microbatches: confirmed, with a limit [proposed]
+
+- 2 x 4K rows per microbatch: +2.7% at 4K (1,559 -> 1,601); bigger GEMMs beat
+  the larger bubble. 67.1M tokens/update: OOM, then 1,810 with fewer saves,
+  no gain over 33.55M.
+- Change: cite as confirmation of step 2 of the recipe.
+
+### 3.7 CP limits for MLA [proposed]
+
+- MLA all-gather K/V at CP128 OOMed (48 GiB full-sequence K/V expansion).
+  Ulysses is capped by MLA's heads (6 heads per rank at CP32). Going past CP32
+  needs a latent-ring MLA CP that doesn't materialize full-context K/V.
+- Change: one sentence in the CP subsection: "CP cuts activations by its
+  degree" holds up to Ulysses' head limit.
+
+### 3.8 The fit should be checked with dry runs [proposed]
+
+- The climb gated every run on a fake-PG dry run (PyTorch-managed peak +
+  host RSS). Real runs came in about 10 GiB under the dry run at 1M; add
+  non-PyTorch memory (2.1) on top.
+- The playbook's analytic fit is off by tens of GiB outside the post's
+  configs (16K PP1 450 vs 229 GiB; 64K PP4 31-40 GiB low; 1M 33-56 GiB high).
+- CUDA graphs: the private pool keeps the forward-backward peak, so eager
+  peaks understate graphed ones (1M stage 0 OOMed at capture while eager
+  was within 0.5 GiB of the limit). See 2.2.
+- Change: a methodology paragraph; dry runs as the oracle for the fit, the
+  analytic model to prune.
+
+### 3.9 Consequence for the post's 8K #1 pick (flag for section 5)
+
+- The post's 8K winner (PP 8, v = 4, offload + recompute attention, +25%
+  Dist-MoE buffer) has each of its ingredients contradicted at 8K or 4K:
+  VPP4 OOMed at 8K, offload ramps at 8K, slot factor 0.3 lost at 4K.
+- Measured 8K best (16.78M tokens/update): PP8/VPP2, FFN saved, dense MXFP8,
+  no offload, 1,546 tok/s/GPU.
