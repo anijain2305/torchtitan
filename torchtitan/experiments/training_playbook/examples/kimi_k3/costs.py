@@ -64,6 +64,32 @@ _FA4_256K = dict(
 _DENSE_QUANT_TRACE = dict(
     seq_len=4096, rows=2, pp=8, v=2, global_tokens=32 * 2**20, seconds=1.15
 )
+# Newer kernels in the 512-GB300 climb's traces (the 512-GB300 climb log:
+# 16K PP 1 CP 1, 64K PP 8 v = 2 CP 8 (all 8 ranks), 256K PP 1 CP 16, 1M PP 1
+# CP 32; 65,536 tokens per GPU per step each), as multipliers on the 8K
+# step's per-class times (``climb_traces=True``):
+# - attention residuals: 1.4-1.6 s per GPU per step vs the model's 2.95;
+# - dense MXFP8 quantization of activations: 1.13 s at 64K vs 1.34;
+# - weight quantization every microbatch (PP 1): 0.25-0.38 s vs 0.70;
+# - other elementwise: the model is 4-20% short (Ulysses / KDA CP copies).
+_CLIMB_TIME_SCALE = {
+    "Attention residuals": 1.5 / 2.95,
+    "Dense MXFP8 quantize": 1.13 / 1.34,
+    "weights": 0.31 / 0.70,
+    "Other elementwise, casts, reductions": 1.23,
+}
+# KDA's kernels per token under CP >= 8 in the same traces, over the model's
+# CP 1 time (its short convolution, L2 norm and gate kernels, about 0.25 us
+# per token per layer, are left to the memory-bound classes), by tokens per
+# GPU: 2.0x at 8K (64K CP 8), 3.2x at 16K and 32K (256K CP 16, 1M CP 32); the
+# single-GPU benchmark's CP 4 shows 1.9x. The forward keeps the benchmark's
+# forward / forward + backward ratio. TODO: the 64K run recomputed attention
+# and the others did not, so a lower forward ratio would fit them as well.
+_KDA_CP_TRACE = {8192: 2.0, 16384: 3.2, 32768: 3.2}
+# Offloaded bytes per token per layer: the 64K trace's copies (713 GB each
+# way per GPU per step over 12 layers x 64 microbatches x 8,192 tokens;
+# attention projections and MLA core attention offloaded)
+OFFLOAD_BYTES_PER_TOKEN = 113e3
 # KDA per token per layer at TP 1, CP 1 (measured), forward and forward +
 # remat forward + backward
 KDA_FWD_BWD_US, KDA_FWD_US = 0.40, 0.05
@@ -101,6 +127,10 @@ class KimiK3Costs:
             GB300 recipes' dense MXFP8; the router and the LatentMoE
             projections stay bf16); "mxfp8_latent" (also the LatentMoE
             projections).
+        climb_traces: Use the 512-GB300 climb's traces for the kernels that
+            changed since the post's measurements (attention residuals,
+            MXFP8 quantization, KDA under CP >= 8). False reproduces the
+            post.
     """
 
     num_layers = 93
@@ -108,7 +138,18 @@ class KimiK3Costs:
     ep_bytes_per_token = TOP_K * LATENT * 2  # bf16 latent rows, one way
     default_transport = {1: "chain", 2: "cache"}  # TorchTitan's 1F1B / interleaved
 
-    def __init__(self, params, cluster: Cluster, *, dense_precision: str = "bf16"):
+    def __init__(
+        self,
+        params,
+        cluster: Cluster,
+        *,
+        dense_precision: str = "bf16",
+        climb_traces: bool = False,
+    ):
+        self.climb_traces = climb_traces
+        # DistMoE with MXFP8 experts quantizes the tokens before dispatching
+        # them (its quantize kernel runs ahead of the dispatch in the traces)
+        self.ep_fp8_dispatch = climb_traces
         if dense_precision not in ("bf16", "mxfp8", "mxfp8_latent"):
             raise ValueError(f"unknown dense precision {dense_precision!r}")
         self.cluster = cluster
@@ -226,21 +267,28 @@ class KimiK3Costs:
         fb[_FA4_256K["seq_len"]] = _FA4_256K["fwd_bwd_tflops"]
         return _interp_by_seq(f, seq_len), _interp_by_seq(fb, seq_len)
 
-    def _kda_cp_factor(self, seq_len: int, cp: int) -> dict[str, float]:
+    def _kda_cp_factor(
+        self, seq_len: int, cp: int, local_tokens: int = 0
+    ) -> dict[str, float]:
         if cp == 1:
             return {"fwd_bwd": 1.0, "fwd": 1.0}
-        # measured at CP 2 and 4; a larger CP takes CP 4's slowdown
+        # measured at CP 2 and 4; a larger CP takes CP 4's slowdown, or the
+        # climb traces' (CP >= 8)
         rows = {
             r["seq_len"]: r
             for r in _bench(f"kda_cp_GB300_cp{min(cp, 4)}.json")["results"]
         }
-        return {
+        out = {
             k: _interp_by_seq(
                 {s: r[f"cp_{k}_ms"] / r[f"local_{k}_ms"] for s, r in rows.items()},
                 seq_len,
             )
             for k in ("fwd_bwd", "fwd")
         }
+        if self.climb_traces and cp >= 8:
+            fb = log_interp(sorted(_KDA_CP_TRACE.items()), local_tokens)
+            out = {"fwd_bwd": fb, "fwd": fb * out["fwd"] / out["fwd_bwd"]}
+        return out
 
     def _kda_tp_speedup(self, seq_len: int, tp: int) -> float:
         if tp == 1:
@@ -276,7 +324,7 @@ class KimiK3Costs:
             at_f = flop / (fwd_tf * 1e12)
             at_b = 3.5 * flop / (fwd_bwd_tf * 1e12)  # remat forward + backward
         else:
-            cpf = self._kda_cp_factor(c.seq_len, c.cp)
+            cpf = self._kda_cp_factor(c.seq_len, c.cp, c.local_tokens)
             sp = self._kda_tp_speedup(c.seq_len, c.tp)
             at_f = c.gemm_tokens * KDA_FWD_US * cpf["fwd"] * 1e-6 / sp
             at_b = c.gemm_tokens * KDA_FWD_BWD_US * cpf["fwd_bwd"] * 1e-6 / sp
@@ -337,6 +385,10 @@ class KimiK3Costs:
               + (base - span("rperf_off_attn_ff_dm0.4")) / 0.4) / 2  # fmt: skip
         self.k_dm = dm / ex_fwd
         self.offload_per_tok = (span("rperf_off_attn_ff") - sel) / tok_layers
+
+    def offload_bytes(self, c: StepConfig, i: int) -> float:
+        # the post's model takes the copies as hidden
+        return OFFLOAD_BYTES_PER_TOKEN * c.local_tokens if self.climb_traces else 0.0
 
     # ------------------------------------------------------------ memory-bound
     def nonmatmul_bytes(
@@ -432,6 +484,10 @@ class KimiK3Costs:
         eff["Dense MXFP8 quantize"] = (
             dense / self.cluster.hbm_bw / seconds if self.dense_mxfp8 else 1.0
         )
+        if self.climb_traces:
+            for k, scale in _CLIMB_TIME_SCALE.items():
+                if k in eff:
+                    eff[k] /= scale
         return eff
 
     def memory_bound(self, c: StepConfig) -> tuple[float, float, float]:
@@ -446,6 +502,18 @@ class KimiK3Costs:
             + dwq / hbm / eff["Dense MXFP8 quantize"]
             + t.get("FSDP buffer copies", 0.0)
         )
+        if self.climb_traces:
+            # the weights' quantization is part of its class's time above
+            w_scale = _CLIMB_TIME_SCALE["weights"]
+            q = (
+                wq / hbm / eff["MXFP8 quantize"]
+                + dwq / hbm / eff["Dense MXFP8 quantize"]
+            )
+            t["MXFP8 quantize"] -= (1 - w_scale) * wq / hbm / eff["MXFP8 quantize"]
+            t["Dense MXFP8 quantize"] -= (
+                (1 - w_scale) * dwq / hbm / eff["Dense MXFP8 quantize"]
+            )
+            weights -= (1 - w_scale) * q
         wfrac = weights / sum(t.values())
         calls = self.num_layers / c.pp * c.num_microbatches
         return sum(t.values()) / calls * c.compute_scale, once * c.compute_scale, wfrac

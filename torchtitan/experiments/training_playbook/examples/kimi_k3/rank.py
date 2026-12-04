@@ -109,7 +109,7 @@ class KimiK3Ranking:
         return StepConfig(
             num_gpus=NUM_GPUS, seq_len=SEQ[ctx], global_tokens=GLOBAL_TOKENS, pp=pp, v=v,
             cp=cp, tp=tp, ep=ep, rows=rows, zero1=zero1, async_tp=True,
-            compute_scale=scale, **remat_policy(g),
+            compute_scale=scale, offload_last=True, **remat_policy(g),
         )  # fmt: skip
 
     def ranked(self, ctx: str) -> list[dict]:

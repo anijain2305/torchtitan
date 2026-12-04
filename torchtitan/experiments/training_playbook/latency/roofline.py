@@ -105,6 +105,7 @@ class RooflineCosts:
         self.attention, self.a = list(attention), assumptions
         self.num_layers = len(self.attention)
         self.ep_bytes_per_token = top_k * dim * 2
+        self.ep_fp8_dispatch = False
         L = self.num_layers
         self.sharded, self.whole, self.expert_params = [0] * L, [0] * L, [0] * L
         for p in params:
@@ -159,6 +160,9 @@ class RooflineCosts:
             "offload": 0.0,
         }
         return {k: x * c.compute_scale for k, x in out.items()}
+
+    def offload_bytes(self, c: StepConfig, i: int) -> float:
+        return 0.0  # the roofline does not model offload
 
     def memory_bound(self, c: StepConfig) -> tuple[float, float, float]:
         bw = self.cluster.hbm_bw * self.a.hbm_efficiency

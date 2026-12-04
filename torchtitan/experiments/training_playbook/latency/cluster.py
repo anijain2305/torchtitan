@@ -61,6 +61,7 @@ class Cluster:
     hbm_bytes: float
     hbm_bw: float  # bytes / s
     host_bytes_per_gpu: float
+    host_link_bw: float  # bytes / s per GPU per direction (activation offload copies)
     peak_flops: dict[str, float]  # per compute precision
     nvlink_bw: float  # bytes / s per direction (peak; DistMoE's own loads / stores)
     nic_bw: float  # bytes / s per GPU per direction
@@ -89,6 +90,7 @@ class Cluster:
             hbm_bytes=d["hbm_bytes"],
             hbm_bw=d["hbm_GBps"] * 1e9,
             host_bytes_per_gpu=d["host_bytes_per_gpu"],
+            host_link_bw=d["host_link_GBps"] * 1e9,
             peak_flops={k: v * 1e12 for k, v in d["peak_tflops"].items()},
             nvlink_bw=d["nvlink_GBps"] * 1e9,
             nic_bw=d["nic_GBps"] * 1e9,

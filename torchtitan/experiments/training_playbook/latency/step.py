@@ -48,6 +48,15 @@ Remat = Literal["full", "attn", "none"]
 
 
 @dataclass(frozen=True)
+class LayerPolicy:
+    """What one layer saves, recomputes and offloads (see StepConfig)."""
+
+    remat: Remat
+    dense_keep: float = 1.0
+    offload: bool = False
+
+
+@dataclass(frozen=True)
 class StepConfig:
     """One parallelism config and its remat / offload setting.
 
@@ -69,7 +78,17 @@ class StepConfig:
             replay that saved activations avoid (1.0: every dense linear's
             input saved; e.g. saving only the feed-forward linears saves
             their share and replays the attention projections).
-        offload: Activations offloaded to host memory.
+        offload: Activations offloaded to host memory (every layer but the
+            last of each pipeline chunk, whose reload nothing could hide,
+            unless ``offload_last``).
+        offload_last: Offload the chunk's last layer too.
+        offload_prefetch: When reloads start: "layer" (TorchTitan: behind
+            the next layer's backward in the same chunk, so the chunk's last
+            layer cannot hide its reload) or "microbatch" (behind the other
+            microbatches' compute; a PP schedule feature that does not exist
+            yet).
+        layer_policy: Per-layer remat / dense_keep / offload (num_layers
+            entries); overrides remat, dense_keep, offload and offload_last.
         zero1: ZeRO-1 without PP (gather / reduce-scatter once per step).
         async_tp: TorchTitan's async TP linears.
         compute_scale: Multiplies every compute and memory-bound time.
@@ -93,6 +112,9 @@ class StepConfig:
     moe_keep: float = 0.0
     dense_keep: float = 1.0
     offload: bool = False
+    offload_last: bool = False
+    offload_prefetch: Literal["layer", "microbatch"] = "layer"
+    layer_policy: tuple[LayerPolicy, ...] | None = None
     zero1: bool = False
     async_tp: bool = False
     compute_scale: float = 1.0
@@ -130,6 +152,8 @@ class StepConfig:
             raise ValueError(f"fewer than one microbatch per pipeline: {self}")
         if self.layer_split is not None and len(self.layer_split) != self.pp * self.v:
             raise ValueError(f"layer_split needs pp * v = {self.pp * self.v} entries")
+        if self.offload_prefetch not in ("layer", "microbatch"):
+            raise ValueError(f"unknown offload_prefetch {self.offload_prefetch!r}")
 
 
 def virtual_stages(
@@ -152,13 +176,21 @@ class ModelCosts(Protocol):
 
     num_layers: int
     dim: int  # hidden size (TP's gathered activations)
-    ep_bytes_per_token: float  # top-k x dispatch width x bytes, one way
+    ep_bytes_per_token: float  # top-k x dispatch width x bf16 bytes, one way
+    # the forward dispatch moves MXFP8 (1 + 1 / 32 bytes per element) when the
+    # experts run in MXFP8; combine and the backward stay bf16
+    ep_fp8_dispatch: bool
     default_transport: dict[int, str]  # v == 1 / v > 1 -> transport label
 
     def layer_compute(self, c: StepConfig, i: int) -> dict[str, float]:
         """Seconds for one microbatch of layer i on one GPU. Keys: fwd, bwd
         (remat replay included), dense_fwd, dense_bwd (the TP GEMMs' window),
         recompute, offload."""
+        ...
+
+    def offload_bytes(self, c: StepConfig, i: int) -> float:
+        """Bytes layer i moves to host memory (and back) per microbatch when
+        offloaded."""
         ...
 
     def memory_bound(self, c: StepConfig) -> tuple[float, float, float]:
@@ -185,6 +217,7 @@ class ModelCosts(Protocol):
 
 _PARTS = (
     "compute", "memory", "exposed_fsdp", "exposed_ep", "exposed_tp", "exposed_cp",
+    "exposed_offload",
     "penalty_fsdp", "penalty_fsdp_comm", "penalty_tpcp", "recompute", "offload",
 )  # fmt: skip
 
@@ -217,6 +250,7 @@ class StepModel:
     ):
         self.costs, self.cluster = costs, cluster
         self.chunk_overhead_s = chunk_overhead_s
+        self._layer_cfg_cache: dict = {}
         self.param_bytes, self.reduce_bytes = param_bytes, reduce_bytes
         L = costs.num_layers
         self._dense_sharded = [0] * L  # TP-sharded dense elements per layer
@@ -270,8 +304,14 @@ class StepModel:
                 + ib / (cl.nic_bw * cl.ib_p2p_eff)
                 - (nv + ib) / cl.hbm_bw
             )
-            passes = 2 + (1 - c.moe_keep)  # forward, backward, and the MoE recompute
-            ep = 2 * per_dir * passes  # dispatch + combine
+            # dispatch + combine in the forward, the MoE recompute and the
+            # backward, relative to bf16
+            disp = (
+                (1 + 1 / 32) / 2
+                if self.costs.ep_fp8_dispatch and c.expert_precision == "mxfp8"
+                else 1.0
+            )
+            ep = per_dir * ((disp + 1) * (2 - c.moe_keep) + 2)
         tp = 0.0
         if c.tp > 1:
             x = c.gemm_tokens * self.costs.dim * 2
@@ -283,6 +323,26 @@ class StepModel:
         return {"fsdp_ag": ag, "fsdp_rs": rs, "fsdp_ag_experts": ag_e,
                 "fsdp_rs_experts": rs_e, "ep": ep, "tp": tp, "cp": cp}  # fmt: skip
 
+    def layer_configs(self, c: StepConfig, layers: Sequence[int]) -> list[StepConfig]:
+        """Each layer's config with its own remat / dense_keep / offload (the
+        layers of one pipeline chunk, or the whole model without PP)."""
+        out, cache = [], self._layer_cfg_cache
+        for j, i in enumerate(layers):
+            if c.layer_policy is not None:
+                pol = c.layer_policy[i]
+            else:
+                last = j == len(layers) - 1 and not c.offload_last
+                pol = LayerPolicy(c.remat, c.dense_keep, c.offload and not last)
+            key = (c, pol)
+            if key not in cache:
+                if len(cache) > 4096:
+                    cache.clear()
+                cache[key] = _replace(c, remat=pol.remat, dense_keep=pol.dense_keep,
+                                      offload=pol.offload, offload_last=True,
+                                      layer_policy=None)  # fmt: skip
+            out.append(cache[key])
+        return out
+
     # ------------------------------------------------------------ one stage
     def stage_period(self, c: StepConfig, layers: Sequence[int]) -> dict[str, float]:
         """Per microbatch on one GPU of the stage (the whole model without
@@ -290,10 +350,25 @@ class StepModel:
         cl = self.cluster
         mem_per, _, _ = self.costs.memory_bound(c)
         out = dict.fromkeys(_PARTS, 0.0)
-        lcs = [self.costs.layer_compute(c, i) for i in layers]
+        cfgs = self.layer_configs(c, layers)
+        lcs = [self.costs.layer_compute(ci, i) for ci, i in zip(cfgs, layers)]
         spans = c.stage_gpus > cl.nvlink_domain
         for j, i in enumerate(layers):
-            lc, cm = lcs[j], self.layer_comm(c, i)
+            lc, ci = lcs[j], cfgs[j]
+            cm = self.layer_comm(ci, i)
+            if ci.offload:
+                # the copy out hides behind the next layer's forward (the
+                # chunk's last layer: behind whatever the rank runs next);
+                # the reload behind the next layer's backward
+                t = self.costs.offload_bytes(ci, i) / cl.host_link_bw
+                last = j == len(layers) - 1
+                fwd_win = float("inf") if last else lcs[j + 1]["fwd"]
+                bwd_win = (
+                    lcs[j + 1]["bwd"]
+                    if not last
+                    else (float("inf") if c.offload_prefetch == "microbatch" else 0.0)
+                )
+                out["exposed_offload"] += max(0.0, t - fwd_win) + max(0.0, t - bwd_win)
             out["compute"] += lc["fwd"] + lc["bwd"] - lc["recompute"] - lc["offload"]
             out["recompute"] += lc["recompute"]
             out["offload"] += lc["offload"]
@@ -335,8 +410,8 @@ class StepModel:
             out["exposed_ep"] += cm["ep"]
             # TP's collectives sit in the dense layers (replayed under full
             # remat), CP's around attention (replayed whenever attention is)
-            n_tp = 3 if c.remat == "full" else 2
-            n_cp = 2 if c.remat == "none" else 3
+            n_tp = 3 if ci.remat == "full" else 2
+            n_cp = 2 if ci.remat == "none" else 3
             if c.async_tp:
                 # four equal collectives per pass; async TP overlaps three with
                 # their GEMMs, the gather before attention stays exposed
@@ -348,7 +423,7 @@ class StepModel:
                 )
                 # the attention input's gather is recomputed instead of kept,
                 # unless full remat replays the layer anyway
-                regather = q if c.remat != "full" else 0.0
+                regather = q if ci.remat != "full" else 0.0
                 out["exposed_tp"] += n_tp * q + regather + e
                 out["penalty_tpcp"] += p + x
             else:
@@ -417,7 +492,8 @@ class StepModel:
         for q in range(Q):
             per = self.stage_period(c, vst[q])
             per["pp_overhead"] = self.chunk_overhead_s
-            lcs = [self.costs.layer_compute(c, i) for i in vst[q]]
+            lcs = [self.costs.layer_compute(ci, i)
+                   for ci, i in zip(self.layer_configs(c, vst[q]), vst[q])]  # fmt: skip
             fwd = sum(x["fwd"] for x in lcs)
             share = fwd / max(fwd + sum(x["bwd"] for x in lcs), 1e-12)
             vstage.append([sum(per.values()), share, per])
@@ -481,7 +557,8 @@ def _split(d: dict) -> dict:
         "exposed": d["exposed_fsdp"]
         + d["exposed_ep"]
         + d["exposed_tp"]
-        + d["exposed_cp"],
+        + d["exposed_cp"]
+        + d["exposed_offload"],
         "penalty": d["penalty_fsdp"]
         + d["penalty_fsdp_comm"]
         + d["penalty_hop"]

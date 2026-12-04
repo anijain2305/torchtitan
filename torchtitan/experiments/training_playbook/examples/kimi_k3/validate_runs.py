@@ -112,7 +112,8 @@ PRE_FIX_CHUNK_OVERHEAD_S = (
 
 def gb300(rk: KimiK3Ranking) -> list[tuple[str, RunComparison]]:
     params, cluster = rk.fit.params, rk.cluster
-    costs = {p: KimiK3Costs(params, cluster, dense_precision=p) for p in (B, MX, LX)}
+    costs = {p: KimiK3Costs(params, cluster, dense_precision=p, climb_traces=True)
+             for p in (B, MX, LX)}  # fmt: skip
     overhead = {"pre": PRE_FIX_CHUNK_OVERHEAD_S, "post": cluster.pp_chunk_overhead_s}
     models = {(p, r): StepModel(costs[p], params, cluster, chunk_overhead_s=o)
               for p in costs for r, o in overhead.items()}  # fmt: skip

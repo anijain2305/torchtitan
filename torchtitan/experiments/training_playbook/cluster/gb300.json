@@ -1,10 +1,11 @@
 {
  "name": "GB300 NVL72, 512 GPUs (study cluster)",
- "notes": "Measured on the study's GB300 cluster with NCCL's default 32 channels; see training_playbook/README.md. NCCL curves: busbw GB/s at message size (bytes) per world size; 4 GPUs from nccl-tests on one host, 16 / 32 GPUs from one NVL72 domain. Groups larger than the largest measured world reuse its curve. pp_chunk_overhead_s: exposed PP send / receive time per microbatch per pipeline chunk beyond the ideal schedule, from a 512-GB300 Kimi K3 run's trace (64K, PP 8, v = 2, 64 microbatches: 2.8 s of PP waiting vs a 2.3 s ideal bubble), with CUDA_DEVICE_MAX_CONNECTIONS=32 and one NCCL kernel per same-peer PP hop (pytorch/pytorch#207183); about 10 ms before those fixes.",
+ "notes": "Measured on the study's GB300 cluster with NCCL's default 32 channels; see training_playbook/README.md. NCCL curves: busbw GB/s at message size (bytes) per world size; 4 GPUs from nccl-tests on one host, 16 / 32 GPUs from one NVL72 domain. Groups larger than the largest measured world reuse its curve. pp_chunk_overhead_s: exposed PP send / receive time per microbatch per pipeline chunk beyond the ideal schedule, from a 512-GB300 Kimi K3 run's trace (64K, PP 8, v = 2, 64 microbatches: 2.8 s of PP waiting vs a 2.3 s ideal bubble), with CUDA_DEVICE_MAX_CONNECTIONS=32 and one NCCL kernel per same-peer PP hop (pytorch/pytorch#207183); about 10 ms before those fixes. host_link_GBps: the activation offload copies' bandwidth over C2C in the same trace (713 GB each way per GPU per step in 4.1 s of copies).",
  "nvlink_domain": 64,
  "hbm_bytes": 288000000000.0,
  "hbm_GBps": 8000.0,
  "host_bytes_per_gpu": 239000000000.0,
+ "host_link_GBps": 175.0,
  "peak_tflops": {
   "bf16": 2500.0,
   "mxfp8": 5000.0
