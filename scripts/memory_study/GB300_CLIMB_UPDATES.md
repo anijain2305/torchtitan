@@ -289,6 +289,16 @@ sections' changes, then one regeneration of the figures.
   still doesn't fit (16K 264, 1M 271 GiB). The fit's Dist-MoE state carries
   ~12 KB/token beyond the probe's tables + latent input, unexplained. Needs
   to reach GitHub dist_moe for TorchTitan.
+- Decision (2026-12-04): the post stays clean and doesn't mention the fix.
+  Its Dist-MoE numbers already match the fixed tables: its "DistMoE inputs" are
+  7,168 B/token/layer (the latent input alone; tables with the fix add 0.4 KB,
+  5%), from the study's own runs. The memory model defaults to the fixed
+  tables; `calibrate_memory.py` marks every climb run with the worst-case
+  tables it ran (playbook commit after d4637b8ee).
+- Reconcile when the figures move to the playbook: the fit's Dist-MoE state
+  after the fix is ~19.8 KB/token/layer vs the post's inputs + output
+  (7.2 + 7.2 KB) + tables (0.4 KB) = 14.7 KB; the post counts the output
+  separately. Check that the playbook doesn't double-count the output.
 
 ### 3.3 Policies should be per layer, not uniform [proposed] (must change)
 
