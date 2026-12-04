@@ -19,7 +19,7 @@ review, not before.
 
 ### Decisions needed first
 
-- D1. Contexts. The post teaches at 8K (speed) and 32K (memory), 16.78M
+- D1. Contexts. [decided 2026-12-04: 8K and 64K] The post teaches at 8K (speed) and 32K (memory), 16.78M
   tokens/update. The climb measured 8K (6 runs, 16.78M) but never 32K; its
   long-context data is 64K, 256K and 1M at 33.55M. Recommendation: keep 8K,
   replace 32K with 64K (11 runs, PP + CP, the richest memory story). Option:
@@ -130,7 +130,13 @@ sections' changes, then one regeneration of the figures.
 - Still open: optimizer scratch under CUDA graphs (2.2); host memory model
   (baseline, rounding); per-layer greedy in the search (step 1.4); the
   offload penalty (step 1.6); 8K offload ramp (0c); post text (step 3). D1
-  (contexts) still undecided.
+  decided: the post teaches at 8K and 64K (replacing 32K).
+- The non-PyTorch row (2.1) is in the model (`non_pytorch_bytes`, used by
+  `fits()`). TODO: count TorchTitan's actual process groups per layout
+  instead of assuming 8; measure whether Dist-MoE's symmetric buffers bypass
+  PyTorch's allocator (the ~18 GiB term is fit, not measured).
+- Nugget candidate: on GB300 every NVLink all-to-all peer costs ~0.4 GiB of
+  HBM in NCCL buffers (32 channels per peer), before any activation.
 
 ## Section 2: Fitting the weights
 
