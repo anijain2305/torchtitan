@@ -1228,10 +1228,9 @@ still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts; it only
 shrinks the dense part.</p>
 <p><strong>What TP buys.</strong> For memory under FSDP + EP, not much: the dense part of the
 working set is already small. TP has more to go after under ZeRO-1, which we
-discarded earlier, so let's treat it as a mental exercise; we will not rank
-these configs. With EP 64, the experts' gradients drop to 170 GB while the
-dense ones stay at 227 GB, so the dense part is now the larger one, and TP's to
-shrink. But is there room for it?</p>
+discarded earlier. So let's bring ZeRO-1 back and pair it with EP instead of
+FSDP. With EP 64, the experts' gradients drop to 170 GB while the dense ones
+stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.</p>
 <div class="figure"><div class="tpfix-wrap"><svg class="tpfix-lines" aria-hidden="true"></svg><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Outside PyTorch</th><th rowspan="2" style="border-left: 2px solid #898781;">Total</th><th rowspan="2" style="border-left: 2px solid #898781;">Left for activations</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights</th><th style="border-left: 2px solid #898781;text-align: center !important;">CUDA + NCCL</th></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 64</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td>397 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep64">experts 170 GB (1/64)</span></span></td><td><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">102 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep64">experts 42.6 GB (1/64)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>559 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 262 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep64">TP cannot shrink: <b>272 GB</b>, leaving 24.7 GB: too little room: even TP 8 needs 61.3 GB</span></td><td colspan="2"></td></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 128</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td>312 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep128">experts 85.1 GB (1/128)</span></span></td><td><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">81.1 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep128">experts 21.3 GB (1/128)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>453 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 156 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep128">TP cannot shrink: <b>166 GB</b>, leaving 131 GB: room for TP, but EP 128 spans two NVL domains: too slow</span></td><td colspan="2"></td></tr></table></div></div>
 
 <ul>
@@ -1243,11 +1242,11 @@ shrink. But is there room for it?</p>
   DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>). TorchTitan also
   cannot run ZeRO-1 without PP today.</li>
 </ul>
-<p>Does that make TP useless? No. In this model TP does not pay off for the
-weights: under ZeRO-1 there is no room for it, and FSDP is what shrinks the
-weight footprint. But TP also splits each sequence, and with it the
-activations. Once FSDP has made the weights small, that is where TP earns its
-place, as we will see in <a href="#sec-activations-2-2">Section 3.2.2</a>.</p>
+<p>So we skip ranking these configs. Does that make TP useless? No. In this model
+TP does not pay off for the weights: under ZeRO-1 there is no room for it, and
+FSDP is what shrinks the weight footprint. But TP also splits each sequence,
+which shrinks the activation footprint. Once FSDP has made the weights small,
+that is where TP earns its place, as we will see in <a href="#sec-activations-2-2">Section 3.2.2</a>.</p>
 <h3 id="sec-weights-2-4">2.2.4 Shrinking the Weights with PP</h3>
 
 <p>Before we turn to activations, let's look at pipeline parallelism (PP). PP is
@@ -3051,7 +3050,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-04 23:41 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-04 23:45 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

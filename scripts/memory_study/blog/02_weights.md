@@ -191,10 +191,9 @@ shrinks the dense part.
 
 **What TP buys.** For memory under FSDP + EP, not much: the dense part of the
 working set is already small. TP has more to go after under ZeRO-1, which we
-discarded earlier, so let's treat it as a mental exercise; we will not rank
-these configs. With EP 64, the experts' gradients drop to 170 GB while the
-dense ones stay at 227 GB, so the dense part is now the larger one, and TP's to
-shrink. But is there room for it?
+discarded earlier. So let's bring ZeRO-1 back and pair it with EP instead of
+FSDP. With EP 64, the experts' gradients drop to 170 GB while the dense ones
+stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.
 
 ::: figure ep-tp-table
 
@@ -206,11 +205,11 @@ shrink. But is there room for it?
   DistMoE's traffic would cross InfiniBand ([[latency.2.1]]). TorchTitan also
   cannot run ZeRO-1 without PP today.
 
-Does that make TP useless? No. In this model TP does not pay off for the
-weights: under ZeRO-1 there is no room for it, and FSDP is what shrinks the
-weight footprint. But TP also splits each sequence, and with it the
-activations. Once FSDP has made the weights small, that is where TP earns its
-place, as we will see in [[activations.2.2]].
+So we skip ranking these configs. Does that make TP useless? No. In this model
+TP does not pay off for the weights: under ZeRO-1 there is no room for it, and
+FSDP is what shrinks the weight footprint. But TP also splits each sequence,
+which shrinks the activation footprint. Once FSDP has made the weights small,
+that is where TP earns its place, as we will see in [[activations.2.2]].
 
 ### Shrinking the weights with PP
 
