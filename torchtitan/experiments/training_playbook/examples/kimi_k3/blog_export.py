@@ -1,0 +1,208 @@
+# Copyright (c) Meta Platforms, Inc. and affiliates.
+# All rights reserved.
+#
+# This source code is licensed under the BSD-style license found in the
+# LICENSE file in the root directory of this source tree.
+
+"""Export the memory numbers behind the Kimi K3 post's sections 2 and 3.
+
+The post's figures read this JSON instead of recomputing memory themselves,
+so the post and the playbook share one memory model:
+
+- ``budget``: device memory outside PyTorch per layout, by part, and the
+  PyTorch budget left (``memory_model.non_pytorch_bytes``).
+- ``frontier``: the per-layer greedy's path (activation peak vs added
+  seconds) for FSDP + EP 64 at each context, with and without offload, plus
+  the no-remat and full-remat points.
+- ``fits``: the greedy's pick for each layout the post's fit tables show.
+
+Run (writes the JSON next to the post's figures):
+
+    PYTHONPATH=. python -m torchtitan.experiments.training_playbook.examples.kimi_k3.blog_export \\
+        --out ~/local/torchtitan/scripts/memory_study/playbook_memory.json
+"""
+
+import argparse
+import json
+from collections import Counter
+from dataclasses import replace
+from multiprocessing import get_context
+
+from torchtitan.experiments.training_playbook.examples.kimi_k3 import (
+    layer_greedy as LG,
+    memory_model as M,
+)
+
+# (label, seq_len, global tokens per update). 8K at the post's 16.78M; 64K at
+# the climb's 33.55M, the setting of all its 64K runs (16.78M would leave
+# 256 sequences for 512 GPUs, so FSDP without CP or TP could not run).
+CONTEXTS = {"8K": (8192, 16 * 2**20), "64K": (65536, 32 * 2**20)}
+
+# Layouts of the fit tables: (pp, v, cp, tp, rows).
+FIT_LAYOUTS = {
+    "8K": {
+        "fsdp": [(1, 1, 1, 1, 1), (1, 1, 1, 1, 2), (1, 1, 2, 1, 1), (1, 1, 1, 2, 1),
+                 (1, 1, 4, 1, 1)],
+        "pp": [(p, v, 1, 1, 1) for p in (4, 8, 16) for v in (1, 2, 4)]
+        + [(8, 2, 1, 1, 2), (8, 2, 2, 1, 1), (8, 2, 1, 2, 1)],
+    },
+    "64K": {
+        "fsdp": [(1, 1, 1, 1, 1), (1, 1, 2, 1, 1), (1, 1, 4, 1, 1), (1, 1, 8, 1, 1),
+                 (1, 1, 1, 2, 1), (1, 1, 2, 2, 1)],
+        "pp": [(p, v, cp, 1, 1) for p in (4, 8) for v in (1, 2, 4) for cp in (4, 8, 16)]
+        + [(8, 1, 2, 1, 1), (8, 2, 2, 1, 1), (16, 1, 8, 1, 1), (16, 2, 8, 1, 1),
+           (4, 2, 8, 2, 1), (8, 2, 8, 2, 1)],
+    },
+}  # fmt: skip
+
+# Layouts whose non-PyTorch memory the budget table breaks down.
+BUDGET_LAYOUTS = [
+    ("FSDP + EP 64, Dist-MoE", dict(pp=1, cp=1)),
+    ("PP 8, CP 8, Dist-MoE, Ulysses MLA", dict(pp=8, v=2, cp=8)),
+    ("FSDP + EP 64, NCCL all-to-all, CP 32 Ulysses", dict(pp=1, cp=32, moe_path="a2a")),
+]
+
+
+def _mem(ctx: str, pp: int, v: int, cp: int, tp: int, rows: int, **kw) -> M.MemConfig:
+    seq, tokens = CONTEXTS[ctx]
+    kw.setdefault("ep", min(64, 512 // pp))  # EP within one stage
+    return M.MemConfig(seq_len=seq, global_tokens=tokens, pp=pp, v=v, cp=cp, tp=tp,
+                       rows=rows, **kw)  # fmt: skip
+
+
+def pp_inflight(ctx: str = "8K") -> list[dict]:
+    """Layer-microbatches alive at each PP rank's peak (equal bytes per layer),
+    as a share of one microbatch through all 93 layers (no PP)."""
+    out = []
+    for pp in (4, 8, 16):
+        for v in (1, 2, 4):
+            c = _mem(ctx, pp, v, 1, 1, 1)
+            try:
+                ch = M.chunks(c)
+            except ValueError:
+                continue
+            sizes = tuple(len(x) for x in ch)
+            share = []
+            for rank in range(pp):
+                live = M.live_at_peak(pp, v, c.num_microbatches, rank, sizes)
+                share.append(sum(n * sizes[s] for s, n in live.items()) / M.NUM_LAYERS)
+            out.append(
+                {"pp": pp, "v": v, "microbatches": c.num_microbatches, "share": share}
+            )
+    return out
+
+
+def budget_rows() -> list[dict]:
+    out = []
+    for label, kw in BUDGET_LAYOUTS:
+        c = _mem("64K", kw.pop("pp"), kw.pop("v", 1), kw.pop("cp"), 1, 1, **kw)
+        peers = (c.ep - 1 if c.moe_path == "a2a" else 0) + (c.cp - 1 if c.cp > 1 else 0)
+        parts = {
+            "cuda_context": M.CUDA_CONTEXT,
+            "nccl_rings": 8 * M.PER_COMMUNICATOR,
+            "nccl_a2a": M.PER_NVLINK_A2A_PEER * peers,
+            "dist_moe_symmetric": M.DIST_MOE_SYMMETRIC
+            if c.moe_path == "dist_moe"
+            else 0.0,
+        }
+        total = M.non_pytorch_bytes(c)
+        assert abs(total - sum(parts.values())) < 1e3
+        out.append({"label": label, "a2a_peers": peers, "parts": parts, "total": total,
+                    "usable": M.USABLE_HBM, "pytorch_budget": M.USABLE_HBM - total})  # fmt: skip
+    return out
+
+
+def _shares(p: LG.Plan, rank: int) -> dict:
+    """Bytes per token of each choice over the rank's layers (per region)."""
+    c = p.mem
+    k = M.Coeffs()
+    mine = [i for s in range(rank, c.pp * c.v, c.pp) for i in M.chunks(c)[s]]
+    cnt = Counter()
+    for i in mine:
+        sz = LG._sizes(c, i, k)
+        for r in LG.REGIONS:
+            cnt[(r, getattr(c.keep(i), r))] += sz[r]
+    return {f"{r}:{w}": v for (r, w), v in cnt.items() if v}
+
+
+def fit_row(args) -> dict:
+    ctx, kind, (pp, v, cp, tp, rows) = args
+    mem = _mem(ctx, pp, v, cp, tp, rows)
+    rk = LG._ranking()
+    row = {"ctx": ctx, "kind": kind, "pp": pp, "v": v, "cp": cp, "tp": tp, "rows": rows,
+           "microbatches": mem.num_microbatches, "non_pytorch": M.non_pytorch_bytes(mem)}  # fmt: skip
+    try:
+        sc = LG.configs(mem)
+        traces = []
+        p = LG.plan(rk.costs, sc, mem, LG.GreedyConfig(), traces=traces)
+    except (ValueError, AssertionError, KeyError) as e:
+        row["error"] = str(e)
+        return row
+    worst = max(range(pp), key=lambda r: p.ranks[r]["peak"])
+    row.update(fits=p.fits, budget=p.ranks[0]["budget"],
+               peaks=[r["peak"] for r in p.ranks], hosts=[r["host"] for r in p.ranks],
+               worst_rank=worst, added=traces[worst]["moves"][-1][2],
+               shares=_shares(p, worst), policy=LG.summarize(p))  # fmt: skip
+    if p.fits:
+        st = rk.model.step(replace(sc, layer_policy=p.layer_policy))
+        row["step"] = st["step"]
+        row["tok_s_gpu"] = mem.global_tokens / mem.num_gpus / st["step"]
+    return row
+
+
+def frontier(ctx: str) -> dict:
+    """FSDP + EP 64 without CP: the greedy's path with offload, without it
+    (remat only), and the no-remat / full-remat end points."""
+    rk = LG._ranking()
+    mem = _mem(ctx, 1, 1, 1, 1, 1)
+    sc = LG.configs(mem)
+    out = {"microbatches": mem.num_microbatches}
+    for name, g in (("greedy", LG.GreedyConfig()),
+                    ("remat_only", LG.GreedyConfig(host_budget=0.0))):  # fmt: skip
+        traces = []
+        LG.plan(rk.costs, sc, mem, g, traces=traces)
+        t = traces[0]
+        out[name] = [(t["fixed"] + a, h, s) for a, h, s in t["moves"]]
+        out["budget"] = t["budget"]
+        out["fixed"] = t["fixed"]
+    full = replace(mem, layers=(M.FULL,) * M.NUM_LAYERS)
+    prices = LG._Prices(rk.costs, sc, mem)
+    rec = sum(
+        prices.rec[i][r] for i in range(M.NUM_LAYERS) for r in ("core", "proj", "ffn")
+    )
+    out["full_remat"] = (M.rank_peak(full, 0, M.Coeffs())["total"], 0.0,
+                         rec * mem.num_microbatches)  # fmt: skip
+    return out
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--workers", type=int, default=16)
+    a = ap.parse_args()
+    tasks = [(ctx, kind, lay) for ctx, fams in FIT_LAYOUTS.items()
+             for kind, lays in fams.items() for lay in lays]  # fmt: skip
+    with get_context("spawn").Pool(a.workers) as pool:
+        fits = pool.map(fit_row, tasks, chunksize=1)
+        fr = pool.map(frontier, list(CONTEXTS))
+    data = {
+        "contexts": {
+            k: {"seq_len": s, "global_tokens": g} for k, (s, g) in CONTEXTS.items()
+        },
+        "usable_hbm": M.USABLE_HBM,
+        "hbm_margin": LG.GreedyConfig().hbm_margin,
+        "host_budget": LG.GreedyConfig().host_budget,
+        "budget": budget_rows(),
+        "frontier": dict(zip(CONTEXTS, fr)),
+        "fits": fits,
+        "pp_inflight": pp_inflight("8K"),
+    }
+    with open(a.out, "w") as f:
+        json.dump(data, f, indent=1)
+    print(f"wrote {a.out}: {len(fits)} layouts, "
+          f"{sum(1 for r in fits if r.get('fits'))} fit")  # fmt: skip
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
