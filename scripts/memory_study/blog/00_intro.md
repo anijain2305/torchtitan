@@ -76,11 +76,10 @@ configs.
 4. **Rank the configs** by their predicted step time ([[ranking]]).
 
 Then run the top few on the cluster, as precisely as you need ([[ranking.6]]).
-This is a paper study: we could not keep the 512-GPU cluster, so we were unable
-to validate the final rankings. However, we had some earlier runs on a 512-GPU
-GB200 (not GB300) cluster with seven parallelism configs. Using this playbook,
-the performance model ranked those seven parallelism configs in exactly their
-measured order.
+This started as a paper study. Since then, a colleague ran 30 configs of Kimi
+K3 on 512 GB300s, from 4K to 1M context, and we use those runs throughout to
+check the model: its memory fit, its step times, and its rankings
+([[ranking.6]]).
 
 This post is the result of many people's help; see the
 [thank-yous at the end](#sec-thanks).

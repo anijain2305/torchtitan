@@ -74,7 +74,7 @@ tokens (rows), `K` the input width and `N` the output width. The rows are a
 microbatch's tokens on one GPU, set by the microbatch size and the sequence
 length. For example, with FSDP 512 + EP 64 at 8K, a microbatch is one 8K
 sequence, so `M` is 8,192. A larger microbatch makes `M` larger; CP shrinks it
-by its degree (8K with CP 4 gives 2,048). TP does not touch `M`. It shrinks `N`
+by its degree (64K with CP 16 gives 4,096). TP does not touch `M`. It shrinks `N`
 for column-parallel linears and `K` for row-parallel ones.
 
 Most of the dense work is in wide weights like the q projection (`K` = 7,168,
@@ -83,13 +83,18 @@ perform as `M` varies:
 
 ::: figure dense-m-chart
 
-- **Wide projection (left).** It plateaus at 67-69% of bf16 peak, and all our
-  configs sit on the plateau: even the smallest `M` (2,048, 8K with CP 4) is
-  there. It only drops below about 1,000 rows, which none of our configs reach.
+- **Wide projection (left).** It plateaus at 67-70% of bf16 peak, and all our
+  configs sit on the plateau: even the smallest `M` (4,096: 8K with CP 2, or
+  64K with CP 16) is there. It only drops below about 1,000 rows, which none
+  of our configs reach.
 - **Narrow projection (right).** Efficiency keeps rising with `M` at every TP
-  degree, and higher TP is worse. Our configs reach only 44% (8K with CP 4) to
-  about 60%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so
-  its effect is small.
+  degree, and higher TP is worse. Our configs reach 53% (`M` = 4,096) to about
+  62%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so its
+  effect is small.
+
+The chart shows bf16, which has measurements down to 128 rows. In MXFP8, which
+our runs use for the dense linears, the picture is the same at our shapes: the
+wide projection reaches 62-66% of the MXFP8 peak, and wkv_b 43-52%.
 
 So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.
 
@@ -118,18 +123,25 @@ Let's look at DistMoE's efficiency for both EPs. The x-axis is tokens per rank
 - **At 8K, EP 64 beats EP 32**, by 3 points at 2K local tokens, shrinking to
   under half a point at 8K local tokens. Efficiency plateaus at roughly 4,700
   rows per expert.
-- **At 32K, every config gets at least 4,700 rows per expert**, so both EPs
-  sit on the plateau, within a point of each other.
+- **At 64K, CP sets the rows.** With CP 16, each GPU holds 4K tokens of a
+  sequence, which at EP 64 is about 4,700 rows per expert: right at the knee.
+  CP 8 doubles that, and TP 2 without CP (32K tokens per GPU) is far above it.
+  (The dashed lines are steps measured at 32K, where the same local tokens
+  come from half as many microbatches.)
 
 > NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.
 
-**Attention.** And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 42-45% of bf16
-peak at 8K and 52-53% at 32K, whatever the TP or CP split.
+**Attention.** And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 43-45% of bf16
+peak at 8K and 53-54% at 64K, whatever the TP or CP split (with Ulysses CP,
+each GPU runs the whole sequence for a share of the heads).
 
 KDA, on the other hand, does not scale well with CP or TP. CP 2 speeds it up
 only 1.5x at 8K, and TP 4 only 1.7x. TP gives the chunked kernel fewer heads
 per GPU, much like TP narrows the wkv_b GEMM above. CP adds a dependency: the
-recurrent state passes from one rank to the next.
+recurrent state passes from one rank to the next. It gets worse at the CP
+degrees 64K needs: in the traces of our 64K runs at CP 8, KDA's kernels took
+2x as long per token as without CP, while TP 2 speeds KDA up 1.8x (measured at 32K). That
+difference decides the 64K ranking ([[ranking]]).
 
 ### The Optimizer Step
 
@@ -146,24 +158,25 @@ and 0.8 s without.
 Let's look at two configs at 8K, both with full remat, to see how these
 numbers add up. **This does not include any communication**.
 
-| Per GPU per step, 8K | FSDP 512 + EP 64 | ZeRO-1 + PP 8 + EP 64, first stage |
+| Per GPU per step, 8K, 32M tokens | FSDP 512 + EP 64 | ZeRO-1 + PP 8 + EP 64, slowest stage |
 |---|---|---|
-| GEMMs and attention | 11.3 s | 11.9 s |
-| Recompute (full remat) | 4.4 s | 4.6 s |
-| Memory-bound kernels | 3.4 s | 3.6 s |
-| FSDP's weight work (copies, weight quantization) | 2.0 s | 0.1 s |
+| GEMMs and attention | 16.1 s | 16.3 s |
+| Recompute (full remat) | 6.7 s | 6.9 s |
+| Memory-bound kernels | 6.8 s | 7.1 s |
+| FSDP's weight work (copies, weight quantization) | 3.8 s | 0.1 s |
 | Optimizer | 0.8 s | 0.5 s |
-| **Total** | **21.9 s** | **20.6 s** |
+| **Total** | **34.2 s** | **30.8 s** |
 
 The PP 8 column is derived: it scales the per-layer times measured at the same
 shapes. As a check, a real PP 8 run on
-the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B)
-measured 23.9 s per step, against the model's 24.2 s for the same setup.
+the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B,
+16M tokens) measured 23.9 s per step, against the model's 24.2 s for the same
+setup.
 
 The main difference is FSDP's weight work. For every microbatch, FSDP copies
 each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
-microbatch. So even without its collectives, FSDP pays about 2 s more in our
+microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.
 
 This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
@@ -293,15 +306,17 @@ At 8K with FSDP 512 + EP 64:
   more, per direction.
 - **Passes:** dispatch and combine, in the forward, the backward, and
   DistMoE's recompute: 6 x 0.91 = 5.5 ms per MoE layer and microbatch.
-- **Per step:** 92 MoE layers x 4 microbatches x 5.5 ms = **2.0 s**.
+- **Per step:** 92 MoE layers x 8 microbatches x 5.5 ms = **4.0 s**. Our runs
+  quantize the tokens to MXFP8 before dispatching them, which halves the
+  dispatch's bytes (the combine stays bf16): about 3.4 s.
 
 An EP group larger than an NVL domain sends part of its dispatch and combine
-over InfiniBand, where it gets slow. With PP 4, each stage's EP group has 128
-GPUs across two NVL domains, so half of each GPU's rows cross InfiniBand: about
-12 s per step at 8K. This is not a ring, so the earlier nugget does not apply:
-each GPU's rows to the other domain leave through its own NIC only, and
-InfiniBand is the bottleneck. Those 12 s alone take PP 4 out of contention in
-[[ranking]].
+over InfiniBand, where it gets slow. An EP group of 128 GPUs spans two NVL
+domains, so half of each GPU's rows cross InfiniBand: tens of seconds per step at 8K.
+This is not a ring, so the earlier nugget does not apply: each GPU's rows to
+the other domain leave through its own NIC only, and InfiniBand is the
+bottleneck. So PP 4, whose stages have 128 GPUs, keeps EP at 64, inside one
+NVL domain.
 
 That covers how we estimate each collective's time on its own.
 

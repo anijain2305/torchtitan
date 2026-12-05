@@ -2082,18 +2082,19 @@ def dense_m_chart() -> str:
     colors = {1: "#2a78d6", 2: "#1baf7a", 4: "#eda100", 8: "#eb6834"}
     pw, gap, h, l, t, bt = 345, 50, 300, 52, 26, 222
     w = l + 2 * pw + gap + 10
-    xlo, xhi, ylo, yhi = _m.log2(100), _m.log2(40000), 0.0, 0.75
+    xlo, xhi, ylo, yhi = _m.log2(100), _m.log2(80000), 0.0, 0.75
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="dense GEMM efficiency against M">']
-    configs = [(2048, "8K CP 4"), (4096, "8K CP 2"), (8192, "8K, 32K CP 4"), (16384, "32K CP 2"), (32768, "32K")]
+    configs = [(4096, "8K CP 2, 64K CP 16"), (8192, "8K, 64K CP 8"), (16384, "8K 2 sequences, 64K CP 4"),
+               (32768, "64K CP 2"), (65536, "64K TP 2")]
     panels = (("kda_layer", "q_proj", "Wide: q projection, K = 7,168, N = 12,288 / TP"),
               ("mla_layer", "wkv_b", "Narrow: MLA's wkv_b, K = 512, N = 24,576 / TP"))
     for pi, (scope, gemm, title) in enumerate(panels):
         x0 = l + pi * (pw + gap)
         X = lambda v: x0 + pw * (_m.log2(v) - xlo) / (xhi - xlo)
         Y = lambda v: bt - (bt - t) * (v - ylo) / (yhi - ylo)
-        out.append(f'<rect x="{X(2048):.1f}" y="{t}" width="{X(32768) - X(2048):.1f}" height="{bt - t}" '
+        out.append(f'<rect x="{X(4096):.1f}" y="{t}" width="{X(65536) - X(4096):.1f}" height="{bt - t}" '
                    'fill="rgba(42, 120, 214, 0.07)"/>')
-        out.append(_text(X(2048) + 4, t + 12, "our configs", 10, MUTED, "start"))
+        out.append(_text(X(4096) + 4, t + 12, "our configs", 10, MUTED, "start"))
         for v in (0.0, 0.25, 0.5, 0.75):
             out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
             if pi == 0:
@@ -2123,7 +2124,7 @@ def dense_m_chart() -> str:
     for k, (tp, c) in enumerate(colors.items()):
         out.append(f'<rect x="{l + 110 * k}" y="{h - 18}" width="12" height="12" rx="2" fill="{c}"/>')
         out.append(_text(l + 18 + 110 * k, h - 8, f"TP {tp}", 11, INK2, "start"))
-    out.append(_text(l + 450, h - 8, "black ticks: M of our configs (8K CP 4 to 32K)", 11, INK2, "start"))
+    out.append(_text(l + 450, h - 8, "black ticks: M of our configs (8K CP 2 to 64K TP 2)", 11, INK2, "start"))
     out.append("</svg>")
     return "".join(out)
 
@@ -3375,6 +3376,7 @@ _RANK_GROUPS = [
         ("compute", "GEMMs + attention", "#2a78d6", "solid"),
         ("recompute", "Recompute (remat, DistMoE)", "#2a78d6", "hatch"),
         ("offload", "Offload slowdown", "#86b6ef", "hatch"),
+        ("exposed_offload", "Offload copies, exposed", "#86b6ef", "cross"),
         ("memory", "Memory-bound kernels", "#86b6ef", "solid"),
         ("weight_prep", "Weight prep: FSDP copies + weight quantization", "#184f95", "solid"),
     ]),
@@ -3392,6 +3394,7 @@ _RANK_GROUPS = [
         ("hops", "Hops, exposed", "#008300", "solid"),
         ("penalty_hop", "Hops, compute slowdown", "#008300", "hatch"),
         ("zero1", "ZeRO-1 gather + reduce-scatter", "#1baf7a", "solid"),
+        ("pp_overhead", "Per-chunk overhead (launches, syncs)", "#1baf7a", "hatch"),
     ]),
     ("Optimizer", "#a3302f", [
         ("optimizer", "DistMuon step", "#e34948", "solid"),
@@ -3411,19 +3414,44 @@ def _rank_fill(color: str, style: str) -> str:
     return (f"repeating-linear-gradient(135deg, {color} 0 2.5px, {color}55 2.5px 5px)")
 
 
-def ranking_chart(ctx: str = "8K") -> str:
+def _ranked_pb(ctx: str) -> list:
+    """The fit tables' configs that fit (playbook_memory.json), with the
+    playbook step model's breakdown, ranked by step time."""
+    rows = []
+    for r in _pb()["fits"]:
+        if r["ctx"] != ctx or not r.get("fits"):
+            continue
+        pp, v, cp, tp = r["pp"], r["v"], r["cp"], r["tp"]
+        fam = (f"FSDP + EP 64" if pp == 1 else
+               f"PP {pp}, " + ("1F1B" if v == 1 else f"interleaved v = {v}") + f", EP {min(64, 512 // pp)}")
+        split = ", ".join(x for x in (f"CP {cp}" if cp > 1 else "", f"TP {tp}" if tp > 1 else "") if x)
+        name = fam + (f", {split}" if split else "") + (f", {r['rows']} sequences per microbatch"
+                                                        if r["rows"] > 1 else "")
+        tot = {w: sum(x for k, x in r["shares"].items() if k.endswith(":" + w)) for w in _SHARE_COLORS}
+        s_ = sum(tot.values()) or 1.0
+        pick = f"GPU {tot['gpu'] / s_:.0%} / host {tot['host'] / s_:.0%} / recompute {tot['recompute'] / s_:.0%}"
+        rows.append({"name": name, "P": pp, "v": v, "transport": None if pp == 1 else ("chain" if v == 1 else "cache"),
+                     "cp": cp, "tp": tp, "kind": "pp" if pp > 1 else "fsdp", "rows": r["rows"], "pick": pick,
+                     "mem": max(r["peaks"]), "budget": r["budget"], "step": r["step"], "detail": r["detail"],
+                     "M": r["M"]})
+    return sorted(rows, key=lambda r: r["step"])
+
+
+def ranking_chart(ctx: str = "8K", rows: list | None = None, axis_s: float = _RANK_AXIS_S) -> str:
     """Every config that fits, ranked by step time, with TorchTitan's hop
     transports (chain for 1F1B, cache for interleaving): one stacked bar per
     config (the step by part, ringed by category) and its memory against one
     GB300; each row names its greedy remat / offload pick (3.5)."""
-    rows = _ranked(ctx, "titan")
+    rows = _ranked(ctx, "titan") if rows is None else rows
+    _RANK_AXIS_S = axis_s
 
     def chip(key, val, label):
         return f'<button class="rk-chip on" data-key="{key}" data-val="{val}" aria-pressed="true">{label}</button>'
 
     out = ['<div class="rk-filters">'
            '<span>Family</span>' + '<button class="rk-chip rk-all on" data-key="fam" data-val="*" aria-pressed="true">All</button>'
-           + chip("fam", "1", "FSDP + EP 64") + chip("fam", "z", "ZeRO-1 + EP 128")
+           + chip("fam", "1", "FSDP + EP 64")
+           + (chip("fam", "z", "ZeRO-1 + EP 128") if any(r["kind"] == "zero1" for r in rows) else "")
            + chip("fam", "4", "PP 4") + chip("fam", "8", "PP 8") + chip("fam", "16", "PP 16")
            + '<span>Schedule</span>' + chip("v", "1", "1F1B") + chip("v", "2", "interleaved v = 2")
            + chip("v", "4", "interleaved v = 4") + "</div>"]
@@ -3439,10 +3467,12 @@ def ranking_chart(ctx: str = "8K") -> str:
         leg.append(f'<div class="rk-leg-group" style="border-color: {ring}"><b style="color: {ring}">{gname}</b>'
                    f'{items}</div>')
     out.append('<div class="rk-legend">' + "".join(leg) + "</div>")
+    tick = 5 if _RANK_AXIS_S <= 40 else 10
     ticks = "".join(f'<span style="left: {100 * t / _RANK_AXIS_S:.2f}%">{t} s</span>'
-                    for t in range(0, _RANK_AXIS_S + 1, 5))
+                    for t in range(0, int(_RANK_AXIS_S) + 1, tick))
     out.append('<div class="rk-row rk-head"><span></span><span>Config</span><span class="rk-axis">' + ticks
-               + '</span><span class="r">Step</span><span>Memory of 288 GB</span></div>')
+               + '</span><span class="r">Step</span><span>'
+               + ("Memory of the budget" if "budget" in rows[0] else "Memory of 288 GB") + "</span></div>")
     out.append('<div class="rk-rows">')
     pct = lambda t: 100 * min(t, _RANK_AXIS_S) / _RANK_AXIS_S
     for i, r in enumerate(rows, 1):
@@ -3451,7 +3481,7 @@ def ranking_chart(ctx: str = "8K") -> str:
         tip.append(f"Step {r['step']:.2f} s, memory {_dec(r['mem'])}, {r['M']} microbatches per step")
         tip.append(f"Remat / offload: {html.escape(r['pick'])}")
         for gname, ring, segs in _RANK_GROUPS:
-            parts = [(lab, d[k], c, st_) for k, lab, c, st_ in segs if d[k] > 0]
+            parts = [(lab, d.get(k, 0.0), c, st_) for k, lab, c, st_ in segs if d.get(k, 0.0) > 0]
             total = sum(v for _, v, _, _ in parts)
             if total <= 0:
                 continue
@@ -3471,7 +3501,7 @@ def ranking_chart(ctx: str = "8K") -> str:
             tip += [f'<span class="sw" style="background: {_rank_fill(c, st_)}"></span>{html.escape(lab)}: {v:.2f} s'
                     for lab, v, c, st_ in shown]
         clipped = x > _RANK_AXIS_S
-        fr = r["mem"] / GPU_BYTES
+        fr = r["mem"] / r.get("budget", GPU_BYTES)
         out.append(
             f'<div class="rk-row" data-fam="{"z" if r["kind"] == "zero1" else r["P"]}" '
             f'data-v="{r["v"] if r["P"] > 1 else 0}" data-tr="{r["transport"] or "none"}" '
@@ -3495,7 +3525,7 @@ def ranking_chart(ctx: str = "8K") -> str:
         tbl.append(f"<tr><td>{i}</td><td>{html.escape(r['name'])}</td><td>{html.escape(r['pick'])}</td>"
                    f"<td>{_dec(r['mem'])}</td>"
                    f"<td><b>{r['step']:.1f}</b></td>"
-                   + "".join(f"<td>{r['detail'][k]:.2f}</td>" if r["detail"][k] >= 0.005 else "<td>-</td>"
+                   + "".join(f"<td>{r['detail'].get(k, 0.0):.2f}</td>" if r["detail"].get(k, 0.0) >= 0.005 else "<td>-</td>"
                              for k, _, _, _ in _RANK_SEGS) + "</tr>")
     tbl.append("</table></details>")
     return '<div class="rk-chart">' + "".join(out) + "".join(tbl) + "</div>"
@@ -3989,6 +4019,46 @@ def pp_inflight_table() -> str:
     return "".join(out)
 
 
+def no_blocks_pb() -> str:
+    """What-if: Kimi K3 without attention-residual blocks (block size 1 instead
+    of 12), at 8K with each config's greedy pick: step and what the hops cost
+    (exposed time plus their compute penalty), from the playbook step model."""
+    out = ['<table class="dtable"><tr><th>Config, 8K</th><th>With blocks</th><th>No blocks</th></tr>']
+    for r in _pb()["no_blocks"]:
+        name = f"PP {r['pp']}, " + ("1F1B" if r["v"] == 1 else f"interleaved v = {r['v']}") + \
+            f", EP {min(64, 512 // r['pp'])}"
+        cell = lambda st_, h: f'{st_:.1f} s <span style="color: var(--muted)">(hops {h:.1f})</span>'
+        out.append(f"<tr><td>{name}</td><td>{cell(r['step'], r['hops'])}</td>"
+                   f"<td>{cell(r['step_no_blocks'], r['hops_no_blocks'])}</td></tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+def tp_cp_1m_table() -> str:
+    """1M context, 33.55M tokens per update (32 sequences), PP 1: each TP x CP
+    split with its greedy pick (playbook memory and step models), and why the
+    ones that cannot run cannot."""
+    rows = _json.loads((_Path(__file__).resolve().parent / "playbook_tp_cp_1m.json").read_text())
+    green, red = "background: rgba(0, 131, 0, 0.12);", "background: rgba(227, 73, 72, 0.12);"
+    out = ['<table class="dtable fit-compact"><tr><th>1M, PP 1</th><th>Tokens per GPU</th>'
+           '<th>Peak (budget)</th><th>Model tok/s/GPU</th><th>Why not</th></tr>']
+    for r in rows:
+        why = "; ".join(r.get("blockers") or [])
+        ok = r["fits"] and not why
+        if ok and r["tp"] >= 4:
+            why = "runs, but KDA's beta stays bf16 (MXFP8 blocks don't divide it) and DistMuon needs TP; the model prices neither"
+        peak = f'{_dec(r["peak"])}<span class="sub">budget {_dec(r["budget"])}</span>' if r.get("peak") else "-"
+        tok = f"{r['tok_s_gpu']:,.0f}" if r.get("tok_s_gpu") and ok else "-"
+        why = "" if why == "-" else why
+        if not r["fits"] and not why:
+            why = "does not fit"
+        out.append(f'<tr><td>{html.escape(r["label"])}</td><td>{r["local_tokens"] / 1024:,.0f}K</td>'
+                   f'<td style="{green if ok else red}">{peak}</td><td>{tok}</td>'
+                   f'<td style="white-space: normal;">{html.escape(why) or "-"}</td></tr>')
+    out.append("</table>")
+    return "".join(out)
+
+
 def by_context(fn, long: str = "32K"):
     """One SVG per context; the page's context toggle shows one at a time. The
     toggle's long-context button shows ``long``: 64K for the figures already
@@ -4042,7 +4112,8 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
         "ib-bw-table": ib_bw_table,
         "xhost-overlap-table": xhost_overlap_table,
         "ranking-table": by_context(ranking_table),
-        "ranking-chart": by_context(ranking_chart),
+        "ranking-chart": by_context(lambda c: ranking_chart(c, _ranked_pb(c), 60), "64K"),
+        "tp-cp-1m": tp_cp_1m_table,
         "fsdp-postmortem-table": fsdp_postmortem_table,
         "pp16-vs-pp8-table": pp16_vs_pp8_table,
         "transport-compare-table": transport_compare_table,
@@ -4497,4 +4568,4 @@ FIGURES.update({"cluster-network": cluster_network, "ring-allgather-anim": lambd
 FIGURES.update({"ep-formula": ep_formula})
 
 
-FIGURES.update({"no-blocks-table": no_blocks_table})
+FIGURES.update({"no-blocks-table": no_blocks_pb})
