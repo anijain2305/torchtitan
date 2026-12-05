@@ -49,16 +49,10 @@ Besides the intermediates, DistMoE keeps four more things:
 - **Its scratch**, a workspace for temporary tensors, reused by every layer.
   With uneven routing these temporaries can get big, so the scratch is sized
   for an imbalance of 4.
-- **Its communication buffers.** During dispatch, every GPU in the EP group
-  writes its tokens straight into this GPU's dispatch buffer over NVLink, and
-  combine does the same in reverse. For that, the buffers live in PyTorch's
-  symmetric memory, which peers can address, outside PyTorch's caching
-  allocator. One set serves every layer, sized at init for the largest
-  microbatch: dispatch and combine each hold tokens × top-k (16) × the latent
-  width (3,584) in bf16, about 115 KB per token each. That is 1.9 GB for an 8K
-  microbatch and 15 GB for a 64K one, unless CP or TP splits the tokens. On
-  top, our full-scale DistMoE runs hold about 18 GB more outside PyTorch than
-  everything we can size. We count it with DistMoE, fit to those runs.
+- **Its communication buffers**, which peers write into directly over NVLink
+  during dispatch and combine: about 230 KB per token, 1.9 GB for an 8K
+  microbatch. Our full-scale runs also hold about 18 GB more outside PyTorch,
+  which we count with DistMoE.
 
 Let's look at the total activations at the two ends of the dial:
 
