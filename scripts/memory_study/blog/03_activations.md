@@ -163,33 +163,17 @@ which fit back in, and the rank ends 2 GB under the budget with 10% less
 recompute time. Ordering moves by time per byte is still a heuristic, not an
 optimum, but buy-back removes its most obvious waste.
 
-Let's look at FSDP + EP 64 at 8K. To read the chart, start at the bottom right,
-with no remat and no offload, and follow each path as it frees memory.
-
-::: figure remat-offload-frontier
-
-- **Remat only** (grey) recomputes the cheapest bytes first until the config
-  fits: 1.45 s per update.
-- **Remat + offload** (blue) offloads what can hide and recomputes the rest:
-  0.86 s, with 107 GB in CPU memory. It offloads the attention projections of
-  68 KDA layers and the core attention of all 23 MLA layers, recomputes KDA's
-  core attention in 44 layers, and keeps the feed-forward linears on the GPU.
-- **Full remat** (square) is a single step: 3.54 s, and it leaves 135 GB of
-  the budget unused.
-
-Because each move is one region of one layer, the paths end right at the
-budget line: nothing overshoots by more than a layer's worth.
-
 A general insight that was new to me from this experiment: offloading is very
-powerful. If you are not using the C2C link for anything else, it removes a
-good part of the memory footprint for free.
+powerful. For FSDP + EP 64 at 8K, the greedy's pick adds 0.86 s per update
+with offload (107 GB in CPU memory), against 1.45 s with remat only. If you are
+not using the C2C link for anything else, it removes a good part of the memory
+footprint for free.
 
 > NUGGET: Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.
 
 > CAVEAT: "Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). On one GPU, offload costs 1-2% at 8K and 4K, steady from the second step. But on 512 GB300s, the 8K offload runs started at a third of the speed without offload and were still speeding up after 12 updates. Those runs, and one 1M run that also sped up slowly, were the ones that pinned the most CPU memory (about 200 GB per GPU, after the offloader rounds each buffer up to a power of two), close to the host's limit. Pinning memory the kernel first has to reclaim is 15x slower, which fits, though we have not proven it. Hence the 172 GB host budget, which the runs that did not slow down stayed under.
 
-Now look at the same config at 64K (use the toggle at the top right). Nothing
-fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
+Now look at FSDP + EP 64 at 64K. Nothing fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
 and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
 has 261 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
