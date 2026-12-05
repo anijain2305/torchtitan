@@ -3950,6 +3950,83 @@ def remat_offload_frontier_pb(ctx: str = "8K") -> str:
     return "".join(out)
 
 
+def _nice_step(span: float, n: int = 5) -> float:
+    raw = span / n
+    e = 10 ** _math.floor(_math.log10(raw))
+    return next(m * e for m in (1, 2, 2.5, 5, 10) if m * e >= raw)
+
+
+def buyback_pb() -> str:
+    """The greedy's buy-back on one rank (playbook memory model): 8K PP 16
+    v = 2, first rank, remat only, zoomed in around the budget. Grey: the last
+    freeing moves (the path starts at no remat, off to the right); the last one
+    overshoots the budget. Orange: buy-back moves, undoing earlier, smaller
+    moves while the rank still fits. Each move is labeled with the memory it
+    frees or takes back and the seconds it adds or saves."""
+    e = _pb()["buyback"]
+    mv, f, budget = e["moves"], e["first_fit"], e["act_budget"]
+    xs, ys = [m[0] for m in mv], [m[2] for m in mv]
+    W, H, l, r, t, b = 760, 380, 70, 30, 44, 80
+    grey, orange = "#898781", "#eb6834"
+    k0 = max(0, f - 3)  # the last three freeing moves before the fit
+    xlo, xhi = min(xs[k0:]) * 0.8, xs[k0] * 1.12
+    ylo, yhi = min(ys[k0:]) * 0.8, max(ys) * 1.08
+    X = lambda v: l + (W - l - r) * (v - xlo) / (xhi - xlo)
+    Y = lambda v: H - b - (H - t - b) * (v - ylo) / (yhi - ylo)
+    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="the greedy\'s path on one pipeline '
+           'rank at 8K: the last freeing move overshoots the budget, buy-back undoes two smaller moves">']
+    step = _nice_step(xhi - xlo)
+    v = _math.ceil(xlo / step) * step
+    while v <= xhi:
+        out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{t}" y2="{H - b}" stroke="{GRID}"/>')
+        out.append(_text(X(v), H - b + 16, _dec(v), 11, MUTED, "middle"))
+        v += step
+    ystep = _nice_step(yhi - ylo, 4)
+    v = _math.ceil(ylo / ystep) * ystep
+    while v <= yhi:
+        out.append(f'<line x1="{l}" x2="{W - r}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
+        out.append(_text(l - 8, Y(v) + 4, f"{v:.1f} s", 11, MUTED, "end"))
+        v += ystep
+    out.append(_text(l + (W - l - r) / 2, H - b + 36, "memory for activations on this rank at its worst moment",
+                     11, MUTED, "middle"))
+    out.append(_text(l - 8, t - 14, "time added per update (recompute)", 11, MUTED, "start"))
+    gx = X(budget)
+    out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{t}" y2="{H - b}" stroke="{INK}" stroke-width="1.5" '
+               'stroke-dasharray="4 3"/>')
+    out.append(_text(gx + 5, H - b - 8, f"budget: {_dec(budget)}", 11, INK))
+    pts = [(X(a), Y(s_)) for a, s_ in zip(xs, ys)]
+    out.append(f'<polyline fill="none" stroke="{grey}" stroke-width="2" points="'
+               + " ".join(f"{px:.1f},{py:.1f}" for px, py in pts[k0:f + 1]) + '"/>')
+    out.append(_text(pts[k0][0] - 6, pts[k0][1] + 18, f"from no remat ({_dec(xs[0])}, 0 s): "
+                     f"{k0} earlier moves", 11, MUTED, "end"))
+    for i in range(k0, f + 1):
+        out.append(f'<g><title>freeing move {i}: {ys[i]:.2f} s added, {_dec(xs[i])} for activations</title>'
+                   f'<circle cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="3.5" fill="{grey}"/></g>')
+    for i in range(k0 + 1, f + 1):  # label each freeing move at its midpoint (the big last one below the line)
+        mx, my = (pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2
+        dx, dy = (14, 30) if i == f else (6, -6)
+        out.append(_text(mx + dx, my + dy, f"-{_dec(xs[i - 1] - xs[i])}, +{ys[i] - ys[i - 1]:.2f} s", 11, MUTED))
+    out.append(f'<polyline fill="none" stroke="{orange}" stroke-width="2.6" points="'
+               + " ".join(f"{px:.1f},{py + 0:.1f}" for px, py in pts[f:]) + '"/>')
+    for i in range(f + 1, len(pts)):
+        out.append(f'<g><title>buy-back move {i - f}: {ys[i]:.2f} s added, {_dec(xs[i])} for activations</title>'
+                   f'<circle cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="5" fill="{orange}"/></g>')
+        mx, my = (pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2
+        out.append(_text(mx - 4, my + 18, f"+{_dec(xs[i] - xs[i - 1])}, {ys[i] - ys[i - 1]:.2f} s", 11, orange,
+                         "end", weight=600))
+    out.append(_text(pts[f][0] - 8, pts[f][1] - 8, f"overshoots by {_dec(budget - xs[f])}", 11, INK2, "end"))
+    out.append(_text(pts[-1][0] + 10, pts[-1][1] - 12, f"final: {ys[-1]:.2f} s, {_dec(budget - xs[-1])} under",
+                     11, INK, weight=600))
+    ly = H - 14
+    out.append(f'<line x1="{l}" x2="{l + 18}" y1="{ly - 4}" y2="{ly - 4}" stroke="{grey}" stroke-width="3"/>')
+    out.append(_text(l + 24, ly, "freeing moves", 11, INK2))
+    out.append(f'<line x1="{l + 130}" x2="{l + 148}" y1="{ly - 4}" y2="{ly - 4}" stroke="{orange}" stroke-width="3"/>')
+    out.append(_text(l + 154, ly, f"buy-back moves: {ys[f]:.2f} s to {ys[-1]:.2f} s "
+                     f"({(ys[f] - ys[-1]) / ys[f]:.0%} less)", 11, INK2))
+    out.append("</svg>")
+    return "".join(out)
+
+
 _SHARE_COLORS = {"gpu": "#1baf7a", "host": "#2a78d6", "recompute": "#eb6834"}
 
 
@@ -4085,6 +4162,7 @@ LONG_CONTEXT = "64K"
 
 FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_context(memory_by_kind, "64K"),
                 "activations-distmoe": by_context(activations_distmoe, "64K"),
+                "greedy-buyback": buyback_pb,
                 "remat-offload-frontier": by_context(remat_offload_frontier_pb, "64K"),
                 "memory-remat": by_context(memory_remat), "memory-summary": by_context(memory_summary),
                 "memory-distmoe": by_context(memory_distmoe),

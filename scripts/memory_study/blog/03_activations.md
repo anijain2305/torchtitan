@@ -145,12 +145,19 @@ fits. Three details matter:
 > CAVEAT: The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. The margin is our room for it, rather than a model of its own.
 
 When a move overshoots, the greedy buys back the moves whose undo saves the
-most time per byte, layer by layer, until the next one would not fit.
+most time per byte, layer by layer, until the next one would not fit. Moves
+are a whole region of one layer, and under PP a region of an early layer is
+alive for several microbatches at the peak, so a single move can free a lot.
+Here is the first PP 16 rank at 8K, with remat only to keep the picture
+simple:
 
-Ordering moves by time per byte is a heuristic, not an optimum. Sometimes it
-offloads its way to a slower pick than remat alone would reach (at 8K, PP 8,
-`v = 2`, by about 2%). So we run it twice, with and without offload, and keep the
-faster pick.
+::: figure greedy-buyback
+
+The last freeing move recomputes a region worth 55 GB at the peak and lands
+46 GB under the budget. Buy-back then undoes the two smaller moves before it,
+which fit back in, and the rank ends 14 GB under the budget with 12% less
+recompute time. Ordering moves by time per byte is still a heuristic, not an
+optimum, but buy-back removes its most obvious waste.
 
 Let's look at FSDP + EP 64 at 8K. To read the chart, start at the bottom right,
 with no remat and no offload, and follow each path as it frees memory.
@@ -307,9 +314,10 @@ config fits without a split; CP 2 or TP 2 is enough.
 
 **ZeRO-1 + PP**, with 1F1B (`v = 1`) and Interleaved 1F1B (`v = 2, 4`),
 grouped by PP degree. PP 16 runs EP 32, since 64 does not divide its 32-GPU
-stages. At 8K most PP picks need no offload at all: each rank holds only its
-stage's weights, so recomputing the cheapest regions is enough, and it beats
-offloading by the model's account. The worst rank is often not rank 0: the last stage also holds the loss, and
+stages. At 8K the PP picks look like the FSDP one: they offload the attention
+projections (90-140 GB of CPU memory per GPU) and recompute the cheapest core
+attention. Each rank holds only its stage's weights, so they recompute less:
+the PP 8, `v = 2` pick adds only 0.33 s per update. The worst rank is often not rank 0: the last stage also holds the loss, and
 under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
 
 ::: figure fit-configs-pp
