@@ -47,8 +47,8 @@ yet. Here is all of it:
 ::: figure memory-by-kind
 
 *Log2 axis: each gridline is a factor of 2, so halving something (say, sharding
-it over 2 GPUs) shortens its bar by exactly one gridline. The dashed line is one
-GPU.*
+it over 2 GPUs) shortens its bar by exactly one gridline. The labels mark powers
+of 10. The dashed line is one GPU.*
 
 The key takeaway is the magnitude. The whole cluster has 512 x 297 GB = 152 TB, and
 the persistent state alone fills more than a fifth of it. The stashed activations of a
