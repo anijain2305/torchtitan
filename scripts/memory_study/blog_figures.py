@@ -207,19 +207,16 @@ _PBJ = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").r
 # every memory figure and the playbook's memory model compare against.
 GPU_BYTES = _PBJ["usable_hbm"]
 GPU_LABEL = f"one GB300: {GPU_BYTES / 1e9:.0f} GB"
-# Memory outside PyTorch's allocator, from the playbook's memory model (measured
-# on one GB300 node, nccl_memory probes): CUDA context, NCCL ring/tree buffers
-# (8 communicators), and NCCL's buffers per NVLink peer of an all-to-all.
-_BP = _PBJ["budget"][0]["parts"]
-CUDA_CONTEXT_BYTES = _BP["cuda_context"]
-NCCL_RING_BYTES = _BP["nccl_rings"]
+# CUDA context + NCCL ring/tree buffers (8 communicators), from the playbook's
+# memory model: measured 9.3 GB on one GB300 node, rounded up to 10 GB.
+CUDA_NCCL_BYTES = _PBJ["budget"][0]["parts"]["cuda_nccl_rings"]
 
 
 def nccl_bytes() -> float:
     """CUDA context + NCCL ring/tree buffers. DistMoE's EP makes no NCCL calls,
     so no all-to-all buffers (NCCL creates them on a communicator's first
     point-to-point or all-to-all)."""
-    return CUDA_CONTEXT_BYTES + NCCL_RING_BYTES
+    return CUDA_NCCL_BYTES
 
 
 COLORS = {"experts": "#2a78d6", "attention": "#eb6834", "other": "#1baf7a", "acts": "#eda100",

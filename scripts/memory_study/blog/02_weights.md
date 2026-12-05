@@ -99,7 +99,8 @@ model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 Communication costs memory of its own, too. NCCL keeps ring and tree buffers
 for every communicator, about 1.07 GB each, outside PyTorch's allocator. A
 config uses several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.
-With CUDA's context (0.7 GB), that is 9.3 GB per GPU, the last column of every
+With CUDA's context (0.7 GB), that is 9.3 GB per GPU; we round it up to 10 GB
+to stay a little on the conservative side. That is the last column of every
 row. Small next to terabytes, but it will matter once we get close.
 
 
@@ -115,7 +116,7 @@ gradients, in fp32: 242 GB. Still, we keep going down, to 3.11 TB per GPU.
 well. The trick mirrors the reduce-scatter: FSDP all-gathers the next layer's
 weights while the current layer computes, so it holds two layers' worth of
 weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
-get very close, 386 GB, but that is still over the 297 GB of one GPU.
+get very close, 387 GB, but that is still over the 297 GB of one GPU.
 
 Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
 would the ZeRO-3 row look like? The persistent state halves, sure. But what
@@ -142,7 +143,7 @@ So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-total down to 94.6 GB per GPU, well under one GPU.
+total down to 95.3 GB per GPU, well under one GPU.
 
 ::: figure zero-ep-table
 
@@ -208,8 +209,8 @@ touch (CUDA and NCCL's buffers included), and they add up to 272 GB, leaving
 only 25 GB of the GPU's 297 GB. That is not enough for the dense part at any TP
 degree: even at TP 8 it needs 62 GB.
 
-So we raise EP to 128. The part TP cannot touch drops to 165 GB, and now TP has
-room: TP 4 fits with 38 GB to spare, and TP 8 with 70 GB.
+So we raise EP to 128. The part TP cannot touch drops to 166 GB, and now TP has
+room: TP 4 fits with 37 GB to spare, and TP 8 with 69 GB.
 
 ### Shrinking the weights with PP
 
@@ -236,7 +237,7 @@ GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first
 stage. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
-gradients alive for the whole step, for a total of 558 GB per GPU. Now look at
+gradients alive for the whole step, for a total of 559 GB per GPU. Now look at
 the PP rows:
 
 - The master weights and optimizer state stay roughly the same, 1/512 of the

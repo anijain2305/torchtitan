@@ -10,8 +10,8 @@ Esc releases). The toggle at the top right switches to 64K.
 
 First, the winners:
 
-- **At 8K, interleaved PP 8 leads**, with `v = 4` and `v = 2` tied (35.2 s
-  and 35.3 s, about 1,860 tokens per second per GPU), then PP 4 at `v = 4`
+- **At 8K, interleaved PP 8 leads**, with `v = 2` and `v = 4` tied (both
+  35.3 s, about 1,860 tokens per second per GPU), then PP 4 at `v = 4`
   (36.0 s). FSDP 512 with two sequences per microbatch is close behind
   (36.3 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.
@@ -78,10 +78,10 @@ But it is not free:
 | PP 8 at 8K | Step | Bubble | Hops | Per-chunk overhead |
 |---|---|---|---|---|
 | 1F1B (chain) | 36.6 s | 3.2 s | 0.3 s | 0.2 s |
-| Interleaved, `v = 2` (cache) | 35.3 s | 1.1 s | 0.3 s | 0.5 s |
-| Interleaved, `v = 4` (cache) | 35.2 s | 0.6 s | 0.5 s | 1.0 s |
+| Interleaved, `v = 2` (cache) | 35.3 s | 1.2 s | 0.3 s | 0.5 s |
+| Interleaved, `v = 4` (cache) | 35.3 s | 0.6 s | 0.5 s | 1.0 s |
 
-- The bubble shrinks by about `v`, as [[latency.3.1]] predicts: 2.9x at
+- The bubble shrinks by about `v`, as [[latency.3.1]] predicts: 2.8x at
   `v = 2`, 5x at `v = 4`.
 - **Each chunk costs a fixed overhead** (kernel launches and synchronization
   per microbatch per chunk, measured on the cluster). It doubles with `v`, and
