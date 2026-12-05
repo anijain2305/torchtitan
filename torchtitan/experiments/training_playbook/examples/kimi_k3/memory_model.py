@@ -236,6 +236,8 @@ def chunks(c: MemConfig) -> list[list[int]]:
         sizes = [base + (1 if i < extra else 0) for i in range(q)]
         sizes[0] -= 1
         sizes[-1] -= 2
+        if min(sizes) < 1:
+            raise ValueError(f"{q} chunks leave a chunk without layers")
     out, start = [], 0
     for n in sizes:
         out.append(list(range(start, start + n)))

@@ -389,3 +389,120 @@ def summarize(p: Plan) -> str:
                     f"{r}[{kind}] " + " ".join(f"{w}:{v}" for w, v in d.items())
                 )
     return "; ".join(parts)
+
+
+# ---------------------------------------------------------------- search
+_RK = None
+
+
+def _ranking():
+    global _RK
+    if _RK is None:
+        from torchtitan.experiments.training_playbook.examples.kimi_k3.costs import (
+            KimiK3Costs,
+        )
+        from torchtitan.experiments.training_playbook.examples.kimi_k3.rank import (
+            KimiK3Ranking,
+        )
+        from torchtitan.experiments.training_playbook.latency.step import StepModel
+
+        rk = KimiK3Ranking("gb300")
+        rk.costs = KimiK3Costs(rk.fit.params, rk.cluster, dense_precision="mxfp8",
+                               climb_traces=True)  # fmt: skip
+        rk.model = StepModel(rk.costs, rk.fit.params, rk.cluster,
+                             chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
+        _RK = rk
+    return _RK
+
+
+def configs(mem: MemConfig) -> StepConfig:
+    """The step model's config for a memory-model layout (same layer split)."""
+    from torchtitan.experiments.training_playbook.examples.kimi_k3.explore import (
+        nearest_context,
+    )
+
+    rk = _ranking()
+    sizes = tuple(len(x) for x in M.chunks(mem))
+    return StepConfig(
+        num_gpus=mem.num_gpus, seq_len=mem.seq_len, global_tokens=mem.global_tokens,
+        pp=mem.pp, v=mem.v, cp=mem.cp, tp=mem.tp, ep=mem.ep, rows=mem.rows, async_tp=True,
+        compute_scale=rk.compute_scale(nearest_context(mem.seq_len), mem.cp, mem.tp, mem.rows),
+        layer_split=sizes if mem.pp > 1 else None,
+    )  # fmt: skip
+
+
+def run_layout(args) -> dict | None:
+    """Greedy + step time for one layout (a worker task)."""
+    mem, g = args
+    rk = _ranking()
+    try:
+        sc = configs(mem)
+        p = plan(rk.costs, sc, mem, g)
+    except (ValueError, AssertionError, KeyError):
+        return None
+    out = {"pp": mem.pp, "v": mem.v, "cp": mem.cp, "tp": mem.tp, "ep": mem.ep,
+           "rows": mem.rows, "fits": p.fits,
+           "worst": max(r["peak"] for r in p.ranks) / GIB,
+           "host": max(r["host"] for r in p.ranks) / GIB}  # fmt: skip
+    if p.fits:
+        st = rk.model.step(replace(sc, layer_policy=p.layer_policy,
+                                   offload_prefetch=g.offload_prefetch))  # fmt: skip
+        out["step"] = st["step"]
+        out["tok_s_gpu"] = mem.global_tokens / mem.num_gpus / st["step"]
+        out["policy"] = summarize(p)
+    return out
+
+
+def search_layouts(seq_len: int, global_tokens: int, g: GreedyConfig, *,
+                   max_tp: int = 2, workers: int = 8) -> list[dict]:  # fmt: skip
+    """Every enumerated layout (TP <= ``max_tp``: TP 4 / 8 need DistMuon's
+    unmerged TP layouts, and MXFP8 rejects KDA's TP-sharded beta projection
+    at TP 4), searched in parallel; fitting layouts ranked by step time."""
+    from multiprocessing import get_context
+
+    from torchtitan.experiments.training_playbook.search import enumerate_candidates
+
+    cands = enumerate_candidates(
+        num_gpus=512, seq_len=seq_len, global_tokens=global_tokens, num_layers=93,
+        num_experts=896, nvlink_domain=64, cp_degrees=(1, 2, 4, 8, 16, 32), max_split=32,
+    )  # fmt: skip
+    mems = [MemConfig(seq_len=seq_len, global_tokens=global_tokens, pp=x.pp, v=x.v,
+                      cp=x.cp, tp=x.tp, ep=x.ep, rows=x.rows)
+            for x in cands if x.tp <= max_tp]  # fmt: skip
+    with get_context("spawn").Pool(workers) as pool:
+        res = pool.map(run_layout, [(m, g) for m in mems], chunksize=1)
+    res = [r for r in res if r is not None]
+    return sorted(res, key=lambda r: (not r["fits"], -r.get("tok_s_gpu", 0.0)))
+
+
+def main() -> int:
+    import argparse
+
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--seq-len", type=int, default=8192)
+    ap.add_argument("--global-tokens", type=int, default=16 * 2**20)
+    ap.add_argument(
+        "--offload-prefetch", choices=["layer", "microbatch"], default="layer"
+    )
+    ap.add_argument("--workers", type=int, default=8)
+    ap.add_argument("--top", type=int, default=15)
+    ap.add_argument("--json", help="write every layout's result to this file")
+    a = ap.parse_args()
+    g = GreedyConfig(offload_prefetch=a.offload_prefetch)
+    res = search_layouts(a.seq_len, a.global_tokens, g, workers=a.workers)
+    fit = [r for r in res if r["fits"]]
+    print(f"{len(res)} layouts, {len(fit)} fit")
+    for r in fit[: a.top]:
+        name = (f"PP{r['pp']}" + (f" v{r['v']}" if r["v"] > 1 else "")
+                + f" CP{r['cp']} TP{r['tp']} EP{r['ep']}" + (f" rows{r['rows']}" if r["rows"] > 1 else ""))  # fmt: skip
+        print(
+            f"{r['tok_s_gpu']:6.0f} tok/s/GPU  {r['step']:6.1f} s  {name:28s} "
+            f"worst {r['worst']:.0f} GiB host {r['host']:.0f}  | {r['policy']}"
+        )
+    if a.json:
+        Path(a.json).write_text(json.dumps(res, indent=1))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
