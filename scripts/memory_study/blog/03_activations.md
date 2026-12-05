@@ -31,8 +31,8 @@ set at model init. At runtime, each MoE layer checks how much room is left in
 the buffer. If there is enough, it stashes its inputs and its intermediates. If
 not, it stashes only its inputs and recomputes the rest in backward. So with the
 smallest buffer every MoE layer recomputes, and with a big enough one every
-layer stashes. In between it is a dial: size the buffer at 30% of that range,
-and about 30% of the MoE layers stash while the rest recompute. Conceptually
+layer stashes. In between, the buffer size is a dial: the bigger the buffer,
+the more MoE layers stash. Conceptually
 this is rematerialization, built into the kernel and decided at runtime,
 depending on how unevenly the tokens are routed.
 
@@ -60,25 +60,25 @@ Besides the intermediates, DistMoE keeps four more things:
   top, our full-scale DistMoE runs hold about 18 GB more outside PyTorch than
   everything we can size. We count it with DistMoE, fit to those runs.
 
-Let's look at the total activations for three buffer sizes, written as the
-share of that range. We use this notation throughout the post:
+Let's look at the total activations at the two ends of the dial:
 
-- **+100%** (big enough for balanced routing): every MoE layer stashes, nothing
-  is recomputed. 683 GB.
-- **+30%**: 30% of the MoE layers stash, the rest recompute. 463 GB.
-- **+0%** (the smallest buffer, today's default): every MoE layer recomputes,
-  our counterpart to full remat for the routed experts, at the cost of a
-  slightly longer backward. 368 GB.
+- **All stash** (a buffer big enough for balanced routing): every MoE layer
+  stashes, nothing is recomputed. 683 GB.
+- **All recompute** (the smallest buffer, today's default): every MoE layer
+  recomputes, our counterpart to full remat for the routed experts, at the cost
+  of a slightly longer backward. 368 GB.
 
 ::: figure activations-distmoe
 
-Even at +100%, DistMoE stashes less than PyTorch's 746 GB, scratch included;
-at +0% the intermediates are gone entirely.
+Even stashing everything, DistMoE stashes less than PyTorch's 746 GB, scratch
+included; recomputing everything, the intermediates are gone entirely. The
+buffer size in between is a knob one can tune. We did not: we keep every MoE
+layer recomputing, and [[activations.2.1]] explains why.
 
 > NOTE: The meta point here is that a performance model must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.
 
-That is our problem statement: at 8K, fit up to 683 GB of activations (5.4 TB
-at 64K) into whatever budget each parallelism config leaves.
+That is our problem statement: at 8K, fit 368 GB of activations (2.9 TB at
+64K) into whatever budget each parallelism config leaves.
 
 ## Use the leftover memory for activations effectively
 
@@ -102,7 +102,12 @@ There are two ways to stash less, and both trade something for memory:
 
 - **Rematerialization** (with [torch_remat](https://github.com/meta-pytorch/remat))
   does not stash a region's tensors; it recomputes them in backward, at the
-  cost of the recompute time. DistMoE's buffer size from [[activations.1]] also sits here.
+  cost of the recompute time. We keep DistMoE's buffer at its smallest, so
+  every MoE layer recomputes its intermediates ([[activations.1]]). It is one
+  buffer for the whole model, not a per-layer choice, and per byte, recomputing
+  those intermediates costs less than recomputing the projections and
+  feed-forward linears our picks keep, so when memory is tight, that memory is
+  better spent on those.
 - **Offloading** stashes them in CPU memory instead: forward copies them out,
   backward copies them back, over the link between the GPU and its CPU (on a
   GB300, the C2C link to the Grace CPU). It costs bandwidth, and it is free as
