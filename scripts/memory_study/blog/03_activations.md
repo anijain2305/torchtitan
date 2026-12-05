@@ -9,7 +9,7 @@ offload setting that fits, and end with every config that fits.
 
 Let's set up the problem for activations. First, a reminder of what they are:
 the tensors the forward pass stashes for the backward pass to use later. With a microbatch of one sequence, PyTorch
-stashes **746 GB at 8K** (and 3.0 TB at 32K), far more than a GPU's 288 GB.
+stashes **746 GB at 8K** (and 6.0 TB at 64K), far more than a GPU's 288 GB.
 Where does it go, at 8K?
 
 | Stashed by | GB | Share |
@@ -36,10 +36,12 @@ and about 30% of the MoE layers stash while the rest recompute. Conceptually
 this is rematerialization, built into the kernel and decided at runtime,
 depending on how unevenly the tokens are routed.
 
-Besides the intermediates, three DistMoE allocations always count toward the
-peak:
+Besides the intermediates, DistMoE keeps three more things:
 
-- **Its inputs**, because that is what DistMoE recomputes from.
+- **Its inputs**, because that is what DistMoE recomputes from. These are
+  ordinary saved tensors (DistMoE stashes them with `save_for_backward`), so
+  they can be offloaded like any other activation. The activation buffer and
+  the scratch below are preallocated, so they cannot.
 - **Its output.** DistMoE manages its own recompute, so when the rest of a
   layer is rematerialized in backward (full remat, next section), DistMoE is
   not run again. The ops after it need its output to carry on the recompute,
@@ -65,8 +67,8 @@ at +0% the intermediates are gone entirely.
 
 > NOTE: The meta point here is that a performance model must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.
 
-That is our problem statement: at 8K, fit up to 683 GB of activations into
-whatever budget each parallelism config leaves.
+That is our problem statement: at 8K, fit up to 683 GB of activations (5.4 TB
+at 64K) into whatever budget each parallelism config leaves.
 
 ## Use the leftover memory for activations effectively
 
@@ -99,42 +101,71 @@ There are two ways to stash less, and both trade something for memory:
 *To go deeper on remat itself, I recommend the [torch_remat in TorchTitan
 devlog](https://docs.pytorch.org/devlogs/distributed/2026-11-19-torch-remat-in-torchtitan/).*
 
-This is a large search space, so we use a greedy approach. We did not put
-serious effort into it, so it can very likely be improved. The idea is to rank
-the steps by their overhead (recompute or offload time) per byte freed, and keep
-applying the cheapest one until the activations fit under the budget set by the
-parallelism config. The steps are discrete and can jump a lot, so the last one
-may overshoot and free far more memory than needed. We can then undo some
-earlier steps and win back some of their recompute or offload cost. Again, this
-is a very simple recipe, and you can certainly come up with better ones.
+This is a large search space: every layer has its own choices, and with PP
+every rank has its own budget. We search it greedily, one layer and one region
+at a time. Each layer's stash splits into four regions a policy can move:
 
-Let's look at three different paths that fit FSDP + EP 64 at 8K into its
-budget. The blue one is our greedy approach, and the other two show alternatives
-that end up slower. To read the chart, start at the bottom right, with no remat
-and no offload. Each line then applies its own steps in order.
+- **core attention**, the attention kernel's saved state (with Ulysses CP, its
+  all-to-all buffers too, [[activations.2.2]]);
+- **the attention projections**;
+- **the feed-forward linears** (shared experts, router, DistMoE's projections);
+- **DistMoE's saved inputs**, which can only be offloaded, since DistMoE
+  recomputes from them.
+
+Each region can stay on the GPU, go to CPU memory, or be recomputed. The block
+input always stays: every recompute starts from it. The greedy takes the move
+that adds the least time per byte it frees, and repeats until the config
+fits. Three details matter:
+
+- **The peak is a moment.** With PP, a layer's activations count once for
+  every microbatch alive at the step's worst moment ([[activations.2.3]]). A
+  late layer is released sooner, so it frees less per byte and costs less to
+  keep. The greedy checks every moment of the schedule and takes the worst,
+  rank by rank.
+- **Offload has two budgets.** The copies must hide behind compute: the
+  offloader copies block *i* out while block *i + 1* runs forward, and back
+  while it runs backward. The bytes must also fit in CPU memory. We allow
+  160 GiB (172 GB) per GPU, what a 4-GPU host leaves after its own use. A
+  chunk's last layer is never offloaded, since its reload is needed right
+  away, with nothing to hide behind.
+- **A margin.** We keep 10 GiB (10.7 GB) of every GPU free: the memory model's
+  largest error against measured peaks, which also leaves room for the
+  optimizer's scratch ([[weights.1.1]]).
+
+When a move overshoots, the greedy buys back the moves whose undo saves the
+most time per byte, layer by layer, until the next one would not fit.
+
+Let's look at FSDP + EP 64 at 8K. To read the chart, start at the bottom right,
+with no remat and no offload, and follow each path as it frees memory.
 
 ::: figure remat-offload-frontier
 
-- **Remat only.** Let DistMoE recompute, then recompute attention. It lands
-  right on the budget line.
-- **Greedy.** Take the step that frees the most memory for the least time:
-  offload the attention projections and the feed-forward, as the copies hide
-  behind compute; then let DistMoE recompute, and finally recompute attention.
-  This overshoots, leaving a lot of memory unused, so we buy back some speed:
-  we grow DistMoE's activation buffer, so that some layers keep their
-  intermediates instead of recomputing them.
-- **Full remat.** One step. It gets under the budget, but it is very slow.
+- **Remat only** (grey) recomputes the cheapest bytes first until the config
+  fits: 0.84 s per update.
+- **Remat + offload** (blue) offloads what can hide and recomputes the rest:
+  0.48 s, with 107 GB in CPU memory. It offloads the attention projections of
+  68 KDA layers and the core attention of all 23 MLA layers, recomputes KDA's
+  core attention in 51 layers, and keeps the feed-forward linears on the GPU.
+- **Full remat** (square) is a single step: 1.77 s, and it leaves 118 GB of
+  the budget unused.
+
+Because each move is one region of one layer, the paths end right at the
+budget line: nothing overshoots by more than a layer's worth.
 
 A general insight that was new to me from this experiment: offloading is very
 powerful. If you are not using the C2C link for anything else, it removes a
 good part of the memory footprint for free.
 
-> NUGGET: Offloading is free as long as it hides behind compute, and that free budget is best spent on the bytes most expensive to recompute.
+> NUGGET: Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.
 
-Now look at the same config at 32K context (use the toggle at the top right).
-To fit the budget, we have to go all the way to full remat, and offload the
-block inputs on top, and full remat is slow. Is there another lever? Yes:
-context and tensor parallelism.
+> CAVEAT: "Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). At 8K, every offload run on 512 GB300s started at a third of the speed without offload and was still speeding up after 12 updates, while the same config without offload ran at full speed from the start. Until that is understood, treat the 8K offload picks below as unconfirmed.
+
+Now look at the same config at 64K (use the toggle at the top right). Nothing
+fits. The fixed part (weights, one layer's backward working set and DistMoE's
+buffers) already takes 222 GB of the 258 GB budget, and the block inputs that
+every recompute starts from are 141 GB on their own. The greedy offloads until
+CPU memory is full and stops at 143 GB of activations, four times the 35 GB
+left. Is there another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism
 
@@ -152,6 +183,14 @@ ring of all-gathers for dense attention. We use Ulysses for MLA, and for KDA we
 pass only its small recurrent state between ranks. So CP also cuts the
 activation memory by its degree, inputs included, but it leaves the weights
 untouched.
+
+Two details for the memory model. Ulysses stashes its all-to-all buffers for
+backward, and they are big: at 1M context they were 4.5x the attention
+kernel's own stash, so we count them with core attention. And Ulysses has a
+ceiling: it spreads MLA's heads over the CP ranks, so its degree cannot go past
+the head count. The alternative, gathering MLA's keys and values from every
+rank, materializes the whole context's keys and values on every GPU; at 1M
+context and CP 128 that ran out of memory.
 
 I admit this is a very short explanation of CP and TP. Here, the one takeaway
 is that both cut the activations by about their degree. For the details, read
@@ -199,61 +238,70 @@ model into `v` times more, smaller chunks and assigns them to the ranks round
 robin. With PP 8 and `v = 2`, rank 0 runs layers 0-5 and 48-53, rank 1 layers
 6-11 and 54-59, and so on. Each rank stores the same weights, just in `v`
 pieces, and the bubble shrinks by about `v` (we come back to this with the step
-time). The price is memory: to keep every rank busy, the first rank starts more
-microbatches before its first backward, so more activations are alive at once.
-A larger `v` gives some of that back, because with smaller chunks, the
-microbatches in flight are released sooner.
+time). The price is memory: to keep every rank busy, the first ranks start more
+microbatches before their first backward, so more activations are alive at
+once.
 
-On the first rank, with attention recomputed at 8K:
+How many? We count them from PyTorch's own schedule order, with TorchTitan's
+default layer split (the embedding takes a layer's slot in the first stage,
+and the norm and head two in the last). Each cell is the activations alive on
+the fullest rank at its worst moment, as a multiple of one microbatch through
+all 93 layers, at 8K:
 
 ::: figure pp-schedule-acts
+
+1F1B holds about one microbatch's worth, as expected. Interleaving with
+`v = 2` holds 1.3 to 1.45x, and `v = 4` gives part of that back (1.1 to 1.2x),
+because smaller chunks release their microbatches sooner. Two things are easy
+to miss. The fullest rank is not always rank 0: under interleaving it is
+rank 1, whose first chunk has one more layer. And the last ranks hold far
+less, so they can afford to keep more. On a PP 8 run at 8K, the measured peaks
+fell from 261 GB on stage 0 to 177 GB on stage 7, and the greedy picks a policy
+per rank to use that room.
+
+> CAVEAT: On 512 GB300s at 8K, `v = 4` ran out of memory where `v = 2` fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.
 
 There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.
 
 ## What Parallelism Configs Fit
 
-With all the pieces in place, here are the parallelism configs that fit our
-budget. Each config walks the greedy path ([[activations.2.1]]) from left to right and
-stops at the first state that fits (outlined). If that leaves memory to spare,
-the spare memory buys back part of DistMoE's buffer, shown by the arrow in the
-green cell. The buy-back sets how many MoE layers stop recomputing: "+30%"
-means that instead of all of them recomputing, 30% now stash their
-intermediates and 70% still recompute. "&ndash;": not needed after the pick. The
-tables show 8K; use the toggle at the top right for 32K.
+With all the pieces in place, here is the greedy's pick for every config, from
+the training playbook's memory model. Each row shows the worst PP rank's peak
+against its budget (the usable HBM, less the memory outside PyTorch and the
+10.7 GB margin), the CPU memory its offload uses, and how the four regions
+([[activations.2.1]]) split between kept, offloaded and recomputed, by bytes.
+"Added per update" is what the pick costs in recompute and exposed copies;
+hover over a row for its per-layer counts. The tables show 8K at 16M tokens
+per update. The toggle switches to 64K at 32M tokens per update, so that every
+data-parallel rank still gets a whole sequence.
 
-
-**FSDP + EP 64.** The table is mostly self-explanatory. The one row to point
-out is the highlighted one at 8K, with 2 sequences per microbatch: half as many
-microbatches means half as many rounds of FSDP's gathers and reduce-scatters, as
-discussed earlier.
+**FSDP + EP 64.** At 8K every split fits. The highlight is two sequences per
+microbatch: half as many rounds of FSDP's gathers and reduce-scatters, paid for
+with more offload and recompute (172 GB on the host, 63% of the bytes
+recomputed). With CP 4, nothing needs to move at all. At 64K, as we saw, no
+config fits without a split; CP 2 or TP 2 is enough.
 
 ::: figure fit-configs
 
-*Most values are estimates; the rest come from measured runs. "host full": the offload would not fit in the node's CPU
-memory, so the path skips it; "OOM": that setting's measured run ran out of
-memory. TP rows use TorchTitan's async TP and gather the attention input again
-in backward instead of keeping it, so TP cuts the activations by its degree.*
-
-Note that CP and TP let a config get away with less remat and offload. Whether
-that pays off, or the extra FSDP communication from more microbatches outweighs
-it, is for the rankings to tell.
-
-**ZeRO-1 + EP 128 + TP**, the [[weights.2.3]] configs without FSDP. TorchTitan cannot
-run ZeRO-1 without PP, so these rows are modeled. TP 4 leaves so little memory
-for activations that it does not fit at all.
-
-::: figure fit-configs-zero1
-
-**ZeRO-1 + PP with 1F1B**, grouped by PP degree. PP 4 runs with real pipeline stages on four GPUs;
-PP 8 and 16 use a PP model that matches the measured PP 4 to 0.2 GiB.
+**ZeRO-1 + PP**, with 1F1B (`v = 1`) and Interleaved 1F1B (`v = 2, 4`),
+grouped by PP degree. PP 16 runs EP 32, since 64 does not divide its 32-GPU
+stages. The worst rank is often not rank 0: the last stage also holds the loss, and
+under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
 
 ::: figure fit-configs-pp
 
-**ZeRO-1 + PP with Interleaved 1F1B**, for the PP configs that fit with 1F1B:
-the same weights per GPU, but the first rank holds more of each microbatch in
-flight ([[activations.2.3]]), modeled the same way.
+The ZeRO-1 + EP 128 + TP configs from [[weights.2.3]] drop out here:
+TorchTitan cannot run ZeRO-1 without PP, and TP 4 and 8 are blocked today.
 
-::: figure fit-configs-interleaved
+**How far to trust these numbers?** The memory model behind these tables is
+calibrated on 79 per-rank peaks from 23 runs on 512 GB300s, from 4K to 1M
+context: its mean error is 3.5 GB, its worst 12 GB. It calls 7 of 10 measured
+fit-or-out-of-memory outcomes right. The misses are the interleaved `v = 4`
+run above, a run within a few GB of the limit, and a run that ran out of host
+memory (the model counts offloaded bytes, not the process's own CPU memory).
+For a config you are about to launch, a dry run is the better oracle:
+TorchTitan's fake process groups run one rank's real allocations on one GPU.
+Use the model to prune, and the dry run to decide.
 
 That brings us to the end of this section. We now have every config that fits
 in memory, each with the remat and offload setting its greedy path picked to

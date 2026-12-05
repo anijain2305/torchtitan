@@ -203,6 +203,11 @@ import math as _math
 from pathlib import Path as _Path
 
 GPU_BYTES = 288e9  # one GB300's HBM, the study's per-GPU budget
+# What PyTorch can use on one GB300 with DistMoE: the usable HBM less CUDA,
+# NCCL and DistMoE memory outside PyTorch's allocator (playbook memory model;
+# hbm-budget table). Section 2's weight tables compare against this.
+PYTORCH_BYTES = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())[
+    "budget"][0]["pytorch_budget"]
 COLORS = {"experts": "#2a78d6", "attention": "#eb6834", "other": "#1baf7a", "acts": "#eda100",
           "acts_full": "#9a6400", "weights": "#e87ba4", "grads": "#008300", "optstate": "#4a3aa7"}
 
@@ -293,12 +298,20 @@ def memory_weights_bf16() -> str:
                      "fp32 weights by component and saved activations, log2 axis")
 
 
+def _ctx_base(ctx: str) -> tuple[str, float]:
+    """(measured context, scale): 64K is twice the 32K measurement. Every
+    stashed tensor here is linear in tokens (FlashAttention keeps O(S) state,
+    KDA its chunk states), and DistMoE's scratch measured 3.99x from 8K to 32K."""
+    return ("32K", 2.0) if ctx == "64K" else (ctx, 1.0)
+
+
 def memory_by_kind(ctx: str = "8K") -> str:
     """Persistent state by kind and one sequence's saved activations."""
     d = _data()
     P = d["persistent"]["model"]
     tot = lambda k: sum(P[k].values())
-    acts = d["contexts"][ctx]["activations"]["total"]
+    base, f = _ctx_base(ctx)
+    acts = d["contexts"][base]["activations"]["total"] * f
     return log2_bars([("Master weights + optimizer (fp32)", tot("weights") + tot("state"), COLORS["optstate"]),
                       ("Gradients (fp32)", tot("grads"), COLORS["grads"]),
                       (f"Stashed activations, one {ctx} sequence", acts, COLORS["acts"])],
@@ -348,21 +361,23 @@ def activations_distmoe(ctx: str = "8K") -> str:
     inputs, its output (stashed for the next ops), its intermediates (only in
     the layers that keep them) and its scratch."""
     d = _data()
-    dm = d["cp_sweep"][ctx]["1"]["nopp_f4"]
-    acts = d["contexts"][ctx]["activations"]
-    routed_naive = sum(acts[k]["count"] * next(c["bytes"] for c in acts[k]["components"] if c["key"] == "routed")
-                       for k in ("kda_layer", "mla_layer"))
-    inputs, output = dm["saved"], dm["output"]
-    rec = distmoe_recompute(ctx)
+    base, f = _ctx_base(ctx)
+    dm = d["cp_sweep"][base]["1"]["nopp_f4"]
+    acts = d["contexts"][base]["activations"]
+    routed_naive = f * sum(acts[k]["count"] * next(c["bytes"] for c in acts[k]["components"] if c["key"] == "routed")
+                           for k in ("kda_layer", "mla_layer"))
+    acts_total = f * acts["total"]
+    inputs, output = f * dm["saved"], f * dm["output"]
+    rec = f * distmoe_recompute(base)
     rest = rec - inputs - output
-    inter = distmoe_keep_all(ctx) - rec
-    scratch = DISTMOE_SCRATCH_MXFP8[ctx]
+    inter = f * distmoe_keep_all(base) - rec
+    scratch = f * DISTMOE_SCRATCH_MXFP8[base]
     c_rest, c_in, c_out, c_int, c_sc = "#c3c2b7", "#1baf7a", "#eb6834", "#2a78d6", "#e87ba4"
     c_naive = "#eda100"
     base = [(rest, c_rest, "rest of the model"), (inputs, c_in, "DistMoE inputs"),
             (output, c_out, "DistMoE output")]
     return linear_stacked_bars(
-        [("No DistMoE", [(acts["total"] - routed_naive, c_rest, "rest of the model"),
+        [("No DistMoE", [(acts_total - routed_naive, c_rest, "rest of the model"),
                          (routed_naive, c_naive, "routed experts")]),
          ("DistMoE +100%", base + [(inter, c_int, "DistMoE intermediates"),
                                                         (scratch, c_sc, "DistMoE scratch")]),
@@ -1056,7 +1071,7 @@ def ep_tp_table() -> str:
                         + "</td>" for i, v in enumerate(vals))
         out.append(f'<tr style="opacity: 0.55;"><td>{zr["label"]}</td>{cells}'
                    f'<td style="{rule}"><b>{_dec(sum(vals))}</b></td>'
-                   f'<td style="{rule}">over by {_dec(sum(vals) - GPU_BYTES)}</td></tr>')
+                   f'<td style="{rule}">over by {_dec(sum(vals) - PYTORCH_BYTES)}</td></tr>')
     family = None
     for zero, ep, tp in EP_TP_ROWS:
         r = ep_tp_parts(zero, ep, tp)
@@ -1072,14 +1087,14 @@ def ep_tp_table() -> str:
             if g and i in (0, 2):  # master weights and optimizer state: boxed whole
                 text = f'<span class="tpfix" data-g="{g}">{text}</span>'
             cells += f'<td style="{rule}">{text}</td>' if i in (0, 3) else f"<td>{text}</td>"
-        left = GPU_BYTES - r["total"]
+        left = PYTORCH_BYTES - r["total"]
         shade = "background: rgba(0, 131, 0, 0.12);" if left > 0 else "background: rgba(227, 73, 72, 0.15);"
         out.append(f'<tr><td>{"TP " + str(tp) if tp > 1 else "no TP"}</td>{cells}'
                    f'<td style="{rule}"><b>{_dec(r["total"])}</b></td>'
                    f'<td style="{rule}{shade}">{_dec(left) if left > 0 else "over by " + _dec(-left)}</td></tr>')
         if g:
             r8 = ep_tp_parts(zero, ep, 8)
-            margin, dense_tp8 = GPU_BYTES - r["fixed"], r8["total"] - r8["fixed"]  # "only": not even TP 8 fits
+            margin, dense_tp8 = PYTORCH_BYTES - r["fixed"], r8["total"] - r8["fixed"]  # "only": not even TP 8 fits
             out.append(f'<tr class="tpfix-row"><td></td><td colspan="4" style="text-align: center;">'
                        f'<span class="tpfix-sum" data-g="{g}">TP cannot shrink: <b>{_dec(r["fixed"])}</b>, '
                        f'leaving {"only " if margin < dense_tp8 else "a "}{_dec(margin)}{" of" if margin < dense_tp8 else ""} margin</span></td>'
@@ -1141,7 +1156,7 @@ def pp_weight_table() -> str:
     q8 = pp_weight_parts(8)
 
     def row(label, cells, total, dim=False):
-        left = GPU_BYTES - total
+        left = PYTORCH_BYTES - total
         shade = "" if dim else ("background: rgba(0, 131, 0, 0.12);" if left > 0
                                 else "background: rgba(227, 73, 72, 0.15);")
         tds = "".join(f'<td style="{rule}">{c}</td>' if i in (0, 3) else f"<td>{c}</td>" for i, c in enumerate(cells))
@@ -3782,27 +3797,231 @@ def fit_count(ctx: str) -> tuple[int, int]:
     return fits, n
 
 
-def by_context(fn):
-    """One SVG per context; the page's context toggle shows one at a time."""
+# ---------------------------------------------------------------------------
+# Sections 2 and 3 from the training playbook's memory model (one model for the
+# post and the playbook). playbook_memory.json is written by the playbook's
+# examples/kimi_k3/blog_export.py.
+
+def _pb() -> dict:
+    return _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())
+
+
+def hbm_budget_table() -> str:
+    """Device memory outside PyTorch's allocator, by part, for three layouts,
+    and the PyTorch budget each leaves (usable HBM minus that)."""
+    d = _pb()
+    rows = d["budget"]
+    parts = [("cuda_context", "CUDA context"),
+             ("nccl_rings", "NCCL ring / tree buffers<span class=\"sub\">~1.07 GB per communicator, 8 communicators</span>"),
+             ("nccl_a2a", "NCCL all-to-all buffers<span class=\"sub\">~0.41 GB per NVLink peer</span>"),
+             ("dist_moe_symmetric", "DistMoE symmetric buffers")]
+    out = ['<table class="dtable"><tr><th>Per GPU</th>' + "".join(
+        f'<th>{html.escape(r["label"])}<span class="sub">{r["a2a_peers"]} all-to-all peers</span></th>'
+        for r in rows) + "</tr>"]
+    out.append('<tr><td>Usable HBM (what the driver reports)</td>'
+               + "".join(f"<td>{_dec(r['usable'])}</td>" for r in rows) + "</tr>")
+    for key, lab in parts:
+        out.append(f"<tr><td>{lab}</td>" + "".join(
+            f"<td>{'&minus; ' + _dec(r['parts'][key]) if r['parts'][key] else '-'}</td>" for r in rows) + "</tr>")
+    red = ' style="background: rgba(227, 73, 72, 0.12);"'
+    out.append(f"<tr><td>Outside PyTorch</td>" + "".join(
+        f"<td{red}><b>{_dec(r['total'])}</b></td>" for r in rows) + "</tr>")
+    out.append('<tr><td><b>Left for PyTorch</b></td>' + "".join(
+        f"<td><b>{_dec(r['pytorch_budget'])}</b></td>" for r in rows) + "</tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+def _log_axis_ticks(lo: float, hi: float) -> list[float]:
+    ticks, e = [], 10 ** _math.floor(_math.log10(lo))
+    while e <= hi * 1.001:
+        for m in (1, 2, 5):
+            if lo * 0.999 <= m * e <= hi * 1.001:
+                ticks.append(m * e)
+        e *= 10
+    return ticks
+
+
+def remat_offload_frontier_pb(ctx: str = "8K") -> str:
+    """The per-layer greedy's path for FSDP + EP 64 (no CP): memory for
+    activations (the worst moment of the step) against the seconds per update
+    that recompute and exposed offload add, from no remat to under the budget.
+    Blue: remat and offload; grey: remat only (no host memory); black dot: full
+    remat. Log memory axis."""
+    f = _pb()["frontier"][ctx]
+    fixed, budget = f["fixed"], f["budget"] - f["fixed"]
+    paths = [("Remat + offload (greedy)", "#2a78d6", f["greedy"]),
+             ("Remat only", "#898781", f["remat_only"])]
+    full = (f["full_remat"][0] - fixed, f["full_remat"][2])
+    pts = [(a - fixed, s) for _, _, pts in paths for a, _, s in pts] + [full]
+    lo = min(min(p[0] for p in pts), budget) * 0.8
+    hi = max(p[0] for p in pts) * 1.15
+    y1 = max(p[1] for p in pts) * 1.15
+    w, h, l, r, t, b = 760, 400, 70, 30, 30, 116
+    X = lambda v: l + (w - l - r) * (_math.log10(max(v, lo)) - _math.log10(lo)) / (_math.log10(hi) - _math.log10(lo))
+    Y = lambda v: h - b - (h - t - b) * v / y1
+    out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="per-layer greedy paths from no remat '
+           f'to under the activation budget at {ctx}, FSDP + EP 64">']
+    for k in _log_axis_ticks(lo, hi):
+        out.append(f'<line x1="{X(k):.1f}" x2="{X(k):.1f}" y1="{t}" y2="{h - b}" stroke="{GRID}"/>')
+        out.append(_text(X(k), h - b + 18, _dec(k).replace(".0 ", " "), 11, MUTED, "middle"))
+    ystep = 0.5 if y1 <= 4 else 1.0 if y1 <= 8 else 2.0
+    yv = 0.0
+    while yv <= y1 + 1e-9:
+        out.append(f'<line x1="{l}" x2="{w - r}" y1="{Y(yv):.1f}" y2="{Y(yv):.1f}" stroke="{GRID}"/>')
+        out.append(_text(l - 8, Y(yv) + 4, f"{yv:.1f} s", 11, MUTED, "end"))
+        yv += ystep
+    out.append(_text(l + (w - l - r) / 2, h - b + 38, "memory for activations per GPU at the step's worst moment "
+                     "(log scale)", 11, MUTED, "middle"))
+    out.append(_text(l - 8, t - 12, "time added per update (recompute + exposed offload)", 11, MUTED, "start"))
+    gx = X(budget)
+    out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{t}" y2="{h - b}" stroke="{INK}" stroke-width="1.5" '
+               'stroke-dasharray="4 3"/>')
+    out.append(_text(gx + 4, t + 12, f"budget: {_dec(budget)}", 11, INK))
+    halo = lambda txt: txt.replace("<text ", '<text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" ', 1)
+    for name, c, path in paths:
+        xy = [(a - fixed, s) for a, _, s in path]
+        out.append(f'<polyline fill="none" stroke="{c}" stroke-width="2.2" points="'
+                   + " ".join(f"{X(a):.1f},{Y(s):.1f}" for a, s in xy) + '"/>')
+        a, s = xy[-1]
+        ok = a <= budget * 1.001
+        out.append(f'<g><title>{html.escape(name)}: {s:.2f} s added, {_dec(a)} for activations, '
+                   f'{_dec(path[-1][1])} on host</title><circle cx="{X(a):.1f}" cy="{Y(s):.1f}" r="6" fill="{c}"/></g>')
+    a0 = paths[0][2][0][0] - fixed
+    out.append(f'<g><title>No remat: {_dec(a0)} for activations</title><circle cx="{X(a0):.1f}" cy="{Y(0):.1f}" '
+               f'r="6" fill="{INK}"/></g>')
+    out.append(halo(_text(X(a0) - 8, Y(0) - 10, "no remat", 12, INK, "end", weight=600)))
+    fa, fs = full
+    out.append(f'<g><title>Full remat: {fs:.2f} s added, {_dec(fa)} for activations</title>'
+               f'<rect x="{X(fa) - 6:.1f}" y="{Y(fs) - 6:.1f}" width="12" height="12" fill="{INK}"/></g>')
+    def verdict(a, s, host=None):
+        if a > budget * 1.001:
+            return f"stops at {_dec(a)} of activations: does not fit"
+        return f"{s:.2f} s added" + (f", {_dec(host)} on host" if host and host > 1e8 else "")
+
+    ly = h - b + 60
+    for i, (name, c, path) in enumerate(paths):
+        a, hst, s = path[-1]
+        out.append(f'<line x1="{l}" x2="{l + 18}" y1="{ly - 4 + 16 * i}" y2="{ly - 4 + 16 * i}" stroke="{c}" '
+                   f'stroke-width="3"/>')
+        out.append(_text(l + 24, ly + 16 * i, f"{name}: {verdict(a - fixed, s, hst)}", 11, INK2))
+    out.append(f'<rect x="{l + 4}" y="{ly + 32 - 9}" width="10" height="10" fill="{INK}"/>')
+    out.append(_text(l + 24, ly + 32, f"Full remat: {verdict(fa, fs)}", 11, INK2))
+    out.append(_text(l, ly + 50, f"Fixed part (weights, working set, DistMoE buffers): {_dec(fixed)}; "
+                     f"{f['microbatches']} microbatches per update.", 11, MUTED))
+    out.append("</svg>")
+    return "".join(out)
+
+
+_SHARE_COLORS = {"gpu": "#1baf7a", "host": "#2a78d6", "recompute": "#eb6834"}
+
+
+def _share_bar(shares: dict) -> str:
+    tot = {w: sum(v for k, v in shares.items() if k.endswith(":" + w)) for w in _SHARE_COLORS}
+    s = sum(tot.values()) or 1.0
+    segs = "".join(f'<span style="display: inline-block; height: 9px; width: {60 * tot[w] / s:.1f}px; '
+                   f'background: {c};"></span>' for w, c in _SHARE_COLORS.items() if tot[w])
+    txt = " / ".join(f"{tot[w] / s:.0%}" for w in _SHARE_COLORS)
+    return f'<span style="white-space: nowrap;">{segs}</span><span class="sub">{txt}</span>'
+
+
+def fit_configs_pb(kind: str, ctx: str) -> str:
+    """The greedy's pick per layout (playbook memory model): the worst PP rank's
+    PyTorch-managed peak against its budget, host memory per GPU, the split of
+    the activation regions between kept on GPU / offloaded / recomputed, the
+    seconds per update that adds (recompute + exposed copies)."""
+    d = _pb()
+    rows = [r for r in d["fits"] if r["ctx"] == ctx and r["kind"] == kind and "error" not in r]
+    green, red = "background: rgba(0, 131, 0, 0.12);", "background: rgba(227, 73, 72, 0.12);"
+    head = ["Config", "Microbatches", "Activations: GPU / host / recompute", "Peak (worst rank)",
+            "Host per GPU", "Added per update"]
+    out = ['<table class="dtable fit-compact"><tr>' + "".join(f"<th>{x}</th>" for x in head) + "</tr>"]
+    last = None
+    for r in rows:
+        pp, v, cp, tp, rows_ = r["pp"], r["v"], r["cp"], r["tp"], r["rows"]
+        if kind == "pp" and pp != last:
+            out.append(f'<tr><td colspan="{len(head)}" style="font-weight: 600; '
+                       f'background: var(--code-bg, rgba(0, 0, 0, 0.04));">PP {pp}</td></tr>')
+            last = pp
+        label = " x ".join(x for x in (f"CP {cp}" if cp > 1 else "", f"TP {tp}" if tp > 1 else "") if x) or "no split"
+        if v > 1:
+            label += f", v = {v}"
+        if rows_ > 1:
+            label += f", {rows_} sequences per microbatch"
+        ep = min(64, 512 // pp)
+        dp = 512 // (pp * cp * tp)
+        mesh = " &middot; ".join([f"DP {dp}"] + ([f"CP {cp}"] if cp > 1 else []) + ([f"TP {tp}"] if tp > 1 else [])
+                                 + [("FSDP " if pp == 1 else "ZeRO-1 over ") + f"{dp * cp}", f"EP {ep}"])
+        peak = max(r["peaks"])
+        rank = (f"rank {r['worst_rank']} of {pp}, " if pp > 1 else "") + f"budget {_dec(r['budget'])}"
+        cell_peak = (f'<td style="{green if r["fits"] else red}">{_dec(peak)}'
+                     f'<span class="sub">{rank}</span></td>')
+        host = max(r["hosts"])
+        tip = html.escape(r["policy"].replace("; ", "\n"))
+        out.append(f'<tr title="{tip}"><td>{label}<span class="sub">{mesh}</span></td>'
+                   f'<td>{r["microbatches"]}</td><td>{_share_bar(r["shares"])}</td>{cell_peak}'
+                   f'<td>{_dec(host) if host > 1e8 else "-"}</td><td>{r["added"]:.1f} s</td></tr>')
+    out.append("</table>")
+    return "".join(out)
+
+
+def pp_inflight_table() -> str:
+    """Share of one microbatch's stash (all 93 layers, equal bytes per layer)
+    that each PP rank holds at its peak, from PyTorch's own Interleaved 1F1B
+    order and TorchTitan's default layer split, at 8K (16.78M tokens)."""
+    d = _pb()["pp_inflight"]
+    by = {(r["pp"], r["v"]): r for r in d}
+    out = ['<table class="dtable"><tr><th>Schedule</th>' + "".join(f"<th>PP {P}</th>" for P in (4, 8, 16))
+           + "</tr>"]
+    for v, lab in ((1, "1F1B"), (2, "Interleaved, v = 2"), (4, "Interleaved, v = 4")):
+        cells = ""
+        for P in (4, 8, 16):
+            r = by.get((P, v))
+            if r is None:
+                cells += '<td style="color: var(--muted);">-<span class="sub">chunks without layers</span></td>'
+                continue
+            sh = r["share"]
+            k = max(range(P), key=lambda i: sh[i])
+            cells += (f"<td>{sh[k]:.2f}x<span class=\"sub\">rank {k} (rank 0: {sh[0]:.2f}x, "
+                      f"last: {sh[-1]:.2f}x)</span></td>")
+        out.append(f"<tr><td>{lab}</td>{cells}</tr>")
+    out.append("</table>")
+    return "".join(out)
+
+
+def by_context(fn, long: str = "32K"):
+    """One SVG per context; the page's context toggle shows one at a time. The
+    toggle's long-context button shows ``long``: 64K for the figures already
+    moved to the playbook model (sections 2 and 3), 32K for the rest until
+    they move too (marked on the figure)."""
     def render() -> str:
-        return "".join(f'<div class="ctx-fig" data-ctx="{c}"{"" if c == "8K" else " hidden"}>{fn(c)}</div>'
-                       for c in ("8K", "32K"))
+        note = ("" if long == LONG_CONTEXT else
+                f'<p class="sub" style="color: #b0452a;">Shown at {long}: this figure has not moved to '
+                f'{LONG_CONTEXT} yet.</p>')
+        return (f'<div class="ctx-fig" data-ctx="8K">{fn("8K")}</div>'
+                f'<div class="ctx-fig" data-ctx="long" hidden>{note}{fn(long)}</div>')
     return render
 
 
-FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_context(memory_by_kind), "activations-distmoe": by_context(activations_distmoe), "remat-offload-frontier": by_context(remat_offload_frontier),
+LONG_CONTEXT = "64K"
+
+
+FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_context(memory_by_kind, "64K"),
+                "activations-distmoe": by_context(activations_distmoe, "64K"),
+                "remat-offload-frontier": by_context(remat_offload_frontier_pb, "64K"),
+                "hbm-budget": hbm_budget_table,
                 "memory-remat": by_context(memory_remat), "memory-summary": by_context(memory_summary),
                 "memory-distmoe": by_context(memory_distmoe),
-                "sharding-steps": by_context(sharding_steps), "zero-table": by_context(zero_table), "zero-stepper": zero_stepper,
-                "zero-ep-table": by_context(lambda c: zero_table(c, ep=True)),
+                "sharding-steps": by_context(sharding_steps), "zero-table": zero_table, "zero-stepper": zero_stepper,
+                "zero-ep-table": lambda: zero_table("8K", ep=True),
                 "working-set-flip": working_set_flip,
                 "ep-tp-table": ep_tp_table,
                 "pp-weight-table": pp_weight_table,
-                "fit-configs": by_context(lambda c: fit_configs_table("fsdp", c)),
-                "fit-configs-pp": by_context(lambda c: fit_configs_table("pp", c)),
+                "fit-configs": by_context(lambda c: fit_configs_pb("fsdp", c), "64K"),
+                "fit-configs-pp": by_context(lambda c: fit_configs_pb("pp", c), "64K"),
                 "fit-configs-interleaved": by_context(lambda c: fit_configs_table("interleaved", c)),
                 "fit-configs-zero1": by_context(lambda c: fit_configs_table("zero1", c)),
-                "pp-schedule-acts": pp_schedule_acts_table,
+                "pp-schedule-acts": pp_inflight_table,
                 "cp-table": by_context(cp_table), "tp-table": by_context(tp_table),
                 "split-steps": by_context(split_steps), "pp-table": by_context(pp_table),
                 "pp8-table": by_context(lambda c: pp_table(c, (8,))),

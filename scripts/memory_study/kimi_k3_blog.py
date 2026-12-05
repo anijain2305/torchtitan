@@ -542,7 +542,7 @@ def build() -> None:
 </head>
 <body>
 <div class="viz-root"><div class="wrap"><div class="blog">
-<div class="ctx-toggle">Charts at <button data-ctx="8K" class="on">8K</button><button data-ctx="32K">32K</button></div>
+<div class="ctx-toggle">Charts at <button data-ctx="8K" class="on">8K</button><button data-ctx="long">64K</button></div>
 {sections}
 {tree}
 <p class="foot">Draft built {time.strftime("%Y-%m-%d %H:%M")} by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>

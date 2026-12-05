@@ -38,7 +38,7 @@ have not even counted the activations yet.
 backward pass (through `save_for_backward` in an `autograd.Function`, and the
 same mechanism inside PyTorch's own ops). We look at them in detail later.
 Without any rematerialization, offloading or DistMoE, one sequence stashes
-746 GB at 8K and 3.0 TB at 32K. We measure them with a simple pair of
+746 GB at 8K and 6.0 TB at 64K. We measure them with a simple pair of
 [saved-tensor hooks](https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html).
 
 All of this is deliberately simple: no parallelism, no remat, no offloading
@@ -54,6 +54,44 @@ The key takeaway is the magnitude. The whole cluster has 512 x 288 GB = 147 TB, 
 the persistent state alone fills a quarter of it. The stashed activations of a
 single 8K sequence, 746 GB, are 2.6 times one GPU. It is an understatement to
 call this model memory hungry!
+
+### How much of the 288 GB can PyTorch use?
+
+One more number before we start sharding: the budget itself. A GB300 is sold
+as 288 GB, and the driver reports 297 GB usable (276.6 GiB). But not all of
+it is PyTorch's. CUDA keeps a context, and NCCL keeps buffers for every
+communicator, outside PyTorch's allocator. On our first full-scale runs, an
+out-of-memory error at 224 GiB allocated, on a GPU with 276.6 GiB, is what made
+us look.
+
+We measured where it goes on one GB300 node:
+
+- **CUDA context:** about 0.7 GB.
+- **NCCL ring and tree buffers:** about 1.07 GB per communicator. A config uses
+  several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.
+- **NCCL all-to-all buffers:** about 0.41 GB per peer. NCCL gives every NVLink
+  peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
+  its own buffers, and it only lowers that when a communicator spans more than
+  one NVL domain. An all-to-all over 64 GPUs inside one NVL domain has 63
+  peers: about 26 GB.
+- **DistMoE's symmetric buffers:** the peer-addressable memory its kernels
+  write into, about 19 GB. This one is fit to the full-scale runs rather than
+  measured on its own.
+
+::: figure hbm-budget
+
+*CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
+measurement). Capping NCCL's channels per communicator shrinks its buffers
+(8 channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x on 4 GPUs, so
+it only suits communicators off the critical path.*
+
+So with DistMoE, PyTorch gets about 268 GB, not 288 GB, and a config that
+runs its EP or CP all-to-alls on NCCL gets less: 249 GB with EP 64 and Ulysses
+CP 32. Time for a nugget:
+
+> NUGGET: On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.
+
+> CAVEAT: The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. We leave room for it in [[activations]] with a fixed safety margin rather than a model of its own.
 
 ## Shrinking the weight footprint: ZeRO/FSDP, EP, TP and PP
 
@@ -136,8 +174,8 @@ So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 304 GB to just 12.2 GB, bringing the
-persistent state plus working set down to 86.5 GB, way under our 288 GB budget
-and leaving about 200 GB for activations.
+persistent state plus working set down to 86.5 GB, way under the 268 GB
+PyTorch can use, and leaving about 180 GB for activations.
 
 ::: figure zero-ep-table
 
@@ -164,7 +202,7 @@ and explore TP.
 
 ### Shrinking the dense weights with TP
 
-> NOTE: The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so this config will likely be slow. We work it out anyway and add it to the configs that fit in memory; the rankings will show whether it is indeed slow.
+> NOTE: The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so you would expect it to be slow. Measured, it is not that simple: at 1M context, TP 2 x CP 16 ran within 2% of CP 32 on 512 GB300s. Two practical limits keep the degree low today, though: DistMuon in TorchTitan does not support TP yet, and MXFP8's 32 x 32 weight blocks do not divide KDA's `beta` projection at TP 4 (96 heads / 4 = 24 rows), so TP 4 and above must keep it in bf16.
 
 Spoiler alert: TP shows up again later, to shrink the activations. For now,
 let's carry on shrinking the weights.
@@ -196,11 +234,11 @@ gradients stay at 227 GB. The compute weights flip the same way. Now TP has
 something to go after: the dense part.
 
 But with EP 64 there is little room for it. The boxed parts are what TP cannot
-touch, and they add up to 262 GB, leaving only 25.7 GB of margin. That is not
-enough for the dense part at any TP degree, not even TP 8.
+touch, and they add up to 262 GB, leaving only 6 GB of the 268 GB PyTorch can
+use. That is not enough for the dense part at any TP degree, not even TP 8.
 
 So we raise EP to 128. The part TP cannot touch drops to 156 GB, and now TP has
-room: TP 4 and TP 8 both fit.
+room: TP 4 just fits (1.2 GB to spare) and TP 8 leaves 39 GB.
 
 ### Shrinking the weights with PP
 
@@ -212,7 +250,10 @@ memory? The reason is FSDP's communication. FSDP gathers and reduce-scatters
 every layer for every microbatch. If there is not enough compute to hide it,
 that communication is exposed; and even when it is hidden, it slows down the
 compute it overlaps with (as we will measure later). If that is the case in your
-pretraining run, PP becomes an attractive option.
+pretraining run, PP becomes an attractive option. It is a question of context
+length, though: on 512 GB300s, PP won at 4K and 64K, while plain FSDP won at
+16K, 256K and 1M, where the bubble and CP's costs outweighed FSDP's exposed
+communication. [[ranking]] comes back to this.
 
 **How PP shards.** PP splits the layers into stages, and each stage owns a group
 of GPUs, within which it is SPMD. With PP 8, for example, each stage holds 12 of
