@@ -221,10 +221,7 @@ memory? The reason is FSDP's communication. FSDP gathers and reduce-scatters
 every layer for every microbatch. If there is not enough compute to hide it,
 that communication is exposed; and even when it is hidden, it slows down the
 compute it overlaps with (as we will measure later). If that is the case in your
-pretraining run, PP becomes an attractive option. It is a question of context
-length, though: on 512 GB300s, PP won at 4K and 64K, while plain FSDP won at
-16K, 256K and 1M, where the bubble and CP's costs outweighed FSDP's exposed
-communication. [[ranking]] comes back to this.
+pretraining run, PP becomes an attractive option.
 
 **How PP shards.** PP splits the layers into stages, and each stage owns a group
 of GPUs, within which it is SPMD. With PP 8, for example, each stage holds 12 of
