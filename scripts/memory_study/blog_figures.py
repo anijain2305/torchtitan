@@ -235,14 +235,9 @@ def _dec(n: float) -> str:
     return f"{n:.0f} B"
 
 
-def _bin(e: int) -> str:
-    return {30: "1 GiB", 40: "1 TiB"}.get(e) or (f"{2 ** (e - 40)} TiB" if e > 40 else f"{2 ** (e - 30)} GiB"
-                                                if e > 30 else f"{2 ** (e - 20)} MiB")
-
-
 def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
-    """Horizontal bars on a log2 axis (one gridline per power of 2, labels every
-    4x) with a line at one GB300. rows: (label, bytes, color), or
+    """Horizontal bars on a log axis (gridlines at 1, 2 and 5 x 10^k bytes,
+    labels at every power of 10, decimal units) with a line at one GB300. rows: (label, bytes, color), or
     (label, [(bytes, color, part label), ...], None) for a bar stacked from parts
     (each part's length on the log axis is the increase it adds). An optional
     4th element replaces the value printed at the bar's end."""
@@ -259,11 +254,16 @@ def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
     axis_y = h - 18 - 22 * len(leg_rows)
     x = lambda b: lab + (w - lab - 64) * (_math.log2(max(b, 2 ** lo)) - lo) / (hi - lo)
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="{html.escape(aria)}">']
-    for e in range(lo, hi + 1):
-        out.append(f'<line x1="{x(2 ** e):.1f}" x2="{x(2 ** e):.1f}" y1="{top - 6}" y2="{axis_y - 16}" stroke="{GRID}" '
-                   f'stroke-width="{1 if e % 2 else 1.4}"/>')
-        if e % 2 == 0:
-            out.append(_text(x(2 ** e), axis_y, _bin(e), 11, MUTED, "middle"))
+    for k in range(6, 16):
+        for m in (1, 2, 5):
+            v = m * 10 ** k
+            if not 2 ** lo <= v <= 2 ** hi:
+                continue
+            out.append(f'<line x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{top - 6}" y2="{axis_y - 16}" stroke="{GRID}" '
+                       f'stroke-width="{1.4 if m == 1 else 1}"/>')
+            if m == 1:
+                unit, div = ("TB", 1e12) if v >= 1e12 else ("GB", 1e9) if v >= 1e9 else ("MB", 1e6)
+                out.append(_text(x(v), axis_y, f"{v / div:.0f} {unit}", 11, MUTED, "middle"))
     gx = x(GPU_BYTES)
     out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{top - 14}" y2="{axis_y - 16}" stroke="{INK}" stroke-width="1.5" '
                'stroke-dasharray="4 3"/>')
@@ -283,7 +283,7 @@ def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
                 start += pb
             out.append("</g>")
         else:
-            out.append(f'<g><title>{html.escape(label)}: {_dec(b)} (2^{_math.log2(b):.2f})</title>'
+            out.append(f'<g><title>{html.escape(label)}: {_dec(b)}</title>'
                        f'<rect x="{lab}" y="{y}" width="{x(b) - lab:.1f}" height="{bar}" rx="4" fill="{color}"/></g>')
         out.append(_text(x(b) + 6, y + bar / 2 + 4, text[0] if text else _dec(b), 12, INK, weight=600)
                    .replace("<text ", '<text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" ', 1))

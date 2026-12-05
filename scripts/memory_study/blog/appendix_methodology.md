@@ -60,7 +60,7 @@ collective:
    the overlap window divided by those calls' solo time is the slowdown.
 
 The compute kernels are an MXFP8 and a bf16 GEMM at a KDA projection's shape
-(8,192 x 7,168 x 12,288) and a memory-bound elementwise kernel over 1 GiB
+(8,192 x 7,168 x 12,288) and a memory-bound elementwise kernel over 1.07 GB
 operands (on the cluster, bf16 only: its image has no torchao).
 
 **One-way transfers** (PP hops). The first half of the ranks only send, each to
@@ -105,8 +105,8 @@ start late: PyTorch's plain 1F1B does that for activations, which adds about
 ## Memory Outside PyTorch
 
 Not all of a GB300's memory reaches PyTorch's allocator. On our first
-full-scale runs, an out-of-memory error at 224 GiB allocated, on a GPU with
-276.6 GiB, is what made us look. We measured where it goes on one GB300 node:
+full-scale runs, an out-of-memory error at 241 GB allocated, on a GPU with
+297 GB usable, is what made us look. We measured where it goes on one GB300 node:
 
 - **CUDA context:** about 0.7 GB.
 - **NCCL ring and tree buffers:** about 1.07 GB per communicator. A config uses

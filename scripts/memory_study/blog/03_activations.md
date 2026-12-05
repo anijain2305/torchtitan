@@ -139,10 +139,10 @@ fits. Three details matter:
 - **Offload has two budgets.** The copies must hide behind compute: the
   offloader copies layer *i* out while layer *i + 1* runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
-  160 GiB (172 GB) per GPU, what a 4-GPU host leaves after its own use. A
+  172 GB per GPU, what a 4-GPU host leaves after its own use. A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.
-- **A margin.** We keep 10 GiB (10.7 GB) of every GPU free: the memory model's
+- **A margin.** We keep 10.7 GB of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
   optimizer's scratch (below).
 

@@ -162,8 +162,8 @@ least 16 GPUs, with PP 1:
 ::: figure tp-cp-1m
 
 - **TP alone cannot get there.** TP 8 alone leaves 64 data-parallel ranks for
-  32 sequences, and it would need 647 GiB per GPU anyway: the fixed part alone
-  (weights, working set, DistMoE's buffers) is 322 GiB at TP 8, before the
+  32 sequences, and it would need 695 GB per GPU anyway: the fixed part alone
+  (weights, working set, DistMoE's buffers) is 345 GB at TP 8, before the
   layer inputs of a 128K-token slice. TP's degree is capped by the heads and
   the NVL domain, so the sequence has to be split by CP.
 - **At an equal split, CP is ahead.** With TP x CP = 32, every layout holds

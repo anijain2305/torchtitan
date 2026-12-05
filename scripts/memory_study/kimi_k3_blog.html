@@ -1054,76 +1054,62 @@ Without any rematerialization, offloading or DistMoE, one sequence stashes
 <p>All of this is deliberately simple: no parallelism, no remat, no offloading
 yet. Here is all of it:</p>
 <div class="figure"><div class="ctx-fig" data-ctx="8K"><svg viewBox="0 0 760 160" width="100%" role="img" aria-label="persistent state by kind and saved activations at 8K, log2 axis">
-<line x1="250.0" x2="250.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="250.0" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 GiB</text>
-<line x1="279.7" x2="279.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="309.5" x2="309.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="309.4666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 GiB</text>
-<line x1="339.2" x2="339.2" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="368.9" x2="368.9" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="368.93333333333334" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 GiB</text>
-<line x1="398.7" x2="398.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="428.4" x2="428.4" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="428.4" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64 GiB</text>
-<line x1="458.1" x2="458.1" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="487.9" x2="487.9" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="487.8666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">256 GiB</text>
-<line x1="517.6" x2="517.6" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="547.3" x2="547.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="547.3333333333333" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 TiB</text>
-<line x1="577.1" x2="577.1" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="606.8" x2="606.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="606.8" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 TiB</text>
-<line x1="636.5" x2="636.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="666.3" x2="666.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="666.2666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 TiB</text>
-<line x1="696.0" x2="696.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="276.7" x2="276.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="316.0" x2="316.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="345.7" x2="345.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="345.7199535465091" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10 GB</text>
+<line x1="375.5" x2="375.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="414.8" x2="414.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="444.5" x2="444.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="444.49194890115996" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">100 GB</text>
+<line x1="474.2" x2="474.2" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="513.5" x2="513.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="543.3" x2="543.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="543.2639442558109" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 TB</text>
+<line x1="573.0" x2="573.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="612.3" x2="612.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="642.0" x2="642.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="642.0359396104618" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10 TB</text>
+<line x1="671.8" x2="671.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
 <line x1="491.2" x2="491.2" y1="10" y2="126" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="495.1866117622237" y="12" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">one GB300: 297 GB</text>
 <text x="240" y="39.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Master weights + optimizer (fp32)</text>
-<g><title>Master weights + optimizer (fp32): 22.2 TB (2^44.34)</title><rect x="250" y="24" width="426.3" height="22" rx="4" fill="#4a3aa7"/></g>
+<g><title>Master weights + optimizer (fp32): 22.2 TB</title><rect x="250" y="24" width="426.3" height="22" rx="4" fill="#4a3aa7"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="682.3337839855178" y="39.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">22.2 TB</text>
 <text x="240" y="71.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Gradients (fp32)</text>
-<g><title>Gradients (fp32): 11.1 TB (2^43.34)</title><rect x="250" y="56" width="396.6" height="22" rx="4" fill="#008300"/></g>
+<g><title>Gradients (fp32): 11.1 TB</title><rect x="250" y="56" width="396.6" height="22" rx="4" fill="#008300"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="652.5818445399084" y="71.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">11.1 TB</text>
 <text x="240" y="103.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Stashed activations, one 8K sequence</text>
-<g><title>Stashed activations, one 8K sequence: 746 GB (2^39.44)</title><rect x="250" y="88" width="280.7" height="22" rx="4" fill="#eda100"/></g>
+<g><title>Stashed activations, one 8K sequence: 746 GB</title><rect x="250" y="88" width="280.7" height="22" rx="4" fill="#eda100"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="536.7172156804952" y="103.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">746 GB</text>
 </svg></div><div class="ctx-fig" data-ctx="long" hidden><svg viewBox="0 0 760 160" width="100%" role="img" aria-label="persistent state by kind and saved activations at 64K, log2 axis">
-<line x1="250.0" x2="250.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="250.0" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 GiB</text>
-<line x1="279.7" x2="279.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="309.5" x2="309.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="309.4666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 GiB</text>
-<line x1="339.2" x2="339.2" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="368.9" x2="368.9" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="368.93333333333334" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 GiB</text>
-<line x1="398.7" x2="398.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="428.4" x2="428.4" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="428.4" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64 GiB</text>
-<line x1="458.1" x2="458.1" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="487.9" x2="487.9" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="487.8666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">256 GiB</text>
-<line x1="517.6" x2="517.6" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="547.3" x2="547.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="547.3333333333333" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 TiB</text>
-<line x1="577.1" x2="577.1" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="606.8" x2="606.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="606.8" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 TiB</text>
-<line x1="636.5" x2="636.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
-<line x1="666.3" x2="666.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
-<text x="666.2666666666667" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 TiB</text>
-<line x1="696.0" x2="696.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="276.7" x2="276.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="316.0" x2="316.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="345.7" x2="345.7" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="345.7199535465091" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10 GB</text>
+<line x1="375.5" x2="375.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="414.8" x2="414.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="444.5" x2="444.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="444.49194890115996" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">100 GB</text>
+<line x1="474.2" x2="474.2" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="513.5" x2="513.5" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="543.3" x2="543.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="543.2639442558109" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1 TB</text>
+<line x1="573.0" x2="573.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="612.3" x2="612.3" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
+<line x1="642.0" x2="642.0" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1.4"/>
+<text x="642.0359396104618" y="142" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">10 TB</text>
+<line x1="671.8" x2="671.8" y1="18" y2="126" stroke="#e1e0d9" stroke-width="1"/>
 <line x1="491.2" x2="491.2" y1="10" y2="126" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="495.1866117622237" y="12" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">one GB300: 297 GB</text>
 <text x="240" y="39.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Master weights + optimizer (fp32)</text>
-<g><title>Master weights + optimizer (fp32): 22.2 TB (2^44.34)</title><rect x="250" y="24" width="426.3" height="22" rx="4" fill="#4a3aa7"/></g>
+<g><title>Master weights + optimizer (fp32): 22.2 TB</title><rect x="250" y="24" width="426.3" height="22" rx="4" fill="#4a3aa7"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="682.3337839855178" y="39.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">22.2 TB</text>
 <text x="240" y="71.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Gradients (fp32)</text>
-<g><title>Gradients (fp32): 11.1 TB (2^43.34)</title><rect x="250" y="56" width="396.6" height="22" rx="4" fill="#008300"/></g>
+<g><title>Gradients (fp32): 11.1 TB</title><rect x="250" y="56" width="396.6" height="22" rx="4" fill="#008300"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="652.5818445399084" y="71.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">11.1 TB</text>
 <text x="240" y="103.0" font-size="12" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Stashed activations, one 64K sequence</text>
-<g><title>Stashed activations, one 64K sequence: 5.97 TB (2^42.44)</title><rect x="250" y="88" width="369.9" height="22" rx="4" fill="#eda100"/></g>
+<g><title>Stashed activations, one 64K sequence: 5.97 TB</title><rect x="250" y="88" width="369.9" height="22" rx="4" fill="#eda100"/></g>
 <text stroke="#f9f9f7" stroke-width="4" paint-order="stroke" x="625.9161769915906" y="103.0" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">5.97 TB</text>
 </svg></div></div>
 
@@ -1581,10 +1567,10 @@ fits. Three details matter:</p>
 <li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
   offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
-  160 GiB (172 GB) per GPU, what a 4-GPU host leaves after its own use. A
+  172 GB per GPU, what a 4-GPU host leaves after its own use. A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.</li>
-<li><strong>A margin.</strong> We keep 10 GiB (10.7 GB) of every GPU free: the memory model's
+<li><strong>A margin.</strong> We keep 10.7 GB of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
   optimizer's scratch (below).</li>
 </ul>
@@ -2811,8 +2797,8 @@ least 16 GPUs, with PP 1:</p>
 
 <ul>
 <li><strong>TP alone cannot get there.</strong> TP 8 alone leaves 64 data-parallel ranks for
-  32 sequences, and it would need 647 GiB per GPU anyway: the fixed part alone
-  (weights, working set, DistMoE's buffers) is 322 GiB at TP 8, before the
+  32 sequences, and it would need 695 GB per GPU anyway: the fixed part alone
+  (weights, working set, DistMoE's buffers) is 345 GB at TP 8, before the
   layer inputs of a 128K-token slice. TP's degree is capped by the heads and
   the NVL domain, so the sequence has to be split by CP.</li>
 <li><strong>At an equal split, CP is ahead.</strong> With TP x CP = 32, every layout holds
@@ -2936,7 +2922,7 @@ collective:</p>
    the overlap window divided by those calls' solo time is the slowdown.</li>
 </ol>
 <p>The compute kernels are an MXFP8 and a bf16 GEMM at a KDA projection's shape
-(8,192 x 7,168 x 12,288) and a memory-bound elementwise kernel over 1 GiB
+(8,192 x 7,168 x 12,288) and a memory-bound elementwise kernel over 1.07 GB
 operands (on the cluster, bf16 only: its image has no torchao).</p>
 <p><strong>One-way transfers</strong> (PP hops). The first half of the ranks only send, each to
 its partner in the second half, which only receives; every rank also computes,
@@ -2999,8 +2985,8 @@ start late: PyTorch's plain 1F1B does that for activations, which adds about
 <h2 id="sec-methodology-3">A.3 Memory Outside PyTorch</h2>
 
 <p>Not all of a GB300's memory reaches PyTorch's allocator. On our first
-full-scale runs, an out-of-memory error at 224 GiB allocated, on a GPU with
-276.6 GiB, is what made us look. We measured where it goes on one GB300 node:</p>
+full-scale runs, an out-of-memory error at 241 GB allocated, on a GPU with
+297 GB usable, is what made us look. We measured where it goes on one GB300 node:</p>
 <ul>
 <li><strong>CUDA context:</strong> about 0.7 GB.</li>
 <li><strong>NCCL ring and tree buffers:</strong> about 1.07 GB per communicator. A config uses
@@ -3047,7 +3033,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-05 12:01 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-05 12:03 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
