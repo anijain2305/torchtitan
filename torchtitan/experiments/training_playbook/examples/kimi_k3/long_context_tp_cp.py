@@ -15,9 +15,9 @@ the step model's throughput. Structural limits come first:
 - Ulysses CP for MLA spreads its 96 heads over TP x CP ranks, so TP x CP must
   divide 96: 16 and 32 work, 64 and 128 do not. Beyond that, CP needs
   all-gathered K/V (whole-context K/V on every GPU) or a latent ring.
-- TP 4 and 8 need DistMuon TP support and must keep KDA's `beta` projection
-  in bf16 (MXFP8's 32 x 32 blocks do not divide 96 / 4 = 24 rows). The step
-  model does not price either.
+- TP 4 and 8 must keep KDA's `beta` projection in bf16 (MXFP8's 32 x 32
+  blocks do not divide 96 / 4 = 24 rows), which the step model does not
+  price.
 
 Run:
 

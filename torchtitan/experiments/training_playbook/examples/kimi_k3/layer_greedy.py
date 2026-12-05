@@ -479,9 +479,9 @@ def run_layout(args) -> dict | None:
 
 def search_layouts(seq_len: int, global_tokens: int, g: GreedyConfig, *,
                    max_tp: int = 2, workers: int = 8) -> list[dict]:  # fmt: skip
-    """Every enumerated layout (TP <= ``max_tp``: TP 4 / 8 need DistMuon's
-    unmerged TP layouts, and MXFP8 rejects KDA's TP-sharded beta projection
-    at TP 4), searched in parallel; fitting layouts ranked by step time."""
+    """Every enumerated layout (TP <= ``max_tp``: at TP 4 / 8, MXFP8 rejects
+    KDA's TP-sharded beta projection, which would stay bf16, unpriced by the
+    step model), searched in parallel; fitting layouts ranked by step time."""
     from multiprocessing import get_context
 
     from torchtitan.experiments.training_playbook.search import enumerate_candidates

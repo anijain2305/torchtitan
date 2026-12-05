@@ -185,30 +185,21 @@ def no_blocks() -> list[dict]:
     return out
 
 
-# Buy-back examples (8K): (layout, offload?, PP rank). PP 16 v2's first rank
-# overshoots with one big move and buys back two earlier ones; PP 4 v2's
-# rank 1 fits, then swaps recompute for offload while CPU memory lasts.
-BUYBACK = [((16, 2, 1, 1, 1), False, 0), ((4, 2, 1, 1, 1), True, 1)]
-
-
-def buyback() -> list[dict]:
-    """One rank's greedy path per example: (activation peak, host peak, added
-    seconds) after every move, the activation and host budgets, and the index
-    of the first move that fits (the buy-back moves come after it)."""
+def buyback() -> dict:
+    """The greedy's buy-back on one rank: 8K PP 16 v = 2, first rank, remat
+    only. Its last freeing move overshoots the budget, and buy-back undoes
+    earlier moves. (activation peak, host peak, added seconds) after every
+    move, the activation budget, and the index of the first move that fits
+    (the buy-back moves come after it)."""
     rk = LG._ranking()
-    out = []
-    for lay, offload, rank in BUYBACK:
-        mem = _mem("8K", *lay)
-        g = LG.GreedyConfig() if offload else LG.GreedyConfig(host_budget=0.0)
-        traces = []
-        LG.plan(rk.costs, LG.configs(mem), mem, g, traces=traces)
-        t = traces[rank]
-        act_budget = t["budget"] - t["fixed"]
-        first = next(i for i, m in enumerate(t["moves"]) if m[0] <= act_budget)
-        out.append({"pp": lay[0], "v": lay[1], "rank": rank, "offload": offload,
-                    "act_budget": act_budget, "host_budget": g.host_budget,
-                    "first_fit": first, "moves": t["moves"]})  # fmt: skip
-    return out
+    mem = _mem("8K", 16, 2, 1, 1, 1)
+    traces = []
+    LG.plan(rk.costs, LG.configs(mem), mem, LG.GreedyConfig(host_budget=0.0), traces=traces)
+    t = traces[0]
+    act_budget = t["budget"] - t["fixed"]
+    first = next(i for i, m in enumerate(t["moves"]) if m[0] <= act_budget)
+    return {"pp": 16, "v": 2, "rank": 0, "act_budget": act_budget,
+            "first_fit": first, "moves": t["moves"]}  # fmt: skip
 
 
 def frontier(ctx: str) -> dict:

@@ -13,8 +13,8 @@ held-out error.
 
 Held out of the fit: main's recipe (compiled fp32 attention residual, which
 saves more than the Triton one every other run uses), KDA-45 and the 8K VPP4
-OOM (checks), and the 1M Megatron layout (TP 4 needs DistMuon's unmerged TP
-layouts, PR #5678).
+OOM (checks), and the 1M Megatron layout (TP 4 needed DistMuon's TP layouts
+from PR #5678, unmerged at the time).
 """
 
 import sys
