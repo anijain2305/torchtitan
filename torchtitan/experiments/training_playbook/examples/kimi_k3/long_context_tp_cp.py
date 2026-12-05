@@ -79,7 +79,7 @@ def evaluate(label: str, pp: int, cp: int, tp: int, moe_path: str) -> dict:
     try:
         sc = LG.configs(mem)
         traces = []
-        p, st = LG.best_plan(
+        p, st = LG.plan_and_step(
             rk.costs, rk.model, sc, mem, LG.GreedyConfig(), traces=traces
         )
     except (ValueError, AssertionError, KeyError) as e:

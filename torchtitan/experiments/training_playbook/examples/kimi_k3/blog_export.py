@@ -135,7 +135,7 @@ def fit_row(args) -> dict:
     try:
         sc = LG.configs(mem)
         traces = []
-        p, st = LG.best_plan(
+        p, st = LG.plan_and_step(
             rk.costs, rk.model, sc, mem, LG.GreedyConfig(), traces=traces
         )
     except (ValueError, AssertionError, KeyError) as e:
@@ -175,13 +175,39 @@ def no_blocks() -> list[dict]:
     for pp, v in NO_BLOCKS:
         mem = _mem("8K", pp, v, 1, 1, 1)
         sc = LG.configs(mem)
-        p, st = LG.best_plan(rk.costs, rk.model, sc, mem)
+        p, st = LG.plan_and_step(rk.costs, rk.model, sc, mem)
         if st is None:
             continue
         st1 = model1.step(replace(sc, layer_policy=p.layer_policy))
         hop = lambda d: d["hops"] + d["penalty_hop"]
         out.append({"pp": pp, "v": v, "step": st["step"], "hops": hop(st["detail"]),
                     "step_no_blocks": st1["step"], "hops_no_blocks": hop(st1["detail"])})  # fmt: skip
+    return out
+
+
+# Buy-back examples (8K): (layout, offload?, PP rank). PP 16 v2's first rank
+# overshoots with one big move and buys back two earlier ones; PP 4 v2's
+# rank 1 fits, then swaps recompute for offload while CPU memory lasts.
+BUYBACK = [((16, 2, 1, 1, 1), False, 0), ((4, 2, 1, 1, 1), True, 1)]
+
+
+def buyback() -> list[dict]:
+    """One rank's greedy path per example: (activation peak, host peak, added
+    seconds) after every move, the activation and host budgets, and the index
+    of the first move that fits (the buy-back moves come after it)."""
+    rk = LG._ranking()
+    out = []
+    for lay, offload, rank in BUYBACK:
+        mem = _mem("8K", *lay)
+        g = LG.GreedyConfig() if offload else LG.GreedyConfig(host_budget=0.0)
+        traces = []
+        LG.plan(rk.costs, LG.configs(mem), mem, g, traces=traces)
+        t = traces[rank]
+        act_budget = t["budget"] - t["fixed"]
+        first = next(i for i, m in enumerate(t["moves"]) if m[0] <= act_budget)
+        out.append({"pp": lay[0], "v": lay[1], "rank": rank, "offload": offload,
+                    "act_budget": act_budget, "host_budget": g.host_budget,
+                    "first_fit": first, "moves": t["moves"]})  # fmt: skip
     return out
 
 
@@ -232,6 +258,7 @@ def main() -> int:
         "fits": fits,
         "pp_inflight": pp_inflight("8K"),
         "no_blocks": no_blocks(),
+        "buyback": buyback(),
     }
     with open(a.out, "w") as f:
         json.dump(data, f, indent=1)

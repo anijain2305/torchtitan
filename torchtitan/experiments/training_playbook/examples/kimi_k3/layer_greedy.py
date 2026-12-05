@@ -188,14 +188,15 @@ def _search_rank(c, rank, prices, k, g, budget, state, trace=None):
 
     def options(i, r, toward_gpu):
         cur = state[(i, r)]
+        can_offload = nxt[i] is not None or may_offload_last
         if toward_gpu:
             return [w for w in ("gpu", "host") if (w == "gpu" and cur != "gpu")
-                    or (w == "host" and cur == "recompute")]  # fmt: skip
+                    or (w == "host" and cur == "recompute" and can_offload)]  # fmt: skip
         out = []
         if cur == "gpu":
             if r != "moe":
                 out.append("recompute")
-            if nxt[i] is not None or may_offload_last:
+            if can_offload:
                 out.append("host")
         return out
 
@@ -361,28 +362,13 @@ def plan(costs, sc: StepConfig, mem: MemConfig, g: GreedyConfig = GreedyConfig()
     return Plan(final, _to_layer_policy(mem, state, k, prices), fits, out)
 
 
-def best_plan(costs, model, sc: StepConfig, mem: MemConfig,
-              g: GreedyConfig = GreedyConfig(), traces: list | None = None):  # fmt: skip
-    """The faster of the greedy with offload and without it (remat only), by
-    the step model: ``(plan, step dict or None)``.
-
-    The greedy orders moves by seconds per byte freed, which is not optimal:
-    at 8K PP 8 v = 2 it offloads its way to a slower pick than remat alone.
-    TODO: make the greedy's offload price match the step model's and drop
-    this second search."""
-    best = None
-    for gg in (g, replace(g, host_budget=0.0)):
-        tr = None if traces is None else []
-        p = plan(costs, sc, mem, gg, traces=tr)
-        st = (model.step(replace(sc, layer_policy=p.layer_policy,
-                                 offload_prefetch=gg.offload_prefetch))
-              if p.fits else None)  # fmt: skip
-        key = (p.fits, -st["step"] if st else 0.0)
-        if best is None or key > best[0]:
-            best = (key, p, st, tr)
-    _, p, st, tr = best
-    if traces is not None:
-        traces.extend(tr)
+def plan_and_step(costs, model, sc: StepConfig, mem: MemConfig,
+                  g: GreedyConfig = GreedyConfig(), traces: list | None = None):  # fmt: skip
+    """The greedy's plan and its step by the step model: ``(plan, step dict or
+    None if it does not fit)``."""
+    p = plan(costs, sc, mem, g, traces=traces)
+    st = (model.step(replace(sc, layer_policy=p.layer_policy, offload_prefetch=g.offload_prefetch))
+          if p.fits else None)  # fmt: skip
     return p, st
 
 
@@ -477,7 +463,7 @@ def run_layout(args) -> dict | None:
     rk = _ranking()
     try:
         sc = configs(mem)
-        p, st = best_plan(rk.costs, rk.model, sc, mem, g)
+        p, st = plan_and_step(rk.costs, rk.model, sc, mem, g)
     except (ValueError, AssertionError, KeyError):
         return None
     out = {"pp": mem.pp, "v": mem.v, "cp": mem.cp, "tp": mem.tp, "ep": mem.ep,
