@@ -396,26 +396,17 @@ def dist_moe_symmetric_bytes(c: MemConfig) -> float:
     return c.local_tokens * MOE_TOP_K * (2 * MOE_LATENT * 2 + 2)
 
 
-# What the climb's Dist-MoE runs hold outside PyTorch beyond CUDA context, NCCL
-# and the symmetric buffers: ~29 GiB measured at 4K PP8 vs ~9 GiB of NCCL and
-# ~1 GiB of symmetric buffers. Not attributed yet (the runs without Dist-MoE
-# don't show it), so it is a fitted constant.
-# TODO: attribute it with one real-PG run (NCCL allocation log + symm_mem dump).
-DIST_MOE_UNATTRIBUTED = 17 * GIB
-
-
 def non_pytorch_bytes(c: MemConfig) -> float:
     """CUDA context + NCCL buffers (ring/tree buffers per communicator, plus
     P2P buffers per NVLink peer of every NCCL all-to-all: EP on the a2a path,
-    Ulysses CP) + Dist-MoE's symmetric buffers and the unattributed rest.
+    Ulysses CP) + Dist-MoE's symmetric buffers.
     1M D2 (a2a EP 64 + Ulysses CP 32): 44 GiB vs ~48 measured."""
     peers = 0
     if c.moe_path == "a2a":
         peers += c.ep - 1
     if c.ulysses and c.cp > 1:
         peers += c.cp - 1
-    rest = DIST_MOE_UNATTRIBUTED if c.moe_path == "dist_moe" else 0.0
-    return (CUDA_AND_NCCL_RINGS + PER_NVLINK_A2A_PEER * peers + dist_moe_symmetric_bytes(c) + rest)  # fmt: skip
+    return (CUDA_AND_NCCL_RINGS + PER_NVLINK_A2A_PEER * peers + dist_moe_symmetric_bytes(c))  # fmt: skip
 
 
 USABLE_HBM = 276.6 * GIB  # per GB300, as the climb measured

@@ -101,9 +101,6 @@ def budget_rows() -> list[dict]:
             "cuda_nccl_rings": M.CUDA_AND_NCCL_RINGS,
             "nccl_a2a": M.PER_NVLINK_A2A_PEER * peers,
             "dist_moe_symmetric": M.dist_moe_symmetric_bytes(c),
-            "dist_moe_unattributed": M.DIST_MOE_UNATTRIBUTED
-            if c.moe_path == "dist_moe"
-            else 0.0,
         }
         total = M.non_pytorch_bytes(c)
         assert abs(total - sum(parts.values())) < 1e3
@@ -186,7 +183,7 @@ def no_blocks() -> list[dict]:
 
 
 def buyback() -> dict:
-    """The greedy's buy-back on one rank: 8K PP 16 v = 2, first rank, remat
+    """The greedy's buy-back on one rank: 8K PP 16 v = 2, third rank, remat
     only. Its last freeing move overshoots the budget, and buy-back undoes
     earlier moves. (activation peak, host peak, added seconds) after every
     move, the activation budget, and the index of the first move that fits
@@ -194,11 +191,14 @@ def buyback() -> dict:
     rk = LG._ranking()
     mem = _mem("8K", 16, 2, 1, 1, 1)
     traces = []
-    LG.plan(rk.costs, LG.configs(mem), mem, LG.GreedyConfig(host_budget=0.0), traces=traces)
-    t = traces[0]
+    LG.plan(
+        rk.costs, LG.configs(mem), mem, LG.GreedyConfig(host_budget=0.0), traces=traces
+    )
+    rank = 2
+    t = traces[rank]
     act_budget = t["budget"] - t["fixed"]
     first = next(i for i, m in enumerate(t["moves"]) if m[0] <= act_budget)
-    return {"pp": 16, "v": 2, "rank": 0, "act_budget": act_budget,
+    return {"pp": 16, "v": 2, "rank": rank, "act_budget": act_budget,
             "first_fit": first, "moves": t["moves"]}  # fmt: skip
 
 
