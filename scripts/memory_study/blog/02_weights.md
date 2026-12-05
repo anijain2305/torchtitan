@@ -130,7 +130,7 @@ off. Once the master weights are sharded, how does a GPU run the model?
 Specifically, where does it get the weights from? Each GPU all-gathers the full
 compute weights from the shards, once per step, and keeps them for the whole
 step: *that copy is the working set*. We compute in MXFP8, so most compute
-weights take 1 byte per parameter, which is why it is close to 2.78 TB, about
+weights take 1 byte per parameter, which is why it is close to 2.79 TB, about
 one byte per parameter. Keep an eye on the working set; it matters a lot in a performance
 model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 
@@ -140,14 +140,14 @@ divide by 512. All good! But again the working set takes a hit. Backward
 produces each layer's full gradient before reduce-scattering it to the shards,
 and to hide that communication, the reduce-scatter of the previous layer runs
 while the current layer computes. So at the peak a GPU holds two layers' full
-gradients, in fp32: 242 GB. Still, we keep going down, to 3.15 TB per GPU.
+gradients, in fp32: 242 GB. Still, we keep going down, to 3.10 TB per GPU.
 
 
 **ZeRO-3.** Finally, our very own PyTorch FSDP shards the compute weights as
 well. The trick mirrors the reduce-scatter: FSDP all-gathers the next layer's
 weights while the current layer computes, so it holds two layers' worth of
-weights. In MXFP8 that is 61.8 GB, about a quarter of the fp32 gradients. We
-get very close, 378 GB, but that is still over the 288 GB of one GPU.
+weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
+get very close, 377 GB, but that is still over the 288 GB of one GPU.
 
 Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
 would the ZeRO-3 row look like? The persistent state halves, sure. But what
@@ -155,7 +155,7 @@ about the working set? Does it budge? No. Each GPU still holds two
 whole layers in flight, however many GPUs share the shards. Time for our first
 nugget:
 
-> NUGGET: FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 304 GB per GPU for the two layers in flight (242 GB of gradients plus 61.8 GB of compute weights), more than a GPU holds, before counting a single activation.
+> NUGGET: FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.
 
 So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
@@ -173,8 +173,8 @@ take part in EP. They stay FSDP-sharded over all 512 GPUs.
 So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
-working set shrinks dramatically, from 304 GB to just 12.2 GB, bringing the
-persistent state plus working set down to 86.5 GB, way under the 268 GB
+working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
+persistent state plus working set down to 85.3 GB, way under the 268 GB
 PyTorch can use, and leaving about 180 GB for activations.
 
 ::: figure zero-ep-table
@@ -186,17 +186,17 @@ expensive that serious training runs use custom kernels like DistMoE
 **Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
 this question at this point in my walkthrough. If you are
 stumped like I was, look at how EP changes the makeup of the working set.
-Without EP, the routed experts are 97% of it. With EP, each GPU gathers only
-1/64 of them, while the dense layers stay the same, so their share grows to 62%:
+Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
+1/64 of them, while the dense layers stay the same, so their share grows to 58%:
 
 ::: figure working-set-flip
 
 *EP shrinks the experts' part of the working set 64x, from 296 GB to 4.6 GB,
-while the dense layers stay at 7.6 GB, so the dense layers become the larger
+while the dense layers stay at 6.4 GB, so the dense layers become the larger
 part. Percentages are each part's share of that config's working set.*
 
 This flip is what Tianyu was pointing at. TP shards the dense layers. Before
-EP they were 3% of the working set, so TP had little to gain. After EP they are
+EP they were 2% of the working set, so TP had little to gain. After EP they are
 the larger part, and TP can go after them. So, let's take a step back from FSDP
 and explore TP.
 
@@ -238,7 +238,7 @@ touch, and they add up to 262 GB, leaving only 6 GB of the 268 GB PyTorch can
 use. That is not enough for the dense part at any TP degree, not even TP 8.
 
 So we raise EP to 128. The part TP cannot touch drops to 156 GB, and now TP has
-room: TP 4 just fits (1.2 GB to spare) and TP 8 leaves 39 GB.
+room: TP 4 fits with 19 GB to spare, and TP 8 with 51 GB.
 
 ### Shrinking the weights with PP
 
@@ -264,14 +264,14 @@ GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
 
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first
-stage. ZeRO-1 + EP 64 keeps 156 GB of compute weights and 397 GB of unsharded
-gradients alive for the whole step, for a total of 603 GB per GPU. Now look at
+stage. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
+gradients alive for the whole step, for a total of 549 GB per GPU. Now look at
 the PP rows:
 
 - The master weights and optimizer state stay roughly the same, 1/512 of the
   model each.
 - But a GPU now keeps compute weights and gradients only for its stage's
-  layers. At PP 8, that is 12 of the 93 layers: 21 GB of compute weights and 53
+  layers. At PP 8, that is 12 of the 93 layers: 13 GB of compute weights and 53
   GB of gradients, about 7.5x less.
 
 

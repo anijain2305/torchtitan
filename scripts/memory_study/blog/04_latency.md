@@ -54,6 +54,11 @@ bandwidth they use. Most of them are the usual suspects, but two stand out:
 
 ::: figure nonmatmul-table
 
+*Measured in our fake PG steps, which ran the dense linears in bf16. Dense
+MXFP8 adds its own quantization kernels: about 1.1 s per GPU per step in the
+traces of our 512-GPU runs at 64K, which the model adds to the memory-bound
+time.*
+
 The attention residuals' 2% was exactly the kind of red flag this roofline
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
 Triton kernel: it reaches 34% in the step, 17x faster. For most other local
@@ -78,23 +83,23 @@ by its degree (64K with CP 16 gives 4,096). TP does not touch `M`. It shrinks `N
 for column-parallel linears and `K` for row-parallel ones.
 
 Most of the dense work is in wide weights like the q projection (`K` = 7,168,
-`N` = 12,288). The narrowest is MLA's `wkv_b` (`K` = 512). Here is how both
-perform as `M` varies:
+`N` = 12,288). The narrowest is MLA's `wkv_b` (`K` = 512). Our dense linears
+run in MXFP8 (all but the router and DistMoE's two latent projections, which
+stay bf16), so here is how both perform in MXFP8 as `M` varies:
 
 ::: figure dense-m-chart
 
-- **Wide projection (left).** It plateaus at 67-70% of bf16 peak, and all our
-  configs sit on the plateau: even the smallest `M` (4,096: 8K with CP 2, or
-  64K with CP 16) is there. It only drops below about 1,000 rows, which none
-  of our configs reach.
+- **Wide projection (left).** It sits at 58-67% of the MXFP8 peak at every
+  `M` we measured, from 2,048 rows up, and at every TP degree. All our configs
+  are on that plateau, even the smallest `M` (4,096: 8K with CP 2, or 64K with
+  CP 16).
 - **Narrow projection (right).** Efficiency keeps rising with `M` at every TP
-  degree, and higher TP is worse. Our configs reach 53% (`M` = 4,096) to about
-  62%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so its
+  degree, and higher TP is worse. Our configs reach 43% (`M` = 4,096) to about
+  52%. But this GEMM is only about 3% of an MLA layer's dense FLOPs, so its
   effect is small.
 
-The chart shows bf16, which has measurements down to 128 rows. In MXFP8, which
-our runs use for the dense linears, the picture is the same at our shapes: the
-wide projection reaches 62-66% of the MXFP8 peak, and wkv_b 43-52%.
+The model counts MXFP8's quantization kernels (activations, gradients and
+weights to 8 bits) separately, with the memory-bound ops.
 
 So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.
 

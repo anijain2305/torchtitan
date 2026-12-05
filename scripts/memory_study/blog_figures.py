@@ -658,9 +658,13 @@ def memory_summary(ctx: str = "8K") -> str:
 
 
 MXFP8_WEIGHT_BYTES = 1 + 1 / 1024  # e4m3 data + one scale per 32x32 block
-# MXFP8 for the routed experts only (DistMoE); the dense linears run bf16, as in
-# Kimi K3's pre-training. True restores MXFP8 dense linears everywhere.
-DENSE_MXFP8 = False
+# MXFP8 for the routed experts (DistMoE) and the dense linears, as the 512-GB300
+# runs did (the router stays bf16). False: routed experts only.
+DENSE_MXFP8 = True
+# The fake-PG steps behind the memory-bound table ran the dense linears in bf16,
+# so that table's bytes leave out dense MXFP8 quantization (the playbook takes
+# it from the 512-GB300 runs' traces).
+STEPS_DENSE_MXFP8 = False
 
 
 def dense_quantized_params() -> int:
@@ -2071,18 +2075,19 @@ def compute_eff_table(ctx: str = "8K") -> str:
 
 
 def dense_m_chart() -> str:
-    """Dense GEMM efficiency (share of bf16 peak, forward + both backward
-    GEMMs) against M, the rows (a microbatch's tokens on the GPU), log2 x axis,
-    for two linears with explicit shapes (bench/shapes_GB300.json, dense_bf16):
+    """Dense GEMM efficiency in MXFP8 (share of the MXFP8 peak, forward + both
+    backward GEMMs) against M, the rows (a microbatch's
+    tokens on the GPU), log2 x axis, for two linears with explicit shapes
+    (bench/shapes_GB300.json, dense; measured from 2,048 rows):
     the wide q projection, the shape most of the dense work has, and MLA's
     narrowest projection wkv_b. Lines per TP degree (TP divides N), and the band
     of M our configs use."""
     import math as _m
-    data = _bench("shapes_GB300.json")["dense_bf16"]["data"]
+    data = _bench("shapes_GB300.json")["dense"]["data"]
     colors = {1: "#2a78d6", 2: "#1baf7a", 4: "#eda100", 8: "#eb6834"}
     pw, gap, h, l, t, bt = 345, 50, 300, 52, 26, 222
     w = l + 2 * pw + gap + 10
-    xlo, xhi, ylo, yhi = _m.log2(100), _m.log2(80000), 0.0, 0.75
+    xlo, xhi, ylo, yhi = _m.log2(1500), _m.log2(80000), 0.0, 0.75
     out = [f'<svg viewBox="0 0 {w} {h}" width="100%" role="img" aria-label="dense GEMM efficiency against M">']
     configs = [(4096, "8K CP 2, 64K CP 16"), (8192, "8K, 64K CP 8"), (16384, "8K 2 sequences, 64K CP 4"),
                (32768, "64K CP 2"), (65536, "64K TP 2")]
@@ -2100,7 +2105,7 @@ def dense_m_chart() -> str:
             if pi == 0:
                 out.append(_text(x0 - 6, Y(v) + 4, f"{v:.0%}", 10, MUTED, "end"))
         out.append(f'<line x1="{x0}" x2="{x0 + pw}" y1="{bt}" y2="{bt}" stroke="{INK2}" stroke-width="1.2"/>')
-        for v in (128, 512, 2048, 8192, 32768):
+        for v in (2048, 4096, 8192, 16384, 32768, 65536):
             out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{bt}" y2="{bt + 4}" stroke="{INK2}"/>')
             out.append(_text(X(v), bt + 16, f"{v:,}", 10, MUTED, "middle"))
         out.append(_text(x0 + pw / 2, t - 10, title, 11, INK, "middle", weight=600))
@@ -2108,7 +2113,7 @@ def dense_m_chart() -> str:
         for tp, c in colors.items():
             pts = sorted((v["m"], next(g["eff"] for g in v[scope]["gemms"] if g["name"] == gemm))
                          for v in data.values() if v["tp"] == tp)
-            if len(pts) > 2:
+            if len(pts) >= 2:
                 # solid between neighbouring measurements, dashed across gaps wider
                 # than 2x in M (nothing measured there)
                 for (m0, e0), (m1, e1) in zip(pts, pts[1:]):
@@ -2116,7 +2121,7 @@ def dense_m_chart() -> str:
                     out.append(f'<line x1="{X(m0):.1f}" y1="{Y(e0):.1f}" x2="{X(m1):.1f}" y2="{Y(e1):.1f}" '
                                f'stroke="{c}" stroke-width="2"{dash}/>')
             for m, e in pts:
-                out.append(f'<g><title>TP {tp}, M = {m:,}: {e:.0%} of bf16 peak</title>'
+                out.append(f'<g><title>TP {tp}, M = {m:,}: {e:.0%} of MXFP8 peak</title>'
                            f'<circle cx="{X(m):.1f}" cy="{Y(e):.1f}" r="4" fill="{c}" stroke="#f9f9f7" stroke-width="1.5"/></g>')
         for m, name in configs:
             out.append(f'<line x1="{X(m):.1f}" x2="{X(m):.1f}" y1="{bt}" y2="{bt - 8}" stroke="{INK}" stroke-width="1.5"/>')
@@ -2361,10 +2366,10 @@ def nonmatmul_bytes(ctx: str = "8K", cp: int = 1, tp: int = 1, ep: int = 64, P: 
     # per step (summed over all layers that is 2 / P per layer).
     w_quant = 3 * mb if P == 1 and not zero1 else 2 / P  # zero1: ZeRO-1 without PP
     experts_local = 896 // ep * k_routed
-    dense_q = (69 * lin_q(_KDA_LIN) + 24 * lin_q(_MLA_LIN)) * DENSE_MXFP8
+    dense_q = (69 * lin_q(_KDA_LIN) + 24 * lin_q(_MLA_LIN)) * STEPS_DENSE_MXFP8
     out["MXFP8 quantize"] = dense_q + MX_BYTES * experts_local * 92 * w_quant * expert_mxfp8
     if split_weights:
-        out["MXFP8 quantize (weights)"] = ((69 * lin_q(_KDA_LIN, True) + 24 * lin_q(_MLA_LIN, True)) * DENSE_MXFP8
+        out["MXFP8 quantize (weights)"] = ((69 * lin_q(_KDA_LIN, True) + 24 * lin_q(_MLA_LIN, True)) * STEPS_DENSE_MXFP8
                                            + MX_BYTES * experts_local * 92 * w_quant * expert_mxfp8)
     d = {r["key"]: r["numel"] for r in _data()["scopes"]["kda_layer"]["stored"]}
     dm = {r["key"]: r["numel"] for r in _data()["scopes"]["mla_layer"]["stored"]}
