@@ -204,10 +204,12 @@ from pathlib import Path as _Path
 
 GPU_BYTES = 288e9  # one GB300's HBM, the study's per-GPU budget
 # What PyTorch can use on one GB300 with DistMoE: the usable HBM less CUDA,
-# NCCL and DistMoE memory outside PyTorch's allocator (playbook memory model;
-# hbm-budget table). Section 2's weight tables compare against this.
-PYTORCH_BYTES = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())[
-    "budget"][0]["pytorch_budget"]
+# NCCL and the unattributed memory outside PyTorch's allocator (playbook memory
+# model; hbm-budget table). DistMoE's symmetric buffers scale with tokens, so
+# section 3 takes them from the activation budget. Section 2's weight tables
+# compare against this.
+_B0 = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())["budget"][0]
+PYTORCH_BYTES = _B0["pytorch_budget"] + _B0["parts"]["dist_moe_symmetric"]
 COLORS = {"experts": "#2a78d6", "attention": "#eb6834", "other": "#1baf7a", "acts": "#eda100",
           "acts_full": "#9a6400", "weights": "#e87ba4", "grads": "#008300", "optstate": "#4a3aa7"}
 
@@ -3842,14 +3844,16 @@ def _pb() -> dict:
 
 
 def hbm_budget_table() -> str:
-    """Device memory outside PyTorch's allocator, by part, for three layouts,
-    and the PyTorch budget each leaves (usable HBM minus that)."""
+    """Device memory outside PyTorch's allocator that doesn't depend on tokens,
+    by part, for three layouts, and the PyTorch budget each leaves. DistMoE's
+    symmetric buffers scale with tokens and are counted with the activations
+    (section 3)."""
     d = _pb()
     rows = d["budget"]
     parts = [("cuda_context", "CUDA context"),
              ("nccl_rings", "NCCL ring / tree buffers<span class=\"sub\">~1.07 GB per communicator, 8 communicators</span>"),
              ("nccl_a2a", "NCCL all-to-all buffers<span class=\"sub\">~0.41 GB per NVLink peer</span>"),
-             ("dist_moe_symmetric", "DistMoE symmetric buffers")]
+             ("dist_moe_unattributed", "Not yet attributed, with DistMoE<span class=\"sub\">fit to the full-scale runs</span>")]
     out = ['<table class="dtable"><tr><th>Per GPU</th>' + "".join(
         f'<th>{html.escape(r["label"])}<span class="sub">{r["a2a_peers"]} all-to-all peers</span></th>'
         for r in rows) + "</tr>"]
@@ -3859,10 +3863,11 @@ def hbm_budget_table() -> str:
         out.append(f"<tr><td>{lab}</td>" + "".join(
             f"<td>{'&minus; ' + _dec(r['parts'][key]) if r['parts'][key] else '-'}</td>" for r in rows) + "</tr>")
     red = ' style="background: rgba(227, 73, 72, 0.12);"'
+    fixed = [r["total"] - r["parts"]["dist_moe_symmetric"] for r in rows]
     out.append(f"<tr><td>Outside PyTorch</td>" + "".join(
-        f"<td{red}><b>{_dec(r['total'])}</b></td>" for r in rows) + "</tr>")
-    out.append('<tr><td><b>Left for PyTorch</b></td>' + "".join(
-        f"<td><b>{_dec(r['pytorch_budget'])}</b></td>" for r in rows) + "</tr>")
+        f"<td{red}><b>{_dec(t)}</b></td>" for t in fixed) + "</tr>")
+    out.append('<tr><td><b>Left for PyTorch</b><span class="sub">before DistMoE\'s symmetric buffers (Section 3.1)</span></td>'
+               + "".join(f"<td><b>{_dec(r['usable'] - t)}</b></td>" for r, t in zip(rows, fixed)) + "</tr>")
     out.append("</table>")
     return "".join(out)
 

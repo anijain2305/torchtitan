@@ -16,37 +16,43 @@
   {
    "label": "FSDP + EP 64, Dist-MoE",
    "a2a_peers": 0,
+   "local_tokens": 65536.0,
    "parts": {
     "cuda_context": 730144440.32,
     "nccl_rings": 8589934592.0,
     "nccl_a2a": 0.0,
-    "dist_moe_symmetric": 19327352832
+    "dist_moe_symmetric": 15034482688.0,
+    "dist_moe_unattributed": 18253611008
    },
-   "total": 28647431864.32,
+   "total": 42608172728.32,
    "usable": 296996988518.4,
-   "pytorch_budget": 268349556654.08002
+   "pytorch_budget": 254388815790.08002
   },
   {
    "label": "PP 8, CP 8, Dist-MoE, Ulysses MLA",
    "a2a_peers": 7,
+   "local_tokens": 8192.0,
    "parts": {
     "cuda_context": 730144440.32,
     "nccl_rings": 8589934592.0,
     "nccl_a2a": 2856153251.84,
-    "dist_moe_symmetric": 19327352832
+    "dist_moe_symmetric": 1879310336.0,
+    "dist_moe_unattributed": 18253611008
    },
-   "total": 31503585116.16,
+   "total": 32309153628.16,
    "usable": 296996988518.4,
-   "pytorch_budget": 265493403402.24002
+   "pytorch_budget": 264687834890.24002
   },
   {
    "label": "FSDP + EP 64, NCCL all-to-all, CP 32 Ulysses",
    "a2a_peers": 94,
+   "local_tokens": 2048.0,
    "parts": {
     "cuda_context": 730144440.32,
     "nccl_rings": 8589934592.0,
     "nccl_a2a": 38354057953.28,
-    "dist_moe_symmetric": 0.0
+    "dist_moe_symmetric": 0.0,
+    "dist_moe_unattributed": 0.0
    },
    "total": 47674136985.6,
    "usable": 296996988518.4,
@@ -776,14 +782,9 @@
      255709183803.15997,
      107755110400.0,
      0.9618954248098276
-    ],
-    [
-     256864255803.15997,
-     106600038400.0,
-     0.9590065733767819
     ]
    ],
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "fixed": 107099430715.15997,
    "remat_only": [
     [
@@ -1410,6 +1411,16 @@
      257350860603.15997,
      0.0,
      1.687391388520858
+    ],
+    [
+     256195788603.15997,
+     0.0,
+     1.7041134945679317
+    ],
+    [
+     256653721403.15997,
+     0.0,
+     1.6987182327775177
     ]
    ],
    "full_remat": [
@@ -3277,7 +3288,7 @@
      4.672072827429902
     ]
    ],
-   "budget": 257612138414.08002,
+   "budget": 243651397550.08002,
    "fixed": 222083080322.83984,
    "remat_only": [
     [
@@ -4698,27 +4709,27 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 8,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
-    256864255803.16
+    255709183803.16
    ],
    "hosts": [
-    106600038400.0
+    107755110400.0
    ],
    "worst_rank": 0,
-   "added": 0.9590065733767819,
+   "added": 0.9618954248098276,
    "shares": {
     "core:recompute": 15177600,
-    "proj:gpu": 3295000,
+    "proj:host": 9729000,
     "ffn:gpu": 5359888,
     "moe:gpu": 1817276.0,
-    "proj:host": 9588000,
     "core:host": 3424700,
+    "proj:gpu": 3154000,
     "core:gpu": 5654400
    },
-   "policy": "core[KDA] gpu:19 recompute:51; core[MLA] host:23; proj[KDA] gpu:2 host:68; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:19 recompute:51; core[MLA] host:23; proj[KDA] gpu:1 host:69; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": true,
    "detail": {
     "compute": 16.080757959142225,
@@ -4732,7 +4743,7 @@
     "penalty_fsdp_comm": 3.4934470152539,
     "penalty_tpcp": 0.0,
     "recompute": 3.8259259186754817,
-    "offload": 0.2666082059772625,
+    "offload": 0.2694970574103082,
     "pp_overhead": 0.0,
     "weight_prep": 3.751554436833598,
     "penalty_hop": 0.0,
@@ -4742,8 +4753,8 @@
     "optimizer": 0.82
    },
    "M": 8,
-   "step": 46.583119897478056,
-   "tok_s_gpu": 1406.8615443584324
+   "step": 46.586008748911105,
+   "tok_s_gpu": 1406.7743032725857
   },
   {
    "ctx": "8K",
@@ -4754,30 +4765,30 @@
    "tp": 1,
    "rows": 2,
    "microbatches": 4,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 31332310712.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 254927259566.08002,
    "peaks": [
-    257526306373.4
+    254778709573.4
    ],
    "hosts": [
     171764760576.0
    ],
    "worst_rank": 0,
-   "added": 1.8798043873685955,
+   "added": 1.9018116326065875,
    "shares": {
     "core:recompute": 20832000,
     "proj:host": 8309000,
-    "ffn:gpu": 2229488,
+    "ffn:gpu": 2061788,
     "moe:gpu": 1560487.0,
-    "ffn:recompute": 2403700,
+    "ffn:recompute": 2571400,
     "core:host": 1191200,
     "proj:recompute": 4574000,
     "core:gpu": 2233500,
     "ffn:host": 726700,
     "moe:host": 256789.0
    },
-   "policy": "core[KDA] recompute:70; core[MLA] gpu:15 host:8; proj[KDA] host:58 recompute:12; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:26 host:1 recompute:43; ffn[MLA] gpu:11 host:12; moe[KDA] gpu:68 host:1; moe[MLA] gpu:11 host:12",
+   "policy": "core[KDA] recompute:70; core[MLA] gpu:15 host:8; proj[KDA] host:58 recompute:12; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:23 host:1 recompute:46; ffn[MLA] gpu:11 host:12; moe[KDA] gpu:68 host:1; moe[MLA] gpu:11 host:12",
    "offload": true,
    "detail": {
     "compute": 15.992234782456663,
@@ -4790,7 +4801,7 @@
     "penalty_fsdp": 2.5366954035197975,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 4.755986032209277,
+    "recompute": 4.777993277447268,
     "offload": 0.212279388063376,
     "pp_overhead": 0.0,
     "weight_prep": 1.8538585481864949,
@@ -4801,8 +4812,8 @@
     "optimizer": 0.82
    },
    "M": 4,
-   "step": 36.312805228078155,
-   "tok_s_gpu": 1804.7627989182613
+   "step": 36.33481247331615,
+   "tok_s_gpu": 1803.6696913773494
   },
   {
    "ctx": "8K",
@@ -4813,9 +4824,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 28921367101.440002,
    "fits": true,
-   "budget": 257204116520.96002,
+   "budget": 257338203176.96002,
    "peaks": [
     257079727030.04
    ],
@@ -4868,9 +4879,9 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 28513345208.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 257746225070.08002,
    "peaks": [
     257583580656.728
    ],
@@ -4923,9 +4934,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 29267583303.68,
    "fits": true,
-   "budget": 256388072734.72003,
+   "budget": 256991986974.72003,
    "peaks": [
     189323501043.48
    ],
@@ -4976,33 +4987,34 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     256267986190.256,
-    256828824632.592,
+    255455026232.592,
     255592881208.592,
-    257152580691.128
+    255869713491.128
    ],
    "hosts": [
     119144448000.0,
     91643904000.0,
     58785792000.0,
-    24644812800.0
+    23489740800.0
    ],
-   "worst_rank": 3,
-   "added": 0.5180768751086485,
+   "worst_rank": 0,
+   "added": 2.01500753921524,
    "shares": {
-    "core:host": 893400,
-    "proj:gpu": 927000,
-    "ffn:gpu": 1229800,
+    "core:recompute": 5059200,
+    "proj:host": 2538000,
+    "ffn:gpu": 272988,
     "moe:gpu": 434566.0,
-    "core:recompute": 1488000,
-    "proj:host": 2115000,
-    "core:gpu": 3273600
+    "ffn:recompute": 1118000,
+    "core:host": 1042100,
+    "proj:recompute": 655000,
+    "ffn:host": 55900
    },
-   "policy": "core[KDA] gpu:11 host:3 recompute:56; core[MLA] host:23; proj[KDA] gpu:2 host:68; proj[MLA] gpu:7 recompute:16; ffn[KDA] gpu:43 host:1 recompute:26; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:10 host:3 recompute:57; core[MLA] host:23; proj[KDA] gpu:3 host:67; proj[MLA] gpu:7 recompute:16; ffn[KDA] gpu:42 host:1 recompute:27; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": true,
    "detail": {
     "compute": 16.308894845939243,
@@ -5015,19 +5027,19 @@
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 4.72573218616105,
+    "recompute": 4.755250881161105,
     "offload": 0.30560360266177256,
     "pp_overhead": 0.1248,
     "weight_prep": 0.112215712884216,
     "penalty_hop": 0.06073691125656568,
-    "bubble": 2.7942328645470695,
+    "bubble": 2.795059842895469,
     "hops": 0.0704643072000195,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 36.75028075953367,
-   "tok_s_gpu": 1783.2788932639326
+   "step": 36.78062643288213,
+   "tok_s_gpu": 1781.8076078609247
   },
   {
    "ctx": "8K",
@@ -5038,34 +5050,36 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
-    257141146894.256,
-    257582554168.592,
-    256927423544.592,
-    256841350227.128
+    256008430862.256,
+    255750822968.592,
+    255553625144.592,
+    256229407827.128
    ],
    "hosts": [
-    167651950592.0,
-    150726246400.0,
+    168784666624.0,
+    152557977600.0,
     117282406400.0,
-    78393344000.0
+    77173555200.0
    ],
-   "worst_rank": 1,
-   "added": 2.006004067088982,
+   "worst_rank": 3,
+   "added": 1.0835875208746522,
    "shares": {
-    "core:host": 1488600,
-    "proj:recompute": 786000,
-    "ffn:recompute": 1062100,
-    "moe:gpu": 474072.0,
-    "core:recompute": 4761600,
-    "proj:host": 2538000,
+    "core:host": 1042100,
+    "proj:recompute": 393000,
+    "ffn:recompute": 503100,
+    "moe:gpu": 434566.0,
+    "core:recompute": 2380800,
+    "proj:host": 2115000,
+    "ffn:gpu": 670800,
     "ffn:host": 55900,
-    "ffn:gpu": 223600
+    "core:gpu": 2232100,
+    "proj:gpu": 534000
    },
-   "policy": "core[KDA] gpu:7 host:6 recompute:57; core[MLA] host:23; proj[KDA] gpu:1 host:69; proj[MLA] gpu:3 recompute:20; ffn[KDA] gpu:16 host:5 recompute:49; ffn[MLA] gpu:15 recompute:8; moe[KDA] gpu:63 host:6; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:7 host:6 recompute:57; core[MLA] gpu:1 host:22; proj[KDA] gpu:1 host:69; proj[MLA] gpu:3 recompute:20; ffn[KDA] gpu:14 host:6 recompute:50; ffn[MLA] gpu:14 recompute:9; moe[KDA] gpu:62 host:7; moe[MLA] gpu:23",
    "offload": true,
    "detail": {
     "compute": 16.308894845939246,
@@ -5074,23 +5088,23 @@
     "exposed_ep": 3.5239640432640003,
     "exposed_tp": 0.0,
     "exposed_cp": 0.0,
-    "exposed_offload": 1.3977518080000002,
+    "exposed_offload": 1.4814880914285715,
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 4.941197876456925,
-    "offload": 0.33457407022437297,
+    "offload": 0.33915525590117457,
     "pp_overhead": 0.2496,
     "weight_prep": 0.11221571288421599,
     "penalty_hop": 0.09869748079191923,
-    "bubble": 0.9910958130566314,
-    "hops": 0.06464252415782568,
+    "bubble": 0.9335470572674254,
+    "hops": 0.06524472888889221,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 36.08926269810915,
-   "tok_s_gpu": 1815.9417815824115
+   "step": 36.12063361615639,
+   "tok_s_gpu": 1814.3646287169895
   },
   {
    "ctx": "8K",
@@ -5101,13 +5115,13 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
-    256808985561.376,
+    254977254361.376,
     256271023469.472,
-    256856963843.712,
+    255483165443.712,
     256517545352.008
    ],
    "hosts": [
@@ -5116,17 +5130,18 @@
     0.0,
     0.0
    ],
-   "worst_rank": 2,
-   "added": 3.2844203393313496,
+   "worst_rank": 3,
+   "added": 2.594463115628905,
    "shares": {
-    "core:recompute": 5655000,
-    "proj:recompute": 3304000,
-    "ffn:recompute": 1006200,
-    "moe:gpu": 474072.0,
-    "core:gpu": 297800,
-    "ffn:gpu": 335400
+    "core:recompute": 4910700,
+    "proj:recompute": 2508000,
+    "ffn:gpu": 447200,
+    "moe:gpu": 434566.0,
+    "ffn:recompute": 782600,
+    "core:gpu": 1041700,
+    "proj:gpu": 554000
    },
-   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:3 recompute:20; proj[KDA] gpu:3 recompute:67; proj[MLA] gpu:1 recompute:22; ffn[KDA] gpu:8 recompute:62; ffn[MLA] gpu:13 recompute:10; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:3 recompute:20; proj[KDA] gpu:3 recompute:67; proj[MLA] gpu:1 recompute:22; ffn[KDA] gpu:7 recompute:63; ffn[MLA] gpu:12 recompute:11; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 16.296997215095285,
@@ -5144,14 +5159,14 @@
     "pp_overhead": 0.4992,
     "weight_prep": 0.11221571288421599,
     "penalty_hop": 0.1442501642343435,
-    "bubble": 0.4379474967780439,
-    "hops": 0.08660349772684839,
+    "bubble": 0.43876447246463357,
+    "hops": 0.08767178628406214,
     "zero1": 0.4988209662725355,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 35.96315474511567,
-   "tok_s_gpu": 1822.30954054165
+   "step": 35.96504000935948,
+   "tok_s_gpu": 1822.2140162486967
   },
   {
    "ctx": "8K",
@@ -5162,9 +5177,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     252465412302.96,
     252073343065.296,
@@ -5231,16 +5246,16 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     251912888927.52,
     254487752392.736,
     256453509609.856,
     255194132168.736,
     255590302185.856,
-    257357049544.736,
+    248771833544.736,
     255376720361.856,
     244213440932.272
    ],
@@ -5254,17 +5269,18 @@
     0.0,
     0.0
    ],
-   "worst_rank": 5,
-   "added": 1.7549993279998373,
+   "worst_rank": 2,
+   "added": 2.344693172001837,
    "shares": {
-    "core:recompute": 2976000,
-    "proj:recompute": 705000,
-    "ffn:gpu": 670800,
+    "core:recompute": 2678600,
+    "proj:recompute": 1088000,
+    "ffn:recompute": 279500,
     "moe:gpu": 237036.0,
+    "ffn:gpu": 391300,
     "core:gpu": 297800,
-    "proj:gpu": 967000
+    "proj:gpu": 564000
    },
-   "policy": "core[KDA] gpu:6 recompute:64; core[MLA] gpu:19 recompute:4; proj[KDA] gpu:36 recompute:34; proj[MLA] gpu:6 recompute:17; ffn[KDA] gpu:49 recompute:21; ffn[MLA] gpu:21 recompute:2; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:6 recompute:64; core[MLA] gpu:19 recompute:4; proj[KDA] gpu:36 recompute:34; proj[MLA] gpu:5 recompute:18; ffn[KDA] gpu:49 recompute:21; ffn[MLA] gpu:21 recompute:2; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 16.296997215095285,
@@ -5282,14 +5298,14 @@
     "pp_overhead": 0.4992,
     "weight_prep": 0.056107856442108,
     "penalty_hop": 0.19739496158383843,
-    "bubble": 1.1499260556232471,
-    "hops": 0.1464124344255069,
+    "bubble": 1.1511647068573154,
+    "hops": 0.1464111765944054,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 35.272320283416065,
-   "tok_s_gpu": 1858.0008197196191
+   "step": 35.27355767681903,
+   "tok_s_gpu": 1857.9356412089032
   },
   {
    "ctx": "8K",
@@ -5300,9 +5316,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     256036020831.52,
     252628795881.856,
@@ -5369,9 +5385,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     256651037982.88,
     255940565896.8,
@@ -5454,9 +5470,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 256806569902.08002,
    "peaks": [
     241877888286.88,
     250661427567.36,
@@ -5539,7 +5555,7 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 29453000376.32,
    "error": "64 chunks leave a chunk without layers"
   },
   {
@@ -5551,9 +5567,9 @@
    "tp": 1,
    "rows": 2,
    "microbatches": 32,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 31332310712.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 254927259566.08002,
    "peaks": [
     254866176361.76,
     254509756104.736,
@@ -5561,7 +5577,7 @@
     252283629256.736,
     253992681961.856,
     252457758408.736,
-    255420187113.856,
+    248981275113.856,
     253235372452.272
    ],
    "hosts": [
@@ -5574,18 +5590,17 @@
     0.0,
     0.0
    ],
-   "worst_rank": 6,
-   "added": 2.299430480897884,
+   "worst_rank": 0,
+   "added": 3.2761161394974265,
    "shares": {
     "core:recompute": 2678600,
-    "proj:recompute": 957000,
-    "ffn:recompute": 335400,
-    "moe:gpu": 237036.0,
-    "core:gpu": 297800,
-    "ffn:gpu": 335400,
-    "proj:gpu": 695000
+    "proj:recompute": 1521000,
+    "ffn:recompute": 720188,
+    "moe:gpu": 197530.0,
+    "ffn:gpu": 55900,
+    "core:gpu": 148900
    },
-   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:11 recompute:12; proj[KDA] gpu:8 recompute:62; proj[MLA] gpu:2 recompute:21; ffn[KDA] gpu:16 recompute:54; ffn[MLA] gpu:10 recompute:13; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:11 recompute:12; proj[KDA] gpu:8 recompute:62; proj[MLA] gpu:1 recompute:22; ffn[KDA] gpu:16 recompute:54; ffn[MLA] gpu:10 recompute:13; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 16.226430771834508,
@@ -5603,14 +5618,14 @@
     "pp_overhead": 0.2496,
     "weight_prep": 0.05545124227334587,
     "penalty_hop": 0.19739496158383843,
-    "bubble": 2.5436995044177664,
-    "hops": 0.30795512035556527,
+    "bubble": 2.54607844551289,
+    "hops": 0.30795512035555817,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 37.298952665854834,
-   "tok_s_gpu": 1757.0466545564602
+   "step": 37.30133160694995,
+   "tok_s_gpu": 1756.9345966134192
   },
   {
    "ctx": "8K",
@@ -5621,42 +5636,42 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 28921367101.440002,
    "fits": true,
-   "budget": 257204116520.96002,
+   "budget": 257338203176.96002,
    "peaks": [
     256385378010.4,
-    257059503816.736,
+    257239727816.736,
     256477540841.856,
     256739868360.736,
     256836669929.856,
     256982306504.736,
-    252779422185.856,
+    257219486185.856,
     230254870948.272
    ],
    "hosts": [
     72113336320.0,
-    72213483520.0,
+    72033259520.0,
     54899847168.0,
     52995723264.0,
     47574765568.0,
     35653828608.0,
-    4440064000.0,
+    0.0,
     0.0
    ],
    "worst_rank": 1,
-   "added": 0.9550165962328796,
+   "added": 0.9540340646834483,
    "shares": {
     "core:recompute": 1190400,
-    "proj:host": 987000,
+    "proj:host": 846000,
     "ffn:gpu": 670800,
     "moe:host": 98765.0,
-    "core:host": 433100,
-    "proj:gpu": 685000,
+    "core:host": 568600,
+    "proj:gpu": 826000,
     "moe:gpu": 138271.0,
-    "core:gpu": 1623500
+    "core:gpu": 1488000
    },
-   "policy": "core[KDA] gpu:55 host:2 recompute:13; core[MLA] gpu:7 host:16; proj[KDA] gpu:30 host:40; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:53 host:16; moe[MLA] gpu:16 host:7",
+   "policy": "core[KDA] gpu:55 host:2 recompute:13; core[MLA] gpu:7 host:16; proj[KDA] gpu:31 host:39; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:53 host:16; moe[MLA] gpu:16 host:7",
    "offload": true,
    "detail": {
     "compute": 18.691082738277455,
@@ -5670,18 +5685,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 4.330439159576738,
-    "offload": 0.27133323305943713,
+    "offload": 0.27035070151000584,
     "pp_overhead": 0.9984,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.19739496158383843,
-    "bubble": 0.4713077470677405,
-    "hops": 0.06030058287711171,
+    "bubble": 0.4713385551510214,
+    "hops": 0.060181756058248936,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 38.17819801760647,
-   "tok_s_gpu": 1716.5818033050448
+   "step": 38.17712746732146,
+   "tok_s_gpu": 1716.6299391198816
   },
   {
    "ctx": "8K",
@@ -5692,9 +5707,9 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 28513345208.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 257746225070.08002,
    "peaks": [
     250369313585.184,
     255199385820.768,
@@ -5760,9 +5775,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 1,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 42608172728.32,
    "fits": false,
-   "budget": 257612138414.08002,
+   "budget": 243651397550.08002,
    "peaks": [
     364625715330.84
    ],
@@ -5791,28 +5806,28 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 2,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 35498953277.44,
    "fits": true,
-   "budget": 257204116520.96002,
+   "budget": 250760617000.96002,
    "peaks": [
-    256776438873.88
+    250303775833.88
    ],
    "hosts": [
-    171482742784.0
+    170546561024.0
    ],
    "worst_rank": 0,
-   "added": 3.7855585137515866,
+   "added": 3.813588220423863,
    "shares": {
     "core:recompute": 20832000,
-    "proj:recompute": 12178000,
-    "ffn:recompute": 4856788,
-    "moe:gpu": 908638.0,
-    "moe:host": 908638.0,
-    "ffn:host": 503100,
+    "proj:recompute": 12460000,
+    "ffn:recompute": 4800888,
+    "moe:gpu": 711108.0,
+    "moe:host": 1106168.0,
+    "ffn:host": 559000,
     "core:host": 3116500,
-    "proj:host": 705000
+    "proj:host": 423000
    },
-   "policy": "core[KDA] recompute:70; core[MLA] host:23; proj[KDA] host:5 recompute:65; proj[MLA] recompute:23; ffn[KDA] host:9 recompute:61; ffn[MLA] recompute:23; moe[KDA] gpu:46 host:23; moe[MLA] host:23",
+   "policy": "core[KDA] recompute:70; core[MLA] host:23; proj[KDA] host:3 recompute:67; proj[MLA] recompute:23; ffn[KDA] host:9 recompute:61; ffn[MLA] host:1 recompute:22; moe[KDA] gpu:36 host:33; moe[MLA] host:23",
    "offload": true,
    "detail": {
     "compute": 26.005237687093413,
@@ -5825,8 +5840,8 @@
     "penalty_fsdp": 1.2683477017598987,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 7.076077358540597,
-    "offload": 0.11685957819733017,
+    "recompute": 7.10474504081213,
+    "offload": 0.11622160259807447,
     "pp_overhead": 0.0,
     "weight_prep": 1.022227108879259,
     "penalty_hop": 0.0,
@@ -5836,8 +5851,8 @@
     "optimizer": 0.82
    },
    "M": 2,
-   "step": 47.4873129984414,
-   "tok_s_gpu": 1380.0738736712894
+   "step": 47.515342705113675,
+   "tok_s_gpu": 1379.2597563007141
   },
   {
    "ctx": "64K",
@@ -5848,29 +5863,29 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 4,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": true,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
-    256258053701.4
+    253390755397.4
    ],
    "hosts": [
-    170822811648.0
+    171379965952.0
    ],
    "worst_rank": 0,
-   "added": 2.456386491777177,
+   "added": 2.475477370141502,
    "shares": {
     "core:recompute": 20534400,
-    "proj:recompute": 7102000,
+    "proj:recompute": 7243000,
     "ffn:gpu": 3850588,
-    "moe:gpu": 849379.0,
-    "moe:host": 967897.0,
+    "moe:gpu": 809873.0,
+    "moe:host": 1007403.0,
     "ffn:host": 1509300,
-    "core:host": 2168000,
-    "proj:host": 5781000,
-    "core:gpu": 1246100
+    "core:host": 2303500,
+    "proj:host": 5640000,
+    "core:gpu": 1110600
    },
-   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:7 host:16; proj[KDA] host:41 recompute:29; proj[MLA] recompute:23; ffn[KDA] gpu:48 host:22; ffn[MLA] gpu:18 host:5; moe[KDA] gpu:43 host:26; moe[MLA] host:23",
+   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:6 host:17; proj[KDA] host:40 recompute:30; proj[MLA] recompute:23; ffn[KDA] gpu:48 host:22; ffn[MLA] gpu:18 host:5; moe[KDA] gpu:41 host:28; moe[MLA] host:23",
    "offload": true,
    "detail": {
     "compute": 26.53074918287341,
@@ -5883,8 +5898,8 @@
     "penalty_fsdp": 2.5366954035197975,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 5.630945199011556,
-    "offload": 0.23281971575194307,
+    "recompute": 5.649276714469746,
+    "offload": 0.23357907865807853,
     "pp_overhead": 0.0,
     "weight_prep": 2.0444329022519203,
     "penalty_hop": 0.0,
@@ -5894,8 +5909,8 @@
     "optimizer": 0.82
    },
    "M": 4,
-   "step": 49.20354370557497,
-   "tok_s_gpu": 1331.9365855466726
+   "step": 49.222634583939296,
+   "tok_s_gpu": 1331.419997201522
   },
   {
    "ctx": "64K",
@@ -5906,29 +5921,29 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 8,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
-    254638833467.16
+    253829750587.16
    ],
    "hosts": [
-    150183591936.0
+    150992674816.0
    ],
    "worst_rank": 0,
-   "added": 1.123931928170144,
+   "added": 1.12658721898313,
    "shares": {
     "core:recompute": 9820800,
     "proj:host": 6617000,
     "ffn:gpu": 5303988,
-    "moe:gpu": 118518.0,
+    "moe:gpu": 19753.0,
+    "moe:host": 1797523.0,
     "core:host": 9961300,
     "proj:gpu": 6266000,
-    "moe:host": 1698758.0,
     "core:gpu": 4166400,
     "ffn:host": 55900
    },
-   "policy": "core[KDA] gpu:14 host:23 recompute:33; core[MLA] host:23; proj[KDA] gpu:24 host:46; proj[MLA] gpu:22 host:1; ffn[KDA] gpu:70; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:5 host:64; moe[MLA] gpu:1 host:22",
+   "policy": "core[KDA] gpu:14 host:23 recompute:33; core[MLA] host:23; proj[KDA] gpu:24 host:46; proj[MLA] gpu:22 host:1; ffn[KDA] gpu:70; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:1 host:68; moe[MLA] host:23",
    "offload": true,
    "detail": {
     "compute": 26.815889431700022,
@@ -5937,12 +5952,12 @@
     "exposed_ep": 3.377132208128001,
     "exposed_tp": 0.0,
     "exposed_cp": 0.6982894323498279,
-    "exposed_offload": 0.0,
-    "penalty_fsdp": 4.699179615829066,
-    "penalty_fsdp_comm": 2.2395481149094842,
+    "exposed_offload": 0.0004498424384500599,
+    "penalty_fsdp": 4.699412031824068,
+    "penalty_fsdp_comm": 2.2379923832293955,
     "penalty_tpcp": 0.0,
     "recompute": 4.129792339299137,
-    "offload": 0.40937976430450246,
+    "offload": 0.4115852126790383,
     "pp_overhead": 0.0,
     "weight_prep": 4.088803184700163,
     "penalty_hop": 0.0,
@@ -5952,8 +5967,8 @@
     "optimizer": 0.82
    },
    "M": 8,
-   "step": 55.002917093985644,
-   "tok_s_gpu": 1191.5004414768778
+   "step": 55.00424906911355,
+   "tok_s_gpu": 1191.4715882704475
   },
   {
    "ctx": "64K",
@@ -5964,29 +5979,28 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 2,
-   "non_pytorch": 28647431864.32,
+   "non_pytorch": 35090931384.32,
    "fits": true,
-   "budget": 257612138414.08002,
+   "budget": 251168638894.08002,
    "peaks": [
-    257065039508.568
+    250891351700.568
    ],
    "hosts": [
-    171662770176.0
+    171384438784.0
    ],
    "worst_rank": 0,
-   "added": 3.2607846999513197,
+   "added": 3.273086276708473,
    "shares": {
     "core:recompute": 20832000,
-    "proj:recompute": 12460000,
-    "ffn:recompute": 4689088,
-    "moe:gpu": 948144.0,
-    "ffn:host": 670800,
-    "moe:host": 869132.0,
-    "core:host": 3275800,
-    "proj:host": 423000,
-    "core:gpu": 148900
+    "proj:recompute": 12601000,
+    "ffn:recompute": 4744988,
+    "moe:gpu": 908638.0,
+    "ffn:host": 614900,
+    "moe:host": 908638.0,
+    "core:host": 3424700,
+    "proj:host": 282000
    },
-   "policy": "core[KDA] recompute:70; core[MLA] gpu:1 host:22; proj[KDA] host:3 recompute:67; proj[MLA] recompute:23; ffn[KDA] host:9 recompute:61; ffn[MLA] host:3 recompute:20; moe[KDA] gpu:34 host:35; moe[MLA] gpu:14 host:9",
+   "policy": "core[KDA] recompute:70; core[MLA] host:23; proj[KDA] host:2 recompute:68; proj[MLA] recompute:23; ffn[KDA] host:9 recompute:61; ffn[MLA] host:2 recompute:21; moe[KDA] gpu:29 host:40; moe[MLA] gpu:17 host:6",
    "offload": true,
    "detail": {
     "compute": 23.288957830603668,
@@ -5995,12 +6009,12 @@
     "exposed_ep": 3.377132208128001,
     "exposed_tp": 0.4507675508439331,
     "exposed_cp": 0.0,
-    "exposed_offload": 0.05797558588987385,
+    "exposed_offload": 0.04519890316310199,
     "penalty_fsdp": 1.0529779849435015,
     "penalty_fsdp_comm": 0.0,
-    "penalty_tpcp": 0.47943602140273295,
-    "recompute": 6.255498325559501,
-    "offload": 0.10855297958919084,
+    "penalty_tpcp": 0.48117942511692474,
+    "recompute": 6.280752591185492,
+    "offload": 0.10837697344712623,
     "pp_overhead": 0.0,
     "weight_prep": 0.6903247636407784,
     "penalty_hop": 0.0,
@@ -6010,8 +6024,8 @@
     "optimizer": 0.82
    },
    "M": 2,
-   "step": 43.904304531905154,
-   "tok_s_gpu": 1492.7010164202725
+   "step": 43.9183495123765,
+   "tok_s_gpu": 1492.2236542958312
   },
   {
    "ctx": "64K",
@@ -6022,30 +6036,29 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 4,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 31740332605.440002,
    "fits": true,
-   "budget": 257204116520.96002,
+   "budget": 254519237672.96002,
    "peaks": [
-    257068435584.088
+    254434658432.088
    ],
    "hosts": [
-    171057774592.0
+    171381407744.0
    ],
    "worst_rank": 0,
-   "added": 2.4466614623509493,
+   "added": 2.465745054535279,
    "shares": {
     "core:recompute": 20534400,
     "proj:host": 6063000,
     "ffn:gpu": 4465488,
-    "moe:gpu": 908638.0,
+    "moe:gpu": 888885.0,
     "ffn:host": 894400,
-    "moe:host": 908638.0,
+    "moe:host": 928391.0,
     "core:host": 2574500,
-    "proj:recompute": 6679000,
-    "core:gpu": 839600,
-    "proj:gpu": 141000
+    "proj:recompute": 6820000,
+    "core:gpu": 839600
    },
-   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:4 host:19; proj[KDA] gpu:1 host:43 recompute:26; proj[MLA] recompute:23; ffn[KDA] gpu:54 host:16; ffn[MLA] gpu:23; moe[KDA] gpu:46 host:23; moe[MLA] host:23",
+   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:4 host:19; proj[KDA] host:43 recompute:27; proj[MLA] recompute:23; ffn[KDA] gpu:54 host:16; ffn[MLA] gpu:23; moe[KDA] gpu:45 host:24; moe[MLA] host:23",
    "offload": true,
    "detail": {
     "compute": 26.326536964092842,
@@ -6058,8 +6071,8 @@
     "penalty_fsdp": 2.105955969887003,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.4028407409347385,
-    "recompute": 5.620899931291005,
-    "offload": 0.23313995404627033,
+    "recompute": 5.639542433800427,
+    "offload": 0.2335810437211775,
     "pp_overhead": 0.0,
     "weight_prep": 1.4878365377769622,
     "penalty_hop": 0.0,
@@ -6069,8 +6082,8 @@
     "optimizer": 0.82
    },
    "M": 4,
-   "step": 48.962302880914756,
-   "tok_s_gpu": 1338.4991339029843
+   "step": 48.981386473099086,
+   "tok_s_gpu": 1337.977642506972
   },
   {
    "ctx": "64K",
@@ -6081,20 +6094,20 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": false,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
     265585302552.496,
-    256289381432.592,
-    256115121208.592,
-    256249560147.128
+    253376683064.592,
+    253636123704.592,
+    253615782995.128
    ],
    "hosts": [
     163827744768.0,
-    169513156608.0,
-    162470723584.0,
-    72590966784.0
+    169678258176.0,
+    163117989888.0,
+    72914599936.0
    ],
    "worst_rank": 0,
    "added": 3.387356697765183,
@@ -6108,7 +6121,7 @@
     "core:host": 677500,
     "proj:host": 1128000
    },
-   "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] host:23; proj[KDA] gpu:2 host:45 recompute:23; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:16 host:15 recompute:39; ffn[MLA] gpu:11 host:2 recompute:10; moe[KDA] gpu:13 host:56; moe[MLA] gpu:2 host:21",
+   "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] host:23; proj[KDA] gpu:1 host:45 recompute:24; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:15 host:15 recompute:40; ffn[MLA] gpu:11 host:1 recompute:11; moe[KDA] gpu:9 host:60; moe[MLA] gpu:1 host:22",
    "offload": true
   },
   {
@@ -6120,35 +6133,35 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
-    254313047310.256,
-    254391721016.592,
-    254551612472.592,
-    254740995155.128
+    253665781006.256,
+    253906271288.592,
+    253904346168.592,
+    253931912275.128
    ],
    "hosts": [
-    153719930880.0,
-    119590895616.0,
-    78432731136.0,
-    33711579136.0
+    154367197184.0,
+    120076345344.0,
+    79079997440.0,
+    34520662016.0
    ],
    "worst_rank": 3,
-   "added": 0.5407972332871096,
+   "added": 0.549619026785253,
    "shares": {
     "core:host": 2301000,
     "proj:gpu": 1501000,
     "ffn:gpu": 1173900,
-    "moe:gpu": 217283.0,
+    "moe:gpu": 118518.0,
     "core:recompute": 595200,
     "proj:host": 1541000,
-    "moe:host": 217283.0,
+    "moe:host": 316048.0,
     "core:gpu": 2678400,
     "ffn:host": 55900
    },
-   "policy": "core[KDA] gpu:9 host:23 recompute:38; core[MLA] host:23; proj[KDA] gpu:10 host:49 recompute:11; proj[MLA] gpu:5 host:1 recompute:17; ffn[KDA] gpu:51 recompute:19; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:13 host:56; moe[MLA] gpu:8 host:15",
+   "policy": "core[KDA] gpu:9 host:23 recompute:38; core[MLA] host:23; proj[KDA] gpu:10 host:49 recompute:11; proj[MLA] gpu:5 host:1 recompute:17; ffn[KDA] gpu:51 recompute:19; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:8 host:61; moe[MLA] gpu:4 host:19",
    "offload": true,
    "detail": {
     "compute": 27.145886792661468,
@@ -6162,18 +6175,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 5.355215455813604,
-    "offload": 0.43465105634269957,
+    "offload": 0.4364154150423283,
     "pp_overhead": 0.1248,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.06073691125656568,
-    "bubble": 3.995305948703887,
-    "hops": 0.07946795359244874,
+    "bubble": 3.9960227194256035,
+    "hops": 0.08023986052355525,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 50.91705213716731,
-   "tok_s_gpu": 1287.1130053532984
+   "step": 50.92030517351976,
+   "tok_s_gpu": 1287.0307783245746
   },
   {
    "ctx": "64K",
@@ -6184,33 +6197,34 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
     251396188553.136,
     251438509112.592,
-    251365358648.592,
+    251527175224.592,
     242362047571.128
    ],
    "hosts": [
     74226188288.0,
     57334665216.0,
-    35623354368.0,
+    35461537792.0,
     0.0
    ],
-   "worst_rank": 1,
-   "added": 1.4561123141874908,
+   "worst_rank": 2,
+   "added": 0.9929397348292925,
    "shares": {
-    "core:host": 2598600,
+    "core:host": 2301000,
     "proj:gpu": 1632000,
     "ffn:gpu": 1341600,
-    "moe:host": 375307.0,
-    "core:recompute": 3571200,
+    "moe:host": 335801.0,
+    "core:recompute": 2083200,
     "proj:host": 1692000,
-    "moe:gpu": 98765.0
+    "moe:gpu": 138271.0,
+    "core:gpu": 1785600
    },
-   "policy": "core[KDA] gpu:22 host:17 recompute:31; core[MLA] gpu:6 host:17; proj[KDA] gpu:32 host:36 recompute:2; proj[MLA] gpu:18 recompute:5; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:30 host:39; moe[MLA] gpu:6 host:17",
+   "policy": "core[KDA] gpu:22 host:17 recompute:31; core[MLA] gpu:6 host:17; proj[KDA] gpu:32 host:36 recompute:2; proj[MLA] gpu:18 recompute:5; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:31 host:38; moe[MLA] gpu:6 host:17",
    "offload": true,
    "detail": {
     "compute": 27.29575330677937,
@@ -6228,14 +6242,14 @@
     "pp_overhead": 0.2496,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.06073691125656568,
-    "bubble": 1.9819746313106208,
+    "bubble": 1.981919495101259,
     "hops": 0.03523215359998488,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 48.716316978230985,
-   "tok_s_gpu": 1345.2576891082497
+   "step": 48.71626184202162,
+   "tok_s_gpu": 1345.2592116472701
   },
   {
    "ctx": "64K",
@@ -6246,20 +6260,20 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": false,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
     280380808216.496,
     267045854264.592,
     257285807160.592,
-    256249855059.128
+    253392190547.128
    ],
    "hosts": [
     161011646464.0,
     160519733248.0,
     150714466304.0,
-    167947321344.0
+    169889120256.0
    ],
    "worst_rank": 0,
    "added": 3.8062889883703526,
@@ -6273,7 +6287,7 @@
     "core:host": 677500,
     "proj:host": 423000
    },
-   "policy": "core[KDA] gpu:1 host:2 recompute:67; core[MLA] host:23; proj[KDA] host:25 recompute:45; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:6 host:25 recompute:39; ffn[MLA] gpu:2 host:4 recompute:17; moe[KDA] gpu:12 host:57; moe[MLA] gpu:2 host:21",
+   "policy": "core[KDA] gpu:1 host:2 recompute:67; core[MLA] host:23; proj[KDA] host:25 recompute:45; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:5 host:25 recompute:40; ffn[MLA] gpu:2 host:4 recompute:17; moe[KDA] gpu:8 host:61; moe[MLA] host:23",
    "offload": true
   },
   {
@@ -6285,37 +6299,35 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
-    254280197390.256,
-    254384831544.592,
-    254603508792.592,
-    254621441107.128
+    253632931086.256,
+    253847632952.592,
+    253742677048.592,
+    253812358227.128
    ],
    "hosts": [
-    170218807296.0,
-    166583066624.0,
-    145397194752.0,
-    89957048320.0
+    170866073600.0,
+    165288534016.0,
+    144426295296.0,
+    90766131200.0
    ],
-   "worst_rank": 3,
-   "added": 1.2506552018537223,
+   "worst_rank": 1,
+   "added": 2.4936156292320972,
    "shares": {
     "core:host": 1705800,
-    "proj:recompute": 393000,
-    "ffn:gpu": 950300,
-    "moe:host": 237036.0,
-    "core:recompute": 2380800,
-    "proj:host": 1964000,
-    "ffn:recompute": 111800,
-    "ffn:host": 167700,
-    "moe:gpu": 197530.0,
-    "proj:gpu": 685000,
-    "core:gpu": 1488000
+    "proj:recompute": 1068000,
+    "ffn:recompute": 670800,
+    "moe:host": 395060.0,
+    "core:recompute": 4464000,
+    "proj:host": 2256000,
+    "ffn:host": 111800,
+    "moe:gpu": 79012.0,
+    "ffn:gpu": 559000
    },
-   "policy": "core[KDA] gpu:5 host:16 recompute:49; core[MLA] host:23; proj[KDA] gpu:5 host:55 recompute:10; proj[MLA] gpu:2 host:1 recompute:20; ffn[KDA] gpu:30 host:5 recompute:35; ffn[MLA] gpu:15 host:1 recompute:7; moe[KDA] gpu:19 host:50; moe[MLA] gpu:6 host:17",
+   "policy": "core[KDA] gpu:5 host:16 recompute:49; core[MLA] host:23; proj[KDA] gpu:5 host:55 recompute:10; proj[MLA] gpu:2 host:1 recompute:20; ffn[KDA] gpu:29 host:5 recompute:36; ffn[MLA] gpu:14 host:1 recompute:8; moe[KDA] gpu:15 host:54; moe[MLA] gpu:8 host:15",
    "offload": true,
    "detail": {
     "compute": 27.145886792661454,
@@ -6328,19 +6340,19 @@
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 5.332526250440807,
-    "offload": 0.4522383710775191,
+    "recompute": 5.366189448659304,
+    "offload": 0.4487096536782617,
     "pp_overhead": 0.2496,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.11388170860606066,
-    "bubble": 1.658893347735713,
-    "hops": 0.044385668603055706,
+    "bubble": 1.6593022163623203,
+    "hops": 0.044584916002307295,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 49.45914420363553,
-   "tok_s_gpu": 1325.0532546655493
+   "step": 49.48988680048063,
+   "tok_s_gpu": 1324.230145528713
   },
   {
    "ctx": "64K",
@@ -6351,34 +6363,34 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
     251425769865.136,
     251382107192.592,
-    251427982392.592,
-    251247909971.128
+    251581361208.592,
+    251571543123.128
    ],
    "hosts": [
     106105384960.0,
     81675055104.0,
-    66283630592.0,
-    29885677568.0
+    67739979776.0,
+    29562044416.0
    ],
    "worst_rank": 2,
-   "added": 1.6213736559433574,
+   "added": 1.5893212036774413,
    "shares": {
     "core:host": 2598600,
-    "proj:recompute": 524000,
+    "proj:recompute": 393000,
     "ffn:gpu": 1341600,
-    "moe:host": 316048.0,
+    "moe:host": 434566.0,
     "core:recompute": 3571200,
     "proj:host": 1692000,
-    "proj:gpu": 1108000,
-    "moe:gpu": 158024.0
+    "proj:gpu": 1239000,
+    "moe:gpu": 39506.0
    },
-   "policy": "core[KDA] gpu:9 host:16 recompute:45; core[MLA] gpu:3 host:20; proj[KDA] gpu:21 host:47 recompute:2; proj[MLA] gpu:8 recompute:15; ffn[KDA] gpu:59 host:5 recompute:6; ffn[MLA] gpu:23; moe[KDA] gpu:29 host:40; moe[MLA] gpu:3 host:20",
+   "policy": "core[KDA] gpu:9 host:16 recompute:45; core[MLA] gpu:3 host:20; proj[KDA] gpu:21 host:47 recompute:2; proj[MLA] gpu:9 recompute:14; ffn[KDA] gpu:59 host:5 recompute:6; ffn[MLA] gpu:23; moe[KDA] gpu:24 host:45; moe[MLA] gpu:3 host:20",
    "offload": true,
    "detail": {
     "compute": 27.29575330677937,
@@ -6396,14 +6408,14 @@
     "pp_overhead": 0.4992,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.09869748079191923,
-    "bubble": 0.6566272532952411,
-    "hops": 0.024256652840698223,
+    "bubble": 0.6561264662090451,
+    "hops": 0.024229052255556383,
     "zero1": 0.5027695931049991,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 48.54722320188978,
-   "tok_s_gpu": 1349.9433268811326
+   "step": 48.54669481421844,
+   "tok_s_gpu": 1349.9580198157116
   },
   {
    "ctx": "64K",
@@ -6414,20 +6426,20 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": false,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
     273505090275.616,
     269986921837.472,
     259522870019.712,
-    256045866376.008
+    254918499720.008
    ],
    "hosts": [
     168399552512.0,
     122401669120.0,
     147068928000.0,
-    170825809920.0
+    167987527680.0
    ],
    "worst_rank": 0,
    "added": 3.354157432633013,
@@ -6441,7 +6453,7 @@
     "core:host": 948500,
     "ffn:host": 167700
    },
-   "policy": "core[KDA] recompute:70; core[MLA] host:23; proj[KDA] host:27 recompute:43; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:1 host:19 recompute:50; ffn[MLA] host:2 recompute:21; moe[KDA] gpu:18 host:51; moe[MLA] gpu:1 host:22",
+   "policy": "core[KDA] recompute:70; core[MLA] host:23; proj[KDA] host:26 recompute:44; proj[MLA] host:1 recompute:22; ffn[KDA] host:19 recompute:51; ffn[MLA] host:2 recompute:21; moe[KDA] gpu:16 host:53; moe[MLA] host:23",
    "offload": true
   },
   {
@@ -6453,37 +6465,37 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
-    254692230105.376,
-    254154268013.472,
-    254461975299.712,
-    254737972616.008
+    253507765209.376,
+    253507001709.472,
+    253491075843.712,
+    253744717192.008
    ],
    "hosts": [
-    169429344256.0,
-    169784057856.0,
-    166117023744.0,
-    138466369536.0
+    168782077952.0,
+    170431324160.0,
+    167087923200.0,
+    139459624960.0
    ],
    "worst_rank": 3,
-   "added": 1.7509849118464802,
+   "added": 1.7618148211895612,
    "shares": {
     "core:recompute": 2976000,
-    "proj:host": 1964000,
+    "proj:host": 2105000,
     "ffn:recompute": 335400,
-    "moe:host": 316048.0,
+    "moe:host": 296295.0,
     "ffn:host": 55900,
     "core:host": 2327600,
     "proj:recompute": 675000,
     "ffn:gpu": 838500,
-    "moe:gpu": 118518.0,
+    "moe:gpu": 138271.0,
     "core:gpu": 595200,
-    "proj:gpu": 423000
+    "proj:gpu": 282000
    },
-   "policy": "core[KDA] gpu:2 host:24 recompute:44; core[MLA] host:23; proj[KDA] gpu:5 host:53 recompute:12; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:25 host:2 recompute:43; ffn[MLA] gpu:20 recompute:3; moe[KDA] gpu:18 host:51; moe[MLA] gpu:3 host:20",
+   "policy": "core[KDA] gpu:2 host:24 recompute:44; core[MLA] host:23; proj[KDA] gpu:4 host:54 recompute:12; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:24 host:2 recompute:44; ffn[MLA] gpu:20 recompute:3; moe[KDA] gpu:18 host:51; moe[MLA] gpu:2 host:21",
    "offload": true,
    "detail": {
     "compute": 29.41470968412867,
@@ -6497,18 +6509,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 5.240318275267034,
-    "offload": 0.47977497892397936,
+    "offload": 0.4833036963232367,
     "pp_overhead": 0.4992,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.1518422781414142,
-    "bubble": 0.7663984188422646,
+    "bubble": 0.7666035752463998,
     "hops": 0.018268524088888682,
     "zero1": 0.4988209662725355,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 52.20496654311268,
-   "tok_s_gpu": 1255.3594866472731
+   "step": 52.20870041691607,
+   "tok_s_gpu": 1255.2697055597607
   },
   {
    "ctx": "64K",
@@ -6519,12 +6531,12 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
     250727307348.256,
-    250588994925.472,
+    251504860525.472,
     251411012355.712,
     251465612680.008
    ],
@@ -6534,17 +6546,17 @@
     0.0,
     0.0
    ],
-   "worst_rank": 3,
-   "added": 2.3257659441081726,
+   "worst_rank": 1,
+   "added": 3.607901429461188,
    "shares": {
-    "core:recompute": 4464000,
-    "proj:recompute": 2095000,
-    "ffn:gpu": 1229800,
-    "moe:gpu": 434566.0,
-    "core:gpu": 1434800,
-    "proj:gpu": 967000
+    "core:recompute": 5952000,
+    "proj:recompute": 3344000,
+    "ffn:recompute": 447200,
+    "moe:gpu": 474072.0,
+    "core:gpu": 542000,
+    "ffn:gpu": 894400
    },
-   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:23; proj[KDA] gpu:9 recompute:61; proj[MLA] gpu:2 recompute:21; ffn[KDA] gpu:38 recompute:32; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:23; proj[KDA] gpu:9 recompute:61; proj[MLA] gpu:2 recompute:21; ffn[KDA] gpu:39 recompute:31; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 29.56275905563041,
@@ -6562,14 +6574,14 @@
     "pp_overhead": 0.9984,
     "weight_prep": 0.12230420977183615,
     "penalty_hop": 0.1518422781414142,
-    "bubble": 0.39426890382715385,
-    "hops": 0.009134262044447894,
+    "bubble": 0.3942693023540329,
+    "hops": 0.009134262044440788,
     "zero1": 0.4988209662725355,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 51.55157460119972,
-   "tok_s_gpu": 1271.2705772225788
+   "step": 51.55157499972659,
+   "tok_s_gpu": 1271.2705673948387
   },
   {
    "ctx": "64K",
@@ -6580,43 +6592,42 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": true,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
-    254405373913.2,
-    254710265945.296,
-    256015677529.296,
-    256342898777.296,
-    256007780441.296,
-    256129906777.296,
-    256166803545.296,
+    252256579545.2,
+    252830070873.296,
+    252846848089.296,
+    253106567257.296,
+    253418715225.296,
+    253217208409.296,
+    253577738329.296,
     216295156532.832
    ],
    "hosts": [
-    171417534464.0,
-    169993994240.0,
-    169336799232.0,
-    168953282560.0,
-    152245174272.0,
-    92759949312.0,
-    63781765120.0,
+    166239404032.0,
+    165463130112.0,
+    159627804672.0,
+    147810222080.0,
+    154834239488.0,
+    95672647680.0,
+    66370830336.0,
     0.0
    ],
-   "worst_rank": 3,
-   "added": 1.8007784692412394,
+   "worst_rank": 6,
+   "added": 0.698648041674349,
    "shares": {
-    "core:host": 704100,
-    "proj:recompute": 131000,
-    "ffn:gpu": 559000,
-    "moe:host": 118518.0,
-    "core:recompute": 2380800,
-    "proj:host": 1128000,
-    "moe:gpu": 118518.0,
-    "ffn:host": 111800,
-    "proj:gpu": 403000
+    "core:host": 1001700,
+    "proj:gpu": 816000,
+    "ffn:gpu": 670800,
+    "moe:host": 177777.0,
+    "core:recompute": 595200,
+    "proj:host": 846000,
+    "moe:gpu": 59259.0,
+    "core:gpu": 1488000
    },
-   "policy": "core[KDA] gpu:13 host:8 recompute:49; core[MLA] gpu:4 host:19; proj[KDA] gpu:18 host:45 recompute:7; proj[MLA] gpu:14 recompute:9; ffn[KDA] gpu:58 host:8 recompute:4; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:37 host:32; moe[MLA] gpu:8 host:15",
+   "policy": "core[KDA] gpu:13 host:7 recompute:50; core[MLA] gpu:4 host:19; proj[KDA] gpu:18 host:45 recompute:7; proj[MLA] gpu:13 recompute:10; ffn[KDA] gpu:56 host:8 recompute:6; ffn[MLA] gpu:22 host:1; moe[KDA] gpu:39 host:30; moe[MLA] gpu:4 host:19",
    "offload": true,
    "detail": {
     "compute": 26.857804054700527,
@@ -6624,24 +6635,24 @@
     "exposed_fsdp": 0.0,
     "exposed_ep": 3.5239640432640003,
     "exposed_tp": 0.0,
-    "exposed_cp": 0.5720535815109509,
-    "exposed_offload": 0.8915891931428571,
+    "exposed_cp": 0.5741136114682106,
+    "exposed_offload": 0.0,
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 4.987869097798964,
-    "offload": 0.3684346823845293,
+    "recompute": 5.831138123649604,
+    "offload": 0.2577312449312107,
     "pp_overhead": 0.1248,
     "weight_prep": 0.061152104885918074,
-    "penalty_hop": 0.13665805032727277,
-    "bubble": 9.208863069164963,
-    "hops": 0.5504170661522352,
+    "penalty_hop": 0.0759211390707071,
+    "bubble": 9.200198407412515,
+    "hops": 0.564976972152003,
     "zero1": 0.06530089849143483,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 55.547824845197084,
-   "tok_s_gpu": 1179.8121741515238
+   "step": 55.33601960339956,
+   "tok_s_gpu": 1184.3280465365058
   },
   {
    "ctx": "64K",
@@ -6652,42 +6663,42 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
-    254181669070.96,
-    254732384345.296,
-    254082185305.296,
-    254540019801.296,
-    254421334105.296,
+    252887136462.96,
+    253599668313.296,
+    253111285849.296,
+    253730936921.296,
+    253774067801.296,
     252165552217.296,
     231398537305.296,
     162964138804.832
    ],
    "hosts": [
-    136892383232.0,
-    117281669120.0,
-    98585346048.0,
-    73905111040.0,
-    64429031424.0,
+    138186915840.0,
+    118414385152.0,
+    99556245504.0,
+    74714193920.0,
+    65076297728.0,
     27834777600.0,
     0.0,
     0.0
    ],
-   "worst_rank": 1,
-   "added": 1.4047127839578937,
+   "worst_rank": 4,
+   "added": 0.5280027967714657,
    "shares": {
     "core:host": 1001700,
     "proj:gpu": 816000,
     "ffn:gpu": 670800,
-    "moe:host": 197530.0,
-    "core:recompute": 1785600,
+    "moe:gpu": 98765.0,
+    "core:recompute": 297600,
     "proj:host": 846000,
-    "moe:gpu": 39506.0,
-    "core:gpu": 297600
+    "core:gpu": 1785600,
+    "moe:host": 138271.0
    },
-   "policy": "core[KDA] gpu:38 host:10 recompute:22; core[MLA] gpu:7 host:16; proj[KDA] gpu:34 host:36; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:45 host:24; moe[MLA] gpu:11 host:12",
+   "policy": "core[KDA] gpu:38 host:10 recompute:22; core[MLA] gpu:7 host:16; proj[KDA] gpu:34 host:36; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:40 host:29; moe[MLA] gpu:11 host:12",
    "offload": true,
    "detail": {
     "compute": 27.145886792661454,
@@ -6701,18 +6712,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 4.6030774806995955,
-    "offload": 0.3653641819715067,
+    "offload": 0.36889289937076414,
     "pp_overhead": 0.2496,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.0759211390707071,
-    "bubble": 4.5813999866344375,
-    "hops": 0.3713565176131155,
+    "bubble": 4.581455122843828,
+    "hops": 0.3713565176131439,
     "zero1": 0.06530089849143483,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 49.957965555662255,
-   "tok_s_gpu": 1311.8228348786738
+   "step": 49.96154940927093,
+   "tok_s_gpu": 1311.72873489466
   },
   {
    "ctx": "64K",
@@ -6723,11 +6734,11 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
-    251442019657.84,
+    251622243657.84,
     249941743705.296,
     250205788249.296,
     250274453593.296,
@@ -6737,7 +6748,7 @@
     136298629940.832
    ],
    "hosts": [
-    52959838208.0,
+    52779614208.0,
     48934502400.0,
     24369561600.0,
     0.0,
@@ -6747,18 +6758,18 @@
     0.0
    ],
    "worst_rank": 0,
-   "added": 0.4619472007032024,
+   "added": 0.46096466915377116,
    "shares": {
     "core:recompute": 297600,
-    "proj:host": 846000,
+    "proj:gpu": 826000,
     "ffn:gpu": 776088,
     "moe:gpu": 158024.0,
-    "core:gpu": 1921100,
-    "core:host": 730700,
-    "proj:gpu": 685000,
+    "core:gpu": 1785600,
+    "proj:host": 705000,
+    "core:host": 866200,
     "moe:host": 39506.0
    },
-   "policy": "core[KDA] gpu:64 host:5 recompute:1; core[MLA] gpu:17 host:6; proj[KDA] gpu:56 host:14; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:67 host:2; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:64 host:5 recompute:1; core[MLA] gpu:16 host:7; proj[KDA] gpu:57 host:13; proj[MLA] gpu:23; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:67 host:2; moe[MLA] gpu:23",
    "offload": true,
    "detail": {
     "compute": 27.29575330677937,
@@ -6776,14 +6787,14 @@
     "pp_overhead": 0.4992,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.0759211390707071,
-    "bubble": 2.328752016568451,
+    "bubble": 2.328744340540723,
     "hops": 0.6105095398334583,
     "zero1": 0.06530089849143483,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 47.660089774935315,
-   "tok_s_gpu": 1375.0708466870265
+   "step": 47.66008209890759,
+   "tok_s_gpu": 1375.071068152905
   },
   {
    "ctx": "64K",
@@ -6794,42 +6805,42 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": true,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
-    254908692841.76,
-    255329464008.736,
-    254873108969.856,
-    256249310920.736,
-    255844925929.856,
-    256124743368.736,
-    256026739177.856,
-    254129152420.272
+    252759898473.76,
+    252740398792.736,
+    252724314601.856,
+    253336612552.736,
+    253255860713.856,
+    253005049544.736,
+    253114040809.856,
+    251540087204.272
    ],
    "hosts": [
-    169938206720.0,
-    142215888896.0,
-    151313367040.0,
-    161383284736.0,
-    165212127232.0,
-    161002045440.0,
-    165170036736.0,
-    143196946432.0
+    167343833088.0,
+    144804954112.0,
+    153462161408.0,
+    164295983104.0,
+    167801192448.0,
+    164121739264.0,
+    168082735104.0,
+    145786011648.0
    ],
    "worst_rank": 3,
-   "added": 3.0374312904874112,
+   "added": 3.0409600078866683,
    "shares": {
     "core:recompute": 2976000,
     "proj:recompute": 826000,
     "ffn:recompute": 335400,
-    "moe:host": 39506.0,
+    "moe:host": 59259.0,
     "proj:host": 846000,
     "core:host": 271000,
-    "moe:gpu": 197530.0,
+    "moe:gpu": 177777.0,
     "ffn:gpu": 335400
    },
-   "policy": "core[KDA] gpu:5 host:3 recompute:62; core[MLA] gpu:4 host:19; proj[KDA] gpu:9 host:33 recompute:28; proj[MLA] gpu:3 host:1 recompute:19; ffn[KDA] gpu:37 host:8 recompute:25; ffn[MLA] gpu:15 recompute:8; moe[KDA] gpu:42 host:27; moe[MLA] gpu:8 host:15",
+   "policy": "core[KDA] gpu:5 host:3 recompute:62; core[MLA] gpu:4 host:19; proj[KDA] gpu:9 host:32 recompute:29; proj[MLA] gpu:3 host:1 recompute:19; ffn[KDA] gpu:36 host:11 recompute:23; ffn[MLA] gpu:13 host:1 recompute:9; moe[KDA] gpu:40 host:29; moe[MLA] gpu:9 host:14",
    "offload": true,
    "detail": {
     "compute": 29.077805919776964,
@@ -6843,18 +6854,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 6.449970995362468,
-    "offload": 0.16826835315559682,
+    "offload": 0.17119701174130156,
     "pp_overhead": 0.2496,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.2125791893979799,
-    "bubble": 3.23693864591165,
-    "hops": 0.155334130906148,
+    "bubble": 3.367827697474162,
+    "hops": 0.15145593977345584,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 52.561065304116696,
-   "tok_s_gpu": 1246.8544847942244
+   "step": 52.69100482313222,
+   "tok_s_gpu": 1243.7796587858695
   },
   {
    "ctx": "64K",
@@ -6865,9 +6876,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
     248325612127.52,
     252846075592.736,
@@ -6935,15 +6946,15 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
     251107837658.4,
     251055087304.736,
-    250902671849.856,
+    251549938153.856,
     250923142856.736,
-    250856038889.856,
+    251503305193.856,
     251203571400.736,
     248159134185.856,
     230254870948.272
@@ -6951,28 +6962,29 @@
    "hosts": [
     95675420672.0,
     78217900032.0,
-    73883381760.0,
+    73236115456.0,
     58812448768.0,
-    53555396608.0,
+    52908130304.0,
     41432563712.0,
     9060352000.0,
     0.0
    ],
-   "worst_rank": 5,
-   "added": 0.26329326671149106,
+   "worst_rank": 2,
+   "added": 0.6821139309328609,
    "shares": {
-    "core:gpu": 2678400,
-    "proj:host": 846000,
+    "core:host": 1137200,
+    "proj:gpu": 1088000,
     "ffn:gpu": 670800,
-    "moe:gpu": 177777.0,
-    "core:host": 568600,
-    "proj:gpu": 826000,
-    "moe:host": 59259.0
+    "moe:host": 177777.0,
+    "core:recompute": 595200,
+    "proj:host": 564000,
+    "core:gpu": 1190400,
+    "moe:gpu": 59259.0
    },
-   "policy": "core[KDA] gpu:48 host:11 recompute:11; core[MLA] gpu:6 host:17; proj[KDA] gpu:38 host:32; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:50 host:19; moe[MLA] gpu:14 host:9",
+   "policy": "core[KDA] gpu:48 host:11 recompute:11; core[MLA] gpu:6 host:17; proj[KDA] gpu:38 host:32; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:50 host:19; moe[MLA] gpu:16 host:7",
    "offload": true,
    "detail": {
-    "compute": 29.56275905563041,
+    "compute": 29.562759055630405,
     "memory": 7.698919003373435,
     "exposed_fsdp": 0.0,
     "exposed_ep": 3.5239640432639994,
@@ -6983,18 +6995,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
     "recompute": 3.993205330398758,
-    "offload": 0.339193114336656,
+    "offload": 0.3356643969373986,
     "pp_overhead": 0.9984,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.2125791893979799,
-    "bubble": 0.710277297475649,
-    "hops": 0.03801071945732559,
+    "bubble": 0.710289140312824,
+    "hops": 0.03810986720270648,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 48.95300629732967,
-   "tok_s_gpu": 1338.7533260357682
+   "step": 48.949588570512965,
+   "tok_s_gpu": 1338.8467996129107
   },
   {
    "ctx": "64K",
@@ -7005,42 +7017,43 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 32,
-   "non_pytorch": 29871497543.68,
+   "non_pytorch": 32556376391.68,
    "fits": true,
-   "budget": 256388072734.72003,
+   "budget": 253703193886.72003,
    "peaks": [
-    256333658473.76,
-    254304207337.856,
-    255442764265.856,
-    255004908455.616,
-    255212306921.856,
-    255829262825.856,
-    254770987497.856,
-    255718264451.152
+    251595798889.76,
+    251715142121.856,
+    253293969897.856,
+    252415843239.616,
+    252946874857.856,
+    252592931305.856,
+    252829188585.856,
+    253129199235.152
    ],
    "hosts": [
-    158910775296.0,
-    164434313216.0,
-    170577330176.0,
-    163585622016.0,
-    159431786496.0,
-    166755041280.0,
-    167266615296.0,
-    158205476864.0
+    170059694080.0,
+    167023378432.0,
+    165399199744.0,
+    166174687232.0,
+    161697218560.0,
+    169991372800.0,
+    169208414208.0,
+    160794542080.0
    ],
-   "worst_rank": 0,
-   "added": 2.8094531057267806,
+   "worst_rank": 2,
+   "added": 3.9998828535622195,
    "shares": {
-    "core:recompute": 2380800,
-    "proj:host": 564000,
-    "ffn:recompute": 328888,
-    "moe:gpu": 79012.0,
-    "proj:recompute": 957000,
-    "core:host": 406500,
-    "ffn:gpu": 447200,
-    "moe:host": 118518.0
+    "core:recompute": 2651800,
+    "proj:host": 987000,
+    "ffn:recompute": 447200,
+    "moe:host": 39506.0,
+    "proj:recompute": 665000,
+    "moe:gpu": 197530.0,
+    "ffn:host": 167700,
+    "ffn:gpu": 55900,
+    "core:gpu": 271000
    },
-   "policy": "core[KDA] gpu:1 host:1 recompute:68; core[MLA] gpu:9 host:12 recompute:2; proj[KDA] gpu:7 host:40 recompute:23; proj[MLA] host:2 recompute:21; ffn[KDA] gpu:26 host:21 recompute:23; ffn[MLA] gpu:11 host:3 recompute:9; moe[KDA] gpu:38 host:31; moe[MLA] gpu:10 host:13",
+   "policy": "core[KDA] gpu:1 host:1 recompute:68; core[MLA] gpu:9 host:12 recompute:2; proj[KDA] gpu:7 host:40 recompute:23; proj[MLA] host:2 recompute:21; ffn[KDA] gpu:25 host:22 recompute:23; ffn[MLA] gpu:10 host:3 recompute:10; moe[KDA] gpu:34 host:35; moe[MLA] gpu:9 host:14",
    "offload": true,
    "detail": {
     "compute": 29.077805919776967,
@@ -7053,19 +7066,19 @@
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 7.27569745095226,
-    "offload": 0.2203929023476242,
+    "recompute": 7.3420726969553645,
+    "offload": 0.21333546754910945,
     "pp_overhead": 0.4992,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.33405301191111125,
-    "bubble": 1.6120748977078918,
-    "hops": 0.2367750874955874,
+    "bubble": 1.5910994616911864,
+    "hops": 0.23688537721681513,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 32,
-   "step": 52.016971942576156,
-   "tok_s_gpu": 1259.896482870016
+   "step": 52.05542460748527,
+   "tok_s_gpu": 1258.9658137295512
   },
   {
    "ctx": "64K",
@@ -7076,9 +7089,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
     253401473631.52,
     251896431081.856,
@@ -7087,7 +7100,7 @@
     251413889513.856,
     252408660457.856,
     253192077801.856,
-    254530375299.152
+    245289799299.152
    ],
    "hosts": [
     0.0,
@@ -7099,17 +7112,18 @@
     0.0,
     0.0
    ],
-   "worst_rank": 7,
-   "added": 1.8506304026057188,
+   "worst_rank": 0,
+   "added": 2.728882745298192,
    "shares": {
-    "core:recompute": 2678400,
-    "proj:recompute": 282000,
-    "ffn:gpu": 559000,
+    "core:recompute": 2380800,
+    "proj:recompute": 1098000,
+    "ffn:recompute": 272988,
     "moe:gpu": 197530.0,
-    "proj:gpu": 1128000,
-    "core:gpu": 297600
+    "core:gpu": 406500,
+    "ffn:gpu": 503100,
+    "proj:gpu": 423000
    },
-   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:23; proj[KDA] gpu:23 recompute:47; proj[MLA] gpu:2 recompute:21; ffn[KDA] gpu:59 recompute:11; ffn[MLA] gpu:22 recompute:1; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:3 recompute:67; core[MLA] gpu:23; proj[KDA] gpu:22 recompute:48; proj[MLA] gpu:2 recompute:21; ffn[KDA] gpu:59 recompute:11; ffn[MLA] gpu:22 recompute:1; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 29.41470968412867,
@@ -7127,14 +7141,14 @@
     "pp_overhead": 0.9984,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.33405301191111125,
-    "bubble": 0.6110186417786423,
-    "hops": 0.08684260551203238,
+    "bubble": 0.6110150503256122,
+    "hops": 0.08659059947737546,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 50.78295117578061,
-   "tok_s_gpu": 1290.5118446770264
+   "step": 50.78269557829292,
+   "tok_s_gpu": 1290.5183400310357
   },
   {
    "ctx": "64K",
@@ -7145,9 +7159,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 34767760261.119995,
+   "non_pytorch": 34633673605.119995,
    "fits": true,
-   "budget": 251491810017.28003,
+   "budget": 251625896673.28003,
    "peaks": [
     251231409882.4,
     250985202153.856,
@@ -7155,7 +7169,7 @@
     250399390631.616,
     251248095721.856,
     251107500521.856,
-    248218608105.856,
+    251544363497.856,
     250256027267.152
    ],
    "hosts": [
@@ -7165,22 +7179,21 @@
     58839859200.0,
     49310576640.0,
     47404941312.0,
-    38495846400.0,
+    35170091008.0,
     24256512000.0
    ],
-   "worst_rank": 4,
-   "added": 0.44866784020738926,
+   "worst_rank": 6,
+   "added": 0.1917376376716115,
    "shares": {
-    "core:host": 839600,
-    "proj:gpu": 1088000,
+    "core:gpu": 2030000,
+    "proj:gpu": 1511000,
     "ffn:gpu": 670800,
-    "moe:host": 138271.0,
-    "core:recompute": 297600,
-    "proj:host": 564000,
-    "moe:gpu": 98765.0,
-    "core:gpu": 1785600
+    "moe:gpu": 197530.0,
+    "core:host": 892800,
+    "moe:host": 39506.0,
+    "proj:host": 141000
    },
-   "policy": "core[KDA] gpu:42 host:18 recompute:10; core[MLA] gpu:9 host:14; proj[KDA] gpu:40 host:30; proj[MLA] gpu:22 host:1; ffn[KDA] gpu:69 host:1; ffn[MLA] gpu:23; moe[KDA] gpu:59 host:10; moe[MLA] gpu:19 host:4",
+   "policy": "core[KDA] gpu:42 host:18 recompute:10; core[MLA] gpu:9 host:14; proj[KDA] gpu:41 host:29; proj[MLA] gpu:22 host:1; ffn[KDA] gpu:69 host:1; ffn[MLA] gpu:23; moe[KDA] gpu:57 host:12; moe[MLA] gpu:19 host:4",
    "offload": true,
    "detail": {
     "compute": 29.5627590556304,
@@ -7198,14 +7211,14 @@
     "pp_overhead": 1.9968,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.33405301191111125,
-    "bubble": 0.34855091512427094,
-    "hops": 0.03644404387132738,
+    "bubble": 0.3484314018053354,
+    "hops": 0.03647776125007596,
     "zero1": 0.06334213085013399,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 50.419427568536115,
-   "tok_s_gpu": 1299.8164231617986
+   "step": 50.41934177259593,
+   "tok_s_gpu": 1299.8186349909931
   },
   {
    "ctx": "64K",
@@ -7216,43 +7229,43 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 35498953277.44,
    "fits": true,
-   "budget": 257204116520.96002,
+   "budget": 250760617000.96002,
    "peaks": [
-    252362415597.68,
-    253188618329.296,
-    255713491033.296,
-    257067038809.296,
-    255805241433.296,
-    257132509273.296,
-    256474822745.296,
-    256960703284.832
+    247184285165.68,
+    248657754201.296,
+    248606701657.296,
+    247908382809.296,
+    248478316633.296,
+    249695516761.296,
+    250002159705.296,
+    250598107956.832
    ],
    "hosts": [
-    171081465856.0,
-    170121527296.0,
-    169656582144.0,
+    161605746688.0,
+    167954612224.0,
+    165772984320.0,
     171401707520.0,
     168107573248.0,
-    171546869760.0,
-    156307619840.0,
-    56244731904.0
+    167993475072.0,
+    162780282880.0,
+    62607327232.0
    ],
-   "worst_rank": 5,
-   "added": 2.3079700959867395,
+   "worst_rank": 7,
+   "added": 0.5049941275950368,
    "shares": {
-    "core:host": 406500,
-    "proj:recompute": 534000,
+    "core:host": 1001700,
+    "proj:gpu": 685000,
     "ffn:gpu": 503100,
-    "moe:host": 98765.0,
-    "core:recompute": 2678400,
-    "proj:host": 1128000,
-    "moe:gpu": 138271.0,
-    "ffn:host": 111800,
-    "ffn:recompute": 55900
+    "moe:host": 158024.0,
+    "core:recompute": 297600,
+    "proj:host": 695000,
+    "moe:gpu": 39506.0,
+    "core:gpu": 1190400,
+    "ffn:host": 55900
    },
-   "policy": "core[KDA] gpu:4 host:5 recompute:61; core[MLA] host:23; proj[KDA] gpu:5 host:31 recompute:34; proj[MLA] gpu:2 host:1 recompute:20; ffn[KDA] gpu:23 host:11 recompute:36; ffn[MLA] gpu:14 recompute:9; moe[KDA] gpu:50 host:19; moe[MLA] gpu:6 host:17",
+   "policy": "core[KDA] gpu:4 host:5 recompute:61; core[MLA] host:23; proj[KDA] gpu:5 host:30 recompute:35; proj[MLA] gpu:2 host:1 recompute:20; ffn[KDA] gpu:21 host:11 recompute:38; ffn[MLA] gpu:11 host:1 recompute:11; moe[KDA] gpu:37 host:32; moe[MLA] gpu:5 host:18",
    "offload": true,
    "detail": {
     "compute": 26.30301662362165,
@@ -7265,19 +7278,19 @@
     "penalty_fsdp": 0.0,
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.0,
-    "recompute": 7.198800652395726,
-    "offload": 0.13249366487240521,
+    "recompute": 7.216206273079808,
+    "offload": 0.13080603295468213,
     "pp_overhead": 0.0624,
     "weight_prep": 0.061152104885918074,
     "penalty_hop": 0.0759211390707071,
-    "bubble": 18.54479749323079,
-    "hops": 0.807049014051259,
+    "bubble": 18.584457609558157,
+    "hops": 0.8224879249180077,
     "zero1": 0.06530089849143483,
     "optimizer": 0.5
    },
    "M": 16,
-   "step": 65.31015826601437,
-   "tok_s_gpu": 1003.4579878533713
+   "step": 65.38097528197484,
+   "tok_s_gpu": 1002.371098279837
   },
   {
    "ctx": "64K",
@@ -7288,28 +7301,28 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 16,
-   "non_pytorch": 29055453757.440002,
+   "non_pytorch": 35498953277.44,
    "fits": false,
-   "budget": 257204116520.96002,
+   "budget": 250760617000.96002,
    "peaks": [
     282143876990.24,
     277349969608.736,
     264285962729.856,
     256535342792.736,
-    257063928297.856,
-    254038027976.736,
-    255627870697.856,
-    256707076516.272
+    248002200041.856,
+    248115703496.736,
+    250132677097.856,
+    248292614564.272
    ],
    "hosts": [
     171792957440.0,
     161204305920.0,
     124984852480.0,
-    161638154240.0,
-    160109756416.0,
-    164231413760.0,
-    161795768320.0,
-    169715531776.0
+    146984304640.0,
+    169171484672.0,
+    170153738240.0,
+    167290961920.0,
+    163476144128.0
    ],
    "worst_rank": 0,
    "added": 4.455174640958516,
@@ -7322,7 +7335,7 @@
     "core:host": 271000,
     "ffn:host": 55900
    },
-   "policy": "core[KDA] gpu:1 host:1 recompute:68; core[MLA] gpu:1 host:17 recompute:5; proj[KDA] gpu:2 host:5 recompute:63; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:8 host:7 recompute:55; ffn[MLA] gpu:4 host:5 recompute:14; moe[KDA] gpu:21 host:48; moe[MLA] gpu:1 host:22",
+   "policy": "core[KDA] gpu:1 host:1 recompute:68; core[MLA] gpu:1 host:17 recompute:5; proj[KDA] gpu:2 host:5 recompute:63; proj[MLA] host:1 recompute:22; ffn[KDA] gpu:6 host:7 recompute:57; ffn[MLA] gpu:4 host:5 recompute:14; moe[KDA] gpu:20 host:49; moe[MLA] gpu:2 host:21",
    "offload": true
   },
   {
@@ -7334,12 +7347,12 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
     253583953182.88,
-    254293973896.8,
+    253065173896.8,
     242875521391.36,
     250444258184.8,
     251821709679.36,
@@ -7373,17 +7386,16 @@
     0.0,
     0.0
    ],
-   "worst_rank": 1,
-   "added": 2.4880883876772706,
+   "worst_rank": 5,
+   "added": 1.7322476699773115,
    "shares": {
     "core:recompute": 1488000,
-    "proj:recompute": 413000,
+    "proj:gpu": 836000,
     "ffn:gpu": 335400,
     "moe:gpu": 118518.0,
-    "core:gpu": 135500,
-    "proj:gpu": 423000
+    "core:gpu": 135500
    },
-   "policy": "core[KDA] gpu:30 recompute:40; core[MLA] gpu:23; proj[KDA] gpu:63 recompute:7; proj[MLA] gpu:17 recompute:6; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:30 recompute:40; core[MLA] gpu:23; proj[KDA] gpu:62 recompute:8; proj[MLA] gpu:18 recompute:5; ffn[KDA] gpu:70; ffn[MLA] gpu:23; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 29.59583895822006,
@@ -7401,14 +7413,14 @@
     "pp_overhead": 0.4992,
     "weight_prep": 0.04439360568406483,
     "penalty_hop": 0.1518422781414142,
-    "bubble": 4.678501265769832,
-    "hops": 0.40190752995557943,
+    "bubble": 4.679430810935287,
+    "hops": 0.40190752995558654,
     "zero1": 0.031686834145715805,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 53.93198942696411,
-   "tok_s_gpu": 1215.1600691228032
+   "step": 53.93291897212957,
+   "tok_s_gpu": 1215.139125584255
   },
   {
    "ctx": "64K",
@@ -7419,9 +7431,9 @@
    "tp": 1,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 32309153628.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 253950416650.24002,
    "peaks": [
     240121523486.88,
     249334323567.36,
@@ -7431,7 +7443,7 @@
     250495359343.36,
     246165330287.36,
     249750183330.24,
-    254573304175.36,
+    238476024175.36,
     244104190319.36,
     250887428463.36,
     249946201506.24,
@@ -7458,17 +7470,17 @@
     0.0,
     0.0
    ],
-   "worst_rank": 8,
-   "added": 2.433246353307947,
+   "worst_rank": 10,
+   "added": 2.0226570725033524,
    "shares": {
-    "core:gpu": 271000,
-    "proj:recompute": 554000,
+    "core:recompute": 1190400,
+    "proj:recompute": 403000,
     "ffn:gpu": 335400,
     "moe:gpu": 118518.0,
-    "core:recompute": 1190400,
-    "proj:gpu": 272000
+    "proj:gpu": 423000,
+    "core:gpu": 271000
    },
-   "policy": "core[KDA] gpu:10 recompute:60; core[MLA] gpu:23; proj[KDA] gpu:37 recompute:33; proj[MLA] gpu:5 recompute:18; ffn[KDA] gpu:57 recompute:13; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
+   "policy": "core[KDA] gpu:10 recompute:60; core[MLA] gpu:23; proj[KDA] gpu:37 recompute:33; proj[MLA] gpu:4 recompute:19; ffn[KDA] gpu:57 recompute:13; ffn[MLA] gpu:19 recompute:4; moe[KDA] gpu:69; moe[MLA] gpu:23",
    "offload": false,
    "detail": {
     "compute": 29.595838958220064,
@@ -7486,14 +7498,14 @@
     "pp_overhead": 0.9984,
     "weight_prep": 0.04439360568406483,
     "penalty_hop": 0.4251583787959597,
-    "bubble": 1.6140571761414364,
-    "hops": 0.23778936143621365,
+    "bubble": 1.6921323003684847,
+    "hops": 0.20504432492517566,
     "zero1": 0.031686834145715805,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 52.15958360779065,
-   "tok_s_gpu": 1256.4517480199252
+   "step": 52.20491369550666,
+   "tok_s_gpu": 1255.3607574614334
   },
   {
    "ctx": "64K",
@@ -7504,34 +7516,36 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 64,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 31369498460.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 254890071818.24002,
    "peaks": [
     254609854843.952,
-    254542022082.704,
+    254865655234.704,
     254652806594.704,
     253009491331.32
    ],
    "hosts": [
     98655842304.0,
-    77446443008.0,
+    77122809856.0,
     58479017984.0,
     22831104000.0
    ],
-   "worst_rank": 2,
-   "added": 0.8194299553127757,
+   "worst_rank": 1,
+   "added": 1.1922468820455046,
    "shares": {
-    "core:host": 2003400,
-    "proj:gpu": 1632000,
-    "ffn:gpu": 1341600,
+    "core:host": 1705800,
+    "proj:recompute": 262000,
+    "ffn:gpu": 1229800,
     "moe:host": 375307.0,
-    "core:recompute": 1488000,
-    "proj:host": 1692000,
-    "core:gpu": 2678400,
-    "moe:gpu": 98765.0
+    "core:recompute": 2380800,
+    "proj:host": 1974000,
+    "ffn:host": 111800,
+    "proj:gpu": 1088000,
+    "moe:gpu": 98765.0,
+    "core:gpu": 2083200
    },
-   "policy": "core[KDA] gpu:38 host:12 recompute:20; core[MLA] gpu:3 host:20; proj[KDA] gpu:22 host:46 recompute:2; proj[MLA] gpu:19 recompute:4; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:29 host:40; moe[MLA] gpu:10 host:13",
+   "policy": "core[KDA] gpu:38 host:12 recompute:20; core[MLA] gpu:3 host:20; proj[KDA] gpu:22 host:46 recompute:2; proj[MLA] gpu:19 recompute:4; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:30 host:39; moe[MLA] gpu:10 host:13",
    "offload": true,
    "detail": {
     "compute": 27.90587829809032,
@@ -7545,18 +7559,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.45773117309897215,
     "recompute": 4.466810170171897,
-    "offload": 0.37395686697653274,
+    "offload": 0.3721925082769041,
     "pp_overhead": 0.4992,
     "weight_prep": 0.0888087952843121,
     "penalty_hop": 0.09869748079191923,
-    "bubble": 0.6696174346530981,
-    "hops": 0.02867264976910633,
+    "bubble": 0.6697607741024711,
+    "hops": 0.028672627356861824,
     "zero1": 0.4430690614697471,
     "optimizer": 0.5
    },
    "M": 64,
-   "step": 48.69887372375272,
-   "tok_s_gpu": 1345.7395415704455
+   "step": 48.697252682090216,
+   "tok_s_gpu": 1345.7843387559872
   },
   {
    "ctx": "64K",
@@ -7567,13 +7581,13 @@
    "tp": 2,
    "rows": 1,
    "microbatches": 128,
-   "non_pytorch": 31503585116.16,
+   "non_pytorch": 31369498460.16,
    "fits": true,
-   "budget": 254755985162.24002,
+   "budget": 254890071818.24002,
    "peaks": [
     253959068465.184,
     254367168732.768,
-    253898068023.936,
+    254788059191.936,
     254676535516.768,
     254322987063.936,
     253451442396.768,
@@ -7583,30 +7597,29 @@
    "hosts": [
     68581765120.0,
     70379839488.0,
-    65316995072.0,
+    64427003904.0,
     56627924992.0,
     31108792320.0,
     18812108800.0,
     0.0,
     0.0
    ],
-   "worst_rank": 3,
-   "added": 0.47374251419897434,
+   "worst_rank": 2,
+   "added": 0.4726181408222252,
    "shares": {
+    "core:host": 1001700,
+    "proj:gpu": 1088000,
+    "ffn:gpu": 670800,
+    "moe:gpu": 177777.0,
     "core:recompute": 297600,
-    "proj:host": 987000,
-    "ffn:gpu": 614900,
-    "moe:gpu": 217283.0,
-    "core:gpu": 2380800,
-    "ffn:host": 55900,
-    "moe:host": 19753.0,
-    "core:host": 568600,
-    "proj:gpu": 685000
+    "proj:host": 564000,
+    "core:gpu": 1623500,
+    "moe:host": 59259.0
    },
-   "policy": "core[KDA] gpu:55 host:8 recompute:7; core[MLA] gpu:11 host:12; proj[KDA] gpu:45 host:25; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:60 host:9; moe[MLA] gpu:19 host:4",
+   "policy": "core[KDA] gpu:55 host:8 recompute:7; core[MLA] gpu:11 host:12; proj[KDA] gpu:45 host:25; proj[MLA] gpu:23; ffn[KDA] gpu:68 host:2; ffn[MLA] gpu:23; moe[KDA] gpu:60 host:9; moe[MLA] gpu:20 host:3",
    "offload": true,
    "detail": {
-    "compute": 30.142910002285745,
+    "compute": 30.14291000228575,
     "memory": 8.14501933269025,
     "exposed_fsdp": 0.0,
     "exposed_ep": 3.5239640432639994,
@@ -7617,18 +7630,18 @@
     "penalty_fsdp_comm": 0.0,
     "penalty_tpcp": 0.45773117309897204,
     "recompute": 3.829087849219655,
-    "offload": 0.2938148054051235,
+    "offload": 0.29028608800586614,
     "pp_overhead": 0.9984,
     "weight_prep": 0.04440439764215605,
     "penalty_hop": 0.2125791893979799,
-    "bubble": 0.71022172795481,
-    "hops": 0.03874722310919054,
+    "bubble": 0.710470404136565,
+    "hops": 0.03866457394021694,
     "zero1": 0.03396233146158949,
     "optimizer": 0.5
    },
    "M": 128,
-   "step": 50.03814470479641,
-   "tok_s_gpu": 1309.7208217177972
+   "step": 50.034782014409934,
+   "tok_s_gpu": 1309.8088441981367
   }
  ],
  "pp_inflight": [
@@ -7769,10 +7782,10 @@
   {
    "pp": 8,
    "v": 2,
-   "step": 35.272320283416065,
-   "hops": 0.3438073960093453,
-   "step_no_blocks": 38.41893731116349,
-   "hops_no_blocks": 3.432795973951903
+   "step": 35.27355767681903,
+   "hops": 0.3438061381782438,
+   "step_no_blocks": 38.42014249376663,
+   "hops_no_blocks": 3.3640546091234556
   },
   {
    "pp": 8,

@@ -36,7 +36,7 @@ and about 30% of the MoE layers stash while the rest recompute. Conceptually
 this is rematerialization, built into the kernel and decided at runtime,
 depending on how unevenly the tokens are routed.
 
-Besides the intermediates, DistMoE keeps three more things:
+Besides the intermediates, DistMoE keeps four more things:
 
 - **Its inputs**, because that is what DistMoE recomputes from. These are
   ordinary saved tensors (DistMoE stashes them with `save_for_backward`), so
@@ -49,6 +49,14 @@ Besides the intermediates, DistMoE keeps three more things:
 - **Its scratch**, a workspace for temporary tensors, reused by every layer.
   With uneven routing these temporaries can get big, so the scratch is sized
   for an imbalance of 4.
+- **Its communication buffers.** During dispatch, every GPU in the EP group
+  writes its tokens straight into this GPU's dispatch buffer over NVLink, and
+  combine does the same in reverse. For that, the buffers live in PyTorch's
+  symmetric memory, which peers can address, outside PyTorch's caching
+  allocator. One set serves every layer, sized at init for the largest
+  microbatch: dispatch and combine each hold tokens × top-k (16) × the latent
+  width (3,584) in bf16, about 115 KB per token each. That is 1.9 GB for an 8K
+  microbatch and 15 GB for a 64K one, unless CP or TP splits the tokens.
 
 Let's look at the total activations for three buffer sizes, written as the
 share of that range. We use this notation throughout the post:
@@ -146,9 +154,9 @@ with no remat and no offload, and follow each path as it frees memory.
 ::: figure remat-offload-frontier
 
 - **Remat only** (grey) recomputes the cheapest bytes first until the config
-  fits: 1.69 s per update.
+  fits: 1.70 s per update.
 - **Remat + offload** (blue) offloads what can hide and recomputes the rest:
-  0.96 s, with 107 GB in CPU memory. It offloads the attention projections of
+  0.96 s, with 108 GB in CPU memory. It offloads the attention projections of
   68 KDA layers and the core attention of all 23 MLA layers, recomputes KDA's
   core attention in 51 layers, and keeps the feed-forward linears on the GPU.
 - **Full remat** (square) is a single step: 3.54 s, and it leaves 118 GB of
@@ -166,10 +174,12 @@ good part of the memory footprint for free.
 > CAVEAT: "Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). On one GPU, offload costs 1-2% at 8K and 4K, steady from the second step. But on 512 GB300s, the 8K offload runs started at a third of the speed without offload and were still speeding up after 12 updates. Those runs, and one 1M run that also sped up slowly, were the ones that pinned the most CPU memory (about 200 GB per GPU, after the offloader rounds each buffer up to a power of two), close to the host's limit. Pinning memory the kernel first has to reclaim is 15x slower, which fits, though we have not proven it. Hence the 172 GB host budget, which the runs that did not slow down stayed under.
 
 Now look at the same config at 64K (use the toggle at the top right). Nothing
-fits. The fixed part (weights, one layer's backward working set and DistMoE's
-buffers) already takes 222 GB of the 258 GB budget, and the block inputs that
+fits. DistMoE's communication buffers grow with the microbatch, to 15 GB, so
+the budget drops to 244 GB. The fixed part (weights, one layer's backward
+working set and DistMoE's activation buffer and scratch) already takes 222 GB
+of it, and the block inputs that
 every recompute starts from are 141 GB on their own. The greedy offloads until
-CPU memory is full and stops at 143 GB of activations, four times the 35 GB
+CPU memory is full and stops at 143 GB of activations, almost seven times the 22 GB
 left. Is there another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism

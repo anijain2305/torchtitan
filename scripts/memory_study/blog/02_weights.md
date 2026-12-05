@@ -74,9 +74,11 @@ We measured where it goes on one GB300 node:
   its own buffers, and it only lowers that when a communicator spans more than
   one NVL domain. An all-to-all over 64 GPUs inside one NVL domain has 63
   peers: about 26 GB.
-- **DistMoE's symmetric buffers:** the peer-addressable memory its kernels
-  write into, about 19 GB. This one is fit to the full-scale runs rather than
-  measured on its own.
+- **About 18 GB we have not attributed yet.** Our full-scale DistMoE runs hold
+  this much more outside PyTorch than the parts above and DistMoE's own
+  communication buffers explain (those scale with tokens, so we count them
+  with the activations in [[activations.1]]). The runs without DistMoE don't
+  show it. We fit it to the runs rather than guess where it goes.
 
 ::: figure hbm-budget
 
@@ -85,7 +87,8 @@ measurement). Capping NCCL's channels per communicator shrinks its buffers
 (8 channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x on 4 GPUs, so
 it only suits communicators off the critical path.*
 
-So with DistMoE, PyTorch gets about 268 GB, not 288 GB, and a config that
+So with DistMoE, PyTorch gets about 269 GB, not 288 GB (less DistMoE's
+communication buffers, which we count with the activations), and a config that
 runs its EP or CP all-to-alls on NCCL gets less: 249 GB with EP 64 and Ulysses
 CP 32. Time for a nugget:
 
@@ -174,7 +177,7 @@ So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-persistent state plus working set down to 85.3 GB, way under the 268 GB
+persistent state plus working set down to 85.3 GB, way under the 269 GB
 PyTorch can use, and leaving about 180 GB for activations.
 
 ::: figure zero-ep-table
@@ -234,11 +237,11 @@ gradients stay at 227 GB. The compute weights flip the same way. Now TP has
 something to go after: the dense part.
 
 But with EP 64 there is little room for it. The boxed parts are what TP cannot
-touch, and they add up to 262 GB, leaving only 6 GB of the 268 GB PyTorch can
+touch, and they add up to 262 GB, leaving only 7 GB of the 269 GB PyTorch can
 use. That is not enough for the dense part at any TP degree, not even TP 8.
 
 So we raise EP to 128. The part TP cannot touch drops to 156 GB, and now TP has
-room: TP 4 fits with 19 GB to spare, and TP 8 with 51 GB.
+room: TP 4 fits with 20 GB to spare, and TP 8 with 52 GB.
 
 ### Shrinking the weights with PP
 
