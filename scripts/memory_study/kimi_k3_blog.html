@@ -460,7 +460,7 @@ check the model: its memory fit, its step times, and its rankings
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">3 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">12 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">14 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">5 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">3 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">15 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">3 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -969,7 +969,7 @@ than NVLink's peak.</p>
   dispatch, the grouped expert GEMMs and the combine into a few kernels.</li>
 </ul>
 <hr class="section-sep">
-<h1 id="sec-weights">2. Fitting the Weights</h1><div class="sec-meta">12 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-weights">2. Fitting the Weights</h1><div class="sec-meta">11 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>With the setup done, let's try to fit the model's weights on our cluster. This
 section covers step 1 of the playbook, and starts the memory half of the
@@ -1112,44 +1112,6 @@ GPU.</em></p>
 the persistent state alone fills a quarter of it. The stashed activations of a
 single 8K sequence, 746 GB, are 2.6 times one GPU. It is an understatement to
 call this model memory hungry!</p>
-<h3 id="sec-weights-1-1">2.1.1 How Much of the 288 GB Can PyTorch Use?</h3>
-
-<p>One more number before we start sharding: the budget itself. A GB300 is sold
-as 288 GB, and the driver reports 297 GB usable (276.6 GiB). But not all of
-it is PyTorch's. CUDA keeps a context, and NCCL keeps buffers for every
-communicator, outside PyTorch's allocator. On our first full-scale runs, an
-out-of-memory error at 224 GiB allocated, on a GPU with 276.6 GiB, is what made
-us look.</p>
-<p>We measured where it goes on one GB300 node:</p>
-<ul>
-<li><strong>CUDA context:</strong> about 0.7 GB.</li>
-<li><strong>NCCL ring and tree buffers:</strong> about 1.07 GB per communicator. A config uses
-  several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.</li>
-<li><strong>NCCL all-to-all buffers:</strong> about 0.41 GB per peer. NCCL gives every NVLink
-  peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
-  its own buffers, and it only lowers that when a communicator spans more than
-  one NVL domain. An all-to-all over 64 GPUs inside one NVL domain has 63
-  peers: about 26 GB.</li>
-<li><strong>About 18 GB we have not attributed yet.</strong> Our full-scale DistMoE runs hold
-  this much more outside PyTorch than the parts above and DistMoE's own
-  communication buffers explain (those scale with tokens, so we count them
-  with the activations in <a href="#sec-activations-1">Section 3.1</a>). The runs without DistMoE don't
-  show it. We fit it to the runs rather than guess where it goes.</li>
-</ul>
-<div class="figure"><table class="dtable"><tr><th>Per GPU</th><th>FSDP + EP 64, Dist-MoE<span class="sub">0 all-to-all peers</span></th><th>PP 8, CP 8, Dist-MoE, Ulysses MLA<span class="sub">7 all-to-all peers</span></th><th>FSDP + EP 64, NCCL all-to-all, CP 32 Ulysses<span class="sub">94 all-to-all peers</span></th></tr><tr><td>Usable HBM (what the driver reports)</td><td>297 GB</td><td>297 GB</td><td>297 GB</td></tr><tr><td>CUDA context</td><td>&minus; 730 MB</td><td>&minus; 730 MB</td><td>&minus; 730 MB</td></tr><tr><td>NCCL ring / tree buffers<span class="sub">~1.07 GB per communicator, 8 communicators</span></td><td>&minus; 8.59 GB</td><td>&minus; 8.59 GB</td><td>&minus; 8.59 GB</td></tr><tr><td>NCCL all-to-all buffers<span class="sub">~0.41 GB per NVLink peer</span></td><td>-</td><td>&minus; 2.86 GB</td><td>&minus; 38.4 GB</td></tr><tr><td>Not yet attributed, with DistMoE<span class="sub">fit to the full-scale runs</span></td><td>&minus; 18.3 GB</td><td>&minus; 18.3 GB</td><td>-</td></tr><tr><td>Outside PyTorch</td><td style="background: rgba(227, 73, 72, 0.12);"><b>27.6 GB</b></td><td style="background: rgba(227, 73, 72, 0.12);"><b>30.4 GB</b></td><td style="background: rgba(227, 73, 72, 0.12);"><b>47.7 GB</b></td></tr><tr><td><b>Left for PyTorch</b><span class="sub">before DistMoE's symmetric buffers (Section 3.1)</span></td><td><b>269 GB</b></td><td><b>267 GB</b></td><td><b>249 GB</b></td></tr></table></div>
-
-<p><em>CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
-measurement). Capping NCCL's channels per communicator shrinks its buffers
-(8 channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x on 4 GPUs, so
-it only suits communicators off the critical path.</em></p>
-<p>So with DistMoE, PyTorch gets about 269 GB, not 288 GB (less DistMoE's
-communication buffers, which we count with the activations), and a config that
-runs its EP or CP all-to-alls on NCCL gets less: 249 GB with EP 64 and Ulysses
-CP 32. Time for a nugget:</p>
-<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.</p></div>
-
-<div class="caveat"><div class="caveat-label">Caveat</div><p>The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. We leave room for it in <a href="#sec-activations">Section 3</a> with a fixed safety margin rather than a model of its own.</p></div>
-
 <h2 id="sec-weights-2">2.2 Shrinking the Weight Footprint: ZeRO/FSDP, EP, TP and PP</h2>
 
 <p>Alright, time to roll up our sleeves! Let's shard the persistent state and fit
@@ -1200,7 +1162,7 @@ would the ZeRO-3 row look like? The persistent state halves, sure. But what
 about the working set? Does it budge? No. Each GPU still holds two
 whole layers in flight, however many GPUs share the shards. Time for our first
 nugget:</p>
-<div class="rule" id="insight-weights-2"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.</p></div>
+<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.</p></div>
 
 <p>So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
@@ -1217,12 +1179,25 @@ GPU still holds a 1/512 shard. What changes is what each GPU <strong>gathers</st
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
 persistent state plus working set down to 85.3 GB, way under the 269 GB
-PyTorch can use, and leaving about 180 GB for activations.</p>
+PyTorch can use, and leaving about 180 GB for activations. (Why 269 GB and not
+288? The driver reports 297 GB usable, and about 28 GB of it never reaches
+PyTorch's allocator: CUDA's context, NCCL's buffers, about 1 GB for each
+communicator, and memory our DistMoE runs hold that we have not attributed
+yet. <a href="#sec-methodology-3">Appendix A.3</a> has the breakdown.)</p>
 <div class="figure"><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th colspan="2" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th rowspan="2" style="border-left: 2px solid #898781;">Persistent + working set</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights (MXFP8)</th><th style="text-align: center !important;">Gradients (fp32)</th></tr><tr style="opacity: 0.4;"><td>No sharding</td><td style="border-left: 2px solid #898781;">11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="border-left: 2px solid #898781;">-</td><td>-</td><td style="border-left: 2px solid #898781;"><b>33.4 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-1</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>-</td><td style="border-left: 2px solid #898781;"><b>14.0 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-2</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;"><b>3.10 TB</b></td></tr><tr><td>ZeRO-3 / FSDP</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">60.5 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>377 GB</b></td></tr><tr style="box-shadow: inset 4px 0 0 #2a78d6;"><td><b>FSDP + EP 64</b><span class="sub" style="color: #2a78d6; font-weight: 600;">new: expert parallelism</span></td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">2.21 GB<span class="sub"><b>27x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12);">8.77 GB<span class="sub"><b>28x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>85.3 GB</b><span class="sub"><b>4x smaller</b></span></td></tr></table></div>
 
 <p>EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.</p>
+<p>On NCCL, the all-to-alls cost memory too. NCCL gives every NVLink peer of a
+communicator 32 channels on a GB300, each with its own buffers, about 0.41 GB
+per peer in all. An EP 64 all-to-all inside one NVL domain has 63 peers, so it
+holds about 26 GB of every GPU before a single activation. DistMoE writes
+straight into its peers' memory instead, so it skips these buffers (its own
+communication buffers scale with tokens; we count them with the activations in
+<a href="#sec-activations-1">Section 3.1</a>).</p>
+<div class="rule" id="insight-weights-2"><div class="rule-label">Nugget</div><p>On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.</p></div>
+
 <p><strong>Wait, why pair EP with FSDP and not with TP?</strong> My colleague Tianyu asked me
 this question at this point in my walkthrough. If you are
 stumped like I was, look at how EP changes the makeup of the working set.
@@ -1309,7 +1284,7 @@ the PP rows:</p>
 <p>That wraps up the weights. We have a few candidates that fit in memory; next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
-<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">14 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">15 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>This section covers step 2 of the playbook, and completes the memory half of the
 performance model. Each config from <a href="#sec-weights">Section 2</a> leaves a budget for
@@ -1595,8 +1570,10 @@ fits. Three details matter:</p>
   away, with nothing to hide behind.</li>
 <li><strong>A margin.</strong> We keep 10 GiB (10.7 GB) of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
-  optimizer's scratch (<a href="#sec-weights-1-1">Section 2.1.1</a>).</li>
+  optimizer's scratch (below).</li>
 </ul>
+<div class="caveat"><div class="caveat-label">Caveat</div><p>The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. The margin is our room for it, rather than a model of its own.</p></div>
+
 <p>When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit.</p>
 <p>Ordering moves by time per byte is a heuristic, not an optimum. Sometimes it
@@ -1651,7 +1628,9 @@ activation memory by its degree, inputs included, but it leaves the weights
 untouched.</p>
 <p>Two details for the memory model. Ulysses stashes its all-to-all buffers for
 backward, and they are big: at 1M context they were 4.5x the attention
-kernel's own stash, so we count them with core attention. And Ulysses has a
+kernel's own stash, so we count them with core attention. Its all-to-all also
+runs on NCCL, so it pays NCCL's buffers for every peer (see EP in <a href="#sec-weights-2-2">Section 2.2.2</a>): about
+13 GB of every GPU at CP 32. And Ulysses has a
 ceiling: it spreads MLA's heads over the CP ranks, so its degree cannot go past
 the head count. The alternative, gathering MLA's keys and values from every
 rank, materializes the whole context's keys and values on every GPU; at 1M
@@ -1721,7 +1700,7 @@ per rank to use that room.</p>
 
 <p>With all the pieces in place, here is the greedy's pick for every config, from
 the training playbook's memory model. Each row shows the worst PP rank's peak
-against its budget (the usable HBM, less the memory outside PyTorch and the
+against its budget (the usable HBM, less the memory outside PyTorch (<a href="#sec-methodology-3">Appendix A.3</a>) and the
 10.7 GB margin), the CPU memory its offload uses, and how the four regions
 (<a href="#sec-activations-2-1">Section 3.2.1</a>) split between kept, offloaded and recomputed, by bytes.
 "Added per update" is what the pick costs in recompute and exposed copies;
@@ -2886,7 +2865,7 @@ let me know.</p>
 It is the central piece of this playbook, and it lets you do a lot on
 a single GPU instead of waiting for a cluster.</p>
 <hr class="section-sep">
-<details class="appendix"><summary><h1 id="sec-methodology">Appendix A: Methodology</h1></summary><div class="sec-meta">5 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<details class="appendix"><summary><h1 id="sec-methodology">Appendix A: Methodology</h1></summary><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <ul>
 <li>Kernel benchmarks: a shared 4-GPU GB300 machine, CUDA-graph replays for GEMMs,
@@ -3006,7 +2985,31 @@ receiver must give NCCL a buffer for the data ("post a receive") before it can
 move. We assume both schedules post each receive as soon as they know the data
 is coming. A receiver that posts it only when it needs the data makes every hop
 start late: PyTorch's plain 1F1B does that for activations, which adds about
-0.1 hop per microbatch; its interleaved schedule posts early.</p></details>
+0.1 hop per microbatch; its interleaved schedule posts early.</p>
+<h2 id="sec-methodology-3">A.3 Memory Outside PyTorch</h2>
+
+<p>Not all of a GB300's memory reaches PyTorch's allocator. On our first
+full-scale runs, an out-of-memory error at 224 GiB allocated, on a GPU with
+276.6 GiB, is what made us look. We measured where it goes on one GB300 node:</p>
+<ul>
+<li><strong>CUDA context:</strong> about 0.7 GB.</li>
+<li><strong>NCCL ring and tree buffers:</strong> about 1.07 GB per communicator. A config uses
+  several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.</li>
+<li><strong>NCCL all-to-all buffers:</strong> about 0.41 GB per peer. NCCL gives every NVLink
+  peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
+  its own buffers, and it only lowers that when a communicator spans more than
+  one NVL domain.</li>
+<li><strong>About 18 GB we have not attributed yet.</strong> Our full-scale DistMoE runs hold
+  this much more outside PyTorch than the parts above and DistMoE's own
+  communication buffers (<a href="#sec-activations-1">Section 3.1</a>) explain. The runs without DistMoE
+  don't show it. We fit it to the runs rather than guess where it goes.</li>
+</ul>
+<div class="figure"><table class="dtable"><tr><th>Per GPU</th><th>FSDP + EP 64, Dist-MoE<span class="sub">0 all-to-all peers</span></th><th>PP 8, CP 8, Dist-MoE, Ulysses MLA<span class="sub">7 all-to-all peers</span></th><th>FSDP + EP 64, NCCL all-to-all, CP 32 Ulysses<span class="sub">94 all-to-all peers</span></th></tr><tr><td>Usable HBM (what the driver reports)</td><td>297 GB</td><td>297 GB</td><td>297 GB</td></tr><tr><td>CUDA context</td><td>&minus; 730 MB</td><td>&minus; 730 MB</td><td>&minus; 730 MB</td></tr><tr><td>NCCL ring / tree buffers<span class="sub">~1.07 GB per communicator, 8 communicators</span></td><td>&minus; 8.59 GB</td><td>&minus; 8.59 GB</td><td>&minus; 8.59 GB</td></tr><tr><td>NCCL all-to-all buffers<span class="sub">~0.41 GB per NVLink peer</span></td><td>-</td><td>&minus; 2.86 GB</td><td>&minus; 38.4 GB</td></tr><tr><td>Not yet attributed, with DistMoE<span class="sub">fit to the full-scale runs</span></td><td>&minus; 18.3 GB</td><td>&minus; 18.3 GB</td><td>-</td></tr><tr><td>Outside PyTorch</td><td style="background: rgba(227, 73, 72, 0.12);"><b>27.6 GB</b></td><td style="background: rgba(227, 73, 72, 0.12);"><b>30.4 GB</b></td><td style="background: rgba(227, 73, 72, 0.12);"><b>47.7 GB</b></td></tr><tr><td><b>Left for PyTorch</b><span class="sub">before DistMoE's symmetric buffers (Section 3.1)</span></td><td><b>269 GB</b></td><td><b>267 GB</b></td><td><b>249 GB</b></td></tr></table></div>
+
+<p>CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
+measurement). Capping NCCL's channels per communicator shrinks its buffers (8
+channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x
+on 4 GPUs, so it only suits communicators off the critical path.</p></details>
 <hr class="section-sep">
 <h1 id="sec-thanks">Thank You</h1><div class="sec-meta"><a href="#toc">&#8593; Contents</a></div>
 
@@ -3034,7 +3037,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-04 22:01 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-04 22:04 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

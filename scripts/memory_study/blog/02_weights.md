@@ -55,47 +55,6 @@ the persistent state alone fills a quarter of it. The stashed activations of a
 single 8K sequence, 746 GB, are 2.6 times one GPU. It is an understatement to
 call this model memory hungry!
 
-### How much of the 288 GB can PyTorch use?
-
-One more number before we start sharding: the budget itself. A GB300 is sold
-as 288 GB, and the driver reports 297 GB usable (276.6 GiB). But not all of
-it is PyTorch's. CUDA keeps a context, and NCCL keeps buffers for every
-communicator, outside PyTorch's allocator. On our first full-scale runs, an
-out-of-memory error at 224 GiB allocated, on a GPU with 276.6 GiB, is what made
-us look.
-
-We measured where it goes on one GB300 node:
-
-- **CUDA context:** about 0.7 GB.
-- **NCCL ring and tree buffers:** about 1.07 GB per communicator. A config uses
-  several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.
-- **NCCL all-to-all buffers:** about 0.41 GB per peer. NCCL gives every NVLink
-  peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
-  its own buffers, and it only lowers that when a communicator spans more than
-  one NVL domain. An all-to-all over 64 GPUs inside one NVL domain has 63
-  peers: about 26 GB.
-- **About 18 GB we have not attributed yet.** Our full-scale DistMoE runs hold
-  this much more outside PyTorch than the parts above and DistMoE's own
-  communication buffers explain (those scale with tokens, so we count them
-  with the activations in [[activations.1]]). The runs without DistMoE don't
-  show it. We fit it to the runs rather than guess where it goes.
-
-::: figure hbm-budget
-
-*CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
-measurement). Capping NCCL's channels per communicator shrinks its buffers
-(8 channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x on 4 GPUs, so
-it only suits communicators off the critical path.*
-
-So with DistMoE, PyTorch gets about 269 GB, not 288 GB (less DistMoE's
-communication buffers, which we count with the activations), and a config that
-runs its EP or CP all-to-alls on NCCL gets less: 249 GB with EP 64 and Ulysses
-CP 32. Time for a nugget:
-
-> NUGGET: On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.
-
-> CAVEAT: The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. We leave room for it in [[activations]] with a fixed safety margin rather than a model of its own.
-
 ## Shrinking the weight footprint: ZeRO/FSDP, EP, TP and PP
 
 Alright, time to roll up our sleeves! Let's shard the persistent state and fit
@@ -178,13 +137,27 @@ GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
 persistent state plus working set down to 85.3 GB, way under the 269 GB
-PyTorch can use, and leaving about 180 GB for activations.
+PyTorch can use, and leaving about 180 GB for activations. (Why 269 GB and not
+288? The driver reports 297 GB usable, and about 28 GB of it never reaches
+PyTorch's allocator: CUDA's context, NCCL's buffers, about 1 GB for each
+communicator, and memory our DistMoE runs hold that we have not attributed
+yet. [[methodology.3]] has the breakdown.)
 
 ::: figure zero-ep-table
 
 EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
+
+On NCCL, the all-to-alls cost memory too. NCCL gives every NVLink peer of a
+communicator 32 channels on a GB300, each with its own buffers, about 0.41 GB
+per peer in all. An EP 64 all-to-all inside one NVL domain has 63 peers, so it
+holds about 26 GB of every GPU before a single activation. DistMoE writes
+straight into its peers' memory instead, so it skips these buffers (its own
+communication buffers scale with tokens; we count them with the activations in
+[[activations.1]]).
+
+> NUGGET: On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.
 
 **Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
 this question at this point in my walkthrough. If you are

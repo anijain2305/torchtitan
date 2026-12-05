@@ -102,4 +102,29 @@ is coming. A receiver that posts it only when it needs the data makes every hop
 start late: PyTorch's plain 1F1B does that for activations, which adds about
 0.1 hop per microbatch; its interleaved schedule posts early.
 
+## Memory Outside PyTorch
+
+Not all of a GB300's memory reaches PyTorch's allocator. On our first
+full-scale runs, an out-of-memory error at 224 GiB allocated, on a GPU with
+276.6 GiB, is what made us look. We measured where it goes on one GB300 node:
+
+- **CUDA context:** about 0.7 GB.
+- **NCCL ring and tree buffers:** about 1.07 GB per communicator. A config uses
+  several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.
+- **NCCL all-to-all buffers:** about 0.41 GB per peer. NCCL gives every NVLink
+  peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
+  its own buffers, and it only lowers that when a communicator spans more than
+  one NVL domain.
+- **About 18 GB we have not attributed yet.** Our full-scale DistMoE runs hold
+  this much more outside PyTorch than the parts above and DistMoE's own
+  communication buffers ([[activations.1]]) explain. The runs without DistMoE
+  don't show it. We fit it to the runs rather than guess where it goes.
+
+::: figure hbm-budget
+
+CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
+measurement). Capping NCCL's channels per communicator shrinks its buffers (8
+channels: 2.1 to 0.5 GB per communicator) but cuts all-to-all bandwidth by 3x
+on 4 GPUs, so it only suits communicators off the critical path.
+
 ## Notes

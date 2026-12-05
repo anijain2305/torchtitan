@@ -138,7 +138,9 @@ fits. Three details matter:
   away, with nothing to hide behind.
 - **A margin.** We keep 10 GiB (10.7 GB) of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
-  optimizer's scratch ([[weights.1.1]]).
+  optimizer's scratch (below).
+
+> CAVEAT: The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. The margin is our room for it, rather than a model of its own.
 
 When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit.
@@ -201,7 +203,9 @@ untouched.
 
 Two details for the memory model. Ulysses stashes its all-to-all buffers for
 backward, and they are big: at 1M context they were 4.5x the attention
-kernel's own stash, so we count them with core attention. And Ulysses has a
+kernel's own stash, so we count them with core attention. Its all-to-all also
+runs on NCCL, so it pays NCCL's buffers for every peer (see EP in [[weights.2.2]]): about
+13 GB of every GPU at CP 32. And Ulysses has a
 ceiling: it spreads MLA's heads over the CP ranks, so its degree cannot go past
 the head count. The alternative, gathering MLA's keys and values from every
 rank, materializes the whole context's keys and values on every GPU; at 1M
@@ -282,7 +286,7 @@ There is a fascinating world of pipeline schedules out there, and I hope to lear
 
 With all the pieces in place, here is the greedy's pick for every config, from
 the training playbook's memory model. Each row shows the worst PP rank's peak
-against its budget (the usable HBM, less the memory outside PyTorch and the
+against its budget (the usable HBM, less the memory outside PyTorch ([[methodology.3]]) and the
 10.7 GB margin), the CPU memory its offload uses, and how the four regions
 ([[activations.2.1]]) split between kept, offloaded and recomputed, by bytes.
 "Added per update" is what the pick costs in recompute and exposed copies;
