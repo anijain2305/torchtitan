@@ -486,7 +486,7 @@ check the model: its memory fit, its step times, and its rankings
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">15 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">10 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">17 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">10 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -1320,7 +1320,7 @@ that room in <a href="#sec-activations">Section 3</a>.</p>
 <p>That wraps up the weights. We have a few candidates that fit in memory; next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
-<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">15 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">17 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>This section covers step 2 of the playbook, and completes the memory half of the
 performance model. Each config from <a href="#sec-weights">Section 2</a> leaves a budget for
@@ -1582,10 +1582,11 @@ that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:</p>
 <ul>
 <li><strong>The peak is a moment.</strong> With PP, a layer's activations count once for
-  every microbatch alive at the step's worst moment (<a href="#sec-activations-2-3">Section 3.2.3</a>). A
-  late layer is released sooner, so it frees less per byte and costs less to
-  keep. The greedy checks every moment of the schedule and takes the worst,
-  rank by rank.</li>
+  every microbatch alive on its rank at the rank's worst moment, and that
+  count differs from layer to layer. So the same move frees different amounts
+  of memory on different layers; <a href="#sec-activations-2-3">Section 3.2.3</a> works through an example.
+  The greedy checks every moment of the schedule and takes the worst, rank by
+  rank.</li>
 <li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
   offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
@@ -1714,6 +1715,32 @@ three ranks fit with nothing recomputed; with <code>v = 2</code>, rank 1 is 313 
 and rank 7 only 33 GB. The measured peaks of a PP 8 run at 8K show the same
 slope, from 261 GB on stage 0 to 177 GB on stage 7, which is why the greedy
 picks a policy per rank.</p>
+<p><strong>What this means for the greedy.</strong> Recomputing a region costs the same time
+in every layer: it is redone once per microbatch, 64 times per update at PP 8.
+But the memory it frees depends on how many copies of that region are alive at
+the rank's worst moment. Take rank 0 at PP 8 with <code>v = 2</code>. At its worst
+moment, 15 microbatches have gone through its first chunk (layers 0-4) and
+are waiting for their backward, but only 8 have gone through its second chunk
+(layers 47-52), because those started later and their backward comes sooner.
+So recomputing a region of layer 2 frees 15 copies of it, and the same region
+of layer 50 frees only 8, for the same recompute time. Per byte freed, the
+early chunk is almost twice as cheap, and the greedy recomputes there first.
+Under 1F1B, every layer of a rank has the same count (8 on rank 0, down to 1 on
+rank 7), so the difference is only between ranks. The worst moment can also
+move: once the first chunk's regions are gone, the peak may shift to a moment
+where the second chunk holds more. That is why the greedy re-checks every
+moment after each move.</p>
+<p><strong>Different ranks, different work.</strong> A policy per rank means each rank
+recomputes a different amount. In our PP 8, <code>v = 2</code> pick, rank 1 adds 1.4 s
+per update in recompute and exposed copies, rank 7 only 0.3 s. But a pipeline
+runs at the pace of its slowest rank: the others wait for it, and the waiting
+shows up as a larger bubble. The step model captures this, since every stage's
+time includes its own recompute, so the ranking in <a href="#sec-ranking">Section 5</a> pays for the
+imbalance. The greedy itself does not try to balance: it only minimizes each
+rank's own added time. A better plan would shift work instead of adding it,
+for example by giving the first ranks fewer layers (TorchTitan lets you set the
+split by hand), which lowers both their memory and their compute. We did not
+search over layer splits.</p>
 <div class="caveat"><div class="caveat-label">Caveat</div><p>On 512 GB300s at 8K, <code>v = 4</code> ran out of memory where <code>v = 2</code> fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.</p></div>
 
 <p>There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.</p>
@@ -3059,7 +3086,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-05 12:05 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-05 12:09 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

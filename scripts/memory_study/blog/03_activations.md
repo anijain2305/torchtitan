@@ -132,10 +132,11 @@ that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:
 
 - **The peak is a moment.** With PP, a layer's activations count once for
-  every microbatch alive at the step's worst moment ([[activations.2.3]]). A
-  late layer is released sooner, so it frees less per byte and costs less to
-  keep. The greedy checks every moment of the schedule and takes the worst,
-  rank by rank.
+  every microbatch alive on its rank at the rank's worst moment, and that
+  count differs from layer to layer. So the same move frees different amounts
+  of memory on different layers; [[activations.2.3]] works through an example.
+  The greedy checks every moment of the schedule and takes the worst, rank by
+  rank.
 - **Offload has two budgets.** The copies must hide behind compute: the
   offloader copies layer *i* out while layer *i + 1* runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
@@ -279,6 +280,34 @@ three ranks fit with nothing recomputed; with `v = 2`, rank 1 is 313 GB over
 and rank 7 only 33 GB. The measured peaks of a PP 8 run at 8K show the same
 slope, from 261 GB on stage 0 to 177 GB on stage 7, which is why the greedy
 picks a policy per rank.
+
+**What this means for the greedy.** Recomputing a region costs the same time
+in every layer: it is redone once per microbatch, 64 times per update at PP 8.
+But the memory it frees depends on how many copies of that region are alive at
+the rank's worst moment. Take rank 0 at PP 8 with `v = 2`. At its worst
+moment, 15 microbatches have gone through its first chunk (layers 0-4) and
+are waiting for their backward, but only 8 have gone through its second chunk
+(layers 47-52), because those started later and their backward comes sooner.
+So recomputing a region of layer 2 frees 15 copies of it, and the same region
+of layer 50 frees only 8, for the same recompute time. Per byte freed, the
+early chunk is almost twice as cheap, and the greedy recomputes there first.
+Under 1F1B, every layer of a rank has the same count (8 on rank 0, down to 1 on
+rank 7), so the difference is only between ranks. The worst moment can also
+move: once the first chunk's regions are gone, the peak may shift to a moment
+where the second chunk holds more. That is why the greedy re-checks every
+moment after each move.
+
+**Different ranks, different work.** A policy per rank means each rank
+recomputes a different amount. In our PP 8, `v = 2` pick, rank 1 adds 1.4 s
+per update in recompute and exposed copies, rank 7 only 0.3 s. But a pipeline
+runs at the pace of its slowest rank: the others wait for it, and the waiting
+shows up as a larger bubble. The step model captures this, since every stage's
+time includes its own recompute, so the ranking in [[ranking]] pays for the
+imbalance. The greedy itself does not try to balance: it only minimizes each
+rank's own added time. A better plan would shift work instead of adding it,
+for example by giving the first ranks fewer layers (TorchTitan lets you set the
+split by hand), which lowers both their memory and their compute. We did not
+search over layer splits.
 
 > CAVEAT: On 512 GB300s at 8K, `v = 4` ran out of memory where `v = 2` fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.
 
