@@ -154,7 +154,7 @@ expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
 On NCCL they would cost memory too: NCCL keeps buffers for every peer of an
 all-to-all, about 26 GB per GPU at EP 64. DistMoE writes straight into its
-peers' memory and skips them ([[methodology.3]] has the measurements).
+peers' symmetric memory and avoids them ([[methodology.3]] has the measurements).
 
 **Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
 this question at this point in my walkthrough. If you are
@@ -175,8 +175,6 @@ and explore TP.
 
 ### Shrinking the dense weights with TP
 
-> NOTE: The TP direction is mostly an exercise in building the mental model. TP puts communication on the critical path in every one of the 93 layers, on top of EP's all-to-alls, so you would expect it to be slow. Measured, it is not that simple: at 1M context, TP 2 x CP 16 ran within 2% of CP 32 on 512 GB300s. Two practical limits keep the degree low today, though: DistMuon in TorchTitan does not support TP yet, and MXFP8's 32 x 32 weight blocks do not divide KDA's `beta` projection at TP 4 (96 heads / 4 = 24 rows), so TP 4 and above must keep it in bf16.
-
 Spoiler alert: TP shows up again later, to shrink the activations. For now,
 let's carry on shrinking the weights.
 
@@ -195,24 +193,21 @@ shrinks the dense part.
 
 
 **What TP buys.** For memory under FSDP + EP, not much: the dense part of the
-working set is already small. So let's go back to a clean slate and start from ZeRO-1,
-which we discarded earlier.
+working set is already small. TP has more to go after under ZeRO-1, which we
+discarded earlier, so let's treat it as a mental exercise; we will not rank
+these configs. With EP 64, the experts' gradients drop to 170 GB while the
+dense ones stay at 227 GB, so the dense part is now the larger one, and TP's to
+shrink. But is there room for it?
 
 ::: figure ep-tp-table
 
-Let's get our bearings with two rows: plain ZeRO-1, and ZeRO-1 + EP 64 without
-TP. Here is the flip again. Under plain ZeRO-1, the experts are 98% of the
-gradients. Add EP 64 and their gradients drop to 170 GB, while the dense
-gradients stay at 227 GB. The compute weights flip the same way. Now TP has
-something to go after: the dense part.
-
-But with EP 64 there is little room for it. The boxed parts are what TP cannot
-touch (CUDA and NCCL's buffers included), and they add up to 272 GB, leaving
-only 25 GB of the GPU's 297 GB. That is not enough for the dense part at any TP
-degree: even at TP 8 it needs 62 GB.
-
-So we raise EP to 128. The part TP cannot touch drops to 166 GB, and now TP has
-room: TP 4 fits with 37 GB to spare, and TP 8 with 69 GB.
+- **EP 64: too little room.** The boxed parts are what TP cannot touch (CUDA
+  and NCCL's buffers included). They add up to 272 GB, leaving 25 GB of the
+  GPU's 297 GB, and even at TP 8 the dense part needs 61 GB.
+- **EP 128: too slow.** The part TP cannot touch drops to 166 GB, which leaves
+  plenty of room. But an EP group of 128 spans two NVL domains, so half of
+  DistMoE's traffic would cross InfiniBand ([[latency.2.1]]). TorchTitan also
+  cannot run ZeRO-1 without PP today.
 
 ### Shrinking the weights with PP
 

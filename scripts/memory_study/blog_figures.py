@@ -1057,17 +1057,19 @@ def _split_note(experts: float, experts_deg: str, dense: float, dense_deg: str, 
     return f"dense {_dec(dense)} ({dense_deg})<br>{e}"
 
 
-EP_TP_ROWS = [(1, ep, t) for ep in (64, 128) for t in (1, 2, 4, 8)]
+EP_TP_ROWS = [(1, 64, 1), (1, 128, 1)]
 
 
 def ep_tp_table() -> str:
-    """Persistent state + working set per GPU for ZeRO-1 with EP and TP (no
-    PP), plus what is left of one GPU for activations. In each EP group's
-    no-TP row, the four parts TP cannot shrink (master weights, optimizer
-    state, the experts' gradients and compute weights) are boxed, and the page
-    script draws a bracket from them to a callout with their sum in the row
-    below. ZeRO-1 has no working-set gradients, so that column is left out.
-    Independent of the context length."""
+    """Persistent state + working set per GPU for ZeRO-1 + EP 64 and EP 128
+    without TP (no PP), plus what is left of one GPU for activations. In each
+    row, the parts TP cannot shrink (master weights, optimizer state, CUDA +
+    NCCL, the experts' gradients and compute weights) are boxed, and the page
+    script draws a bracket from them to a callout with their sum and the
+    verdict in the row below: EP 64 leaves too little room for TP's dense
+    part, EP 128 leaves room but spans two NVL domains. ZeRO-1 has no
+    working-set gradients, so that column is left out. Independent of the
+    context length."""
     rule = "border-left: 2px solid #898781;"
     tint = "background: rgba(137, 135, 129, 0.10);"
     center = "text-align: center !important;"
@@ -1083,23 +1085,6 @@ def ep_tp_table() -> str:
            "<tr>" + "".join(th(h, (rule if i in (0, 3, 4) else "") + center)
                             for i, h in enumerate(("Master weights", "Gradients", "Optimizer state",
                                                    "Compute weights", "CUDA + NCCL"))) + "</tr>"]
-    # reminder rows from the ZeRO table, greyed, so the EP + TP rows read against them
-    out.append(f'<tr><td colspan="{ncol}" style="{tint} font-weight: 600;">From the ZeRO table</td></tr>')
-    P = _data()["persistent"]["model"]
-    g_exp, g_dense = P["grads"]["routed"], sum(P["grads"].values()) - P["grads"]["routed"]
-    w_exp = MXFP8_WEIGHT_BYTES * P["weights"]["routed"] / 4
-    for zr in zero_parts("8K")[:2]:
-        vals = list(zr["persistent"]) + [zr["working"][0], zr["nccl"]]
-        notes = list(zr["cell_notes"])[:4] + [""]
-        notes[1] = _split_note(g_exp, "unsharded", g_dense, "unsharded")
-        if vals[3]:
-            notes[3] = _split_note(w_exp, "whole", vals[3] - w_exp, "whole")
-        cells = "".join((f'<td style="{rule}">' if i in (0, 3, 4) else "<td>")
-                        + ((_dec(v) + (f'<span class="sub">{notes[i]}</span>' if notes[i] else "")) if v else "-")
-                        + "</td>" for i, v in enumerate(vals))
-        out.append(f'<tr style="opacity: 0.55;"><td>{zr["label"]}</td>{cells}'
-                   f'<td style="{rule}"><b>{_dec(sum(vals))}</b></td>'
-                   f'<td style="{rule}">over by {_dec(sum(vals) - GPU_BYTES)}</td></tr>')
     family = None
     for zero, ep, tp in EP_TP_ROWS:
         r = ep_tp_parts(zero, ep, tp)
@@ -1122,10 +1107,12 @@ def ep_tp_table() -> str:
                    f'<td style="{rule}{shade}">{_dec(left) if left > 0 else "over by " + _dec(-left)}</td></tr>')
         if g:
             r8 = ep_tp_parts(zero, ep, 8)
-            margin, dense_tp8 = GPU_BYTES - r["fixed"], r8["total"] - r8["fixed"]  # "only": not even TP 8 fits
+            margin, dense_tp8 = GPU_BYTES - r["fixed"], r8["total"] - r8["fixed"]
+            verdict = (f"too little room: even TP 8 needs {_dec(dense_tp8)}" if margin < dense_tp8
+                       else "room for TP, but EP 128 spans two NVL domains: too slow")
             out.append(f'<tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;">'
                        f'<span class="tpfix-sum" data-g="{g}">TP cannot shrink: <b>{_dec(r["fixed"])}</b>, '
-                       f'leaving {"only " if margin < dense_tp8 else "a "}{_dec(margin)}{" of" if margin < dense_tp8 else ""} margin</span></td>'
+                       f'leaving {_dec(margin)}: {verdict}</span></td>'
                        f'<td colspan="2"></td></tr>')
     out.append("</table></div>")
     return "".join(out)
@@ -1161,7 +1148,7 @@ def pp_weight_parts(P: int, tp: int = 1) -> dict:
 def pp_weight_table() -> str:
     """Weight footprint (persistent state + working set) per GPU on the first
     stage for ZeRO-1 + PP 4 / 8 / 16 with EP = the stage, next to ZeRO-1 + EP 64
-    from 3.2.3 (greyed), so the arrows credit PP alone: PP 8 runs the same EP 64
+    from the TP table (greyed), so the arrows credit PP alone: PP 8 runs the same EP 64
     inside each stage. Same columns as ep-tp-table.
     Independent of the context length."""
     rule = "border-left: 2px solid #898781;"
@@ -1196,7 +1183,7 @@ def pp_weight_table() -> str:
                    f'<td style="{rule}"><b>{_dec(total)}</b></td>'
                    f'<td style="{rule}{shade}">{_dec(left) if left > 0 else "over by " + _dec(-left)}</td></tr>')
 
-    out.append(f'<tr><td colspan="{ncol}" style="{tint} font-weight: 600;">From 3.2.3</td></tr>')
+    out.append(f'<tr><td colspan="{ncol}" style="{tint} font-weight: 600;">From the TP table above</td></tr>')
     z = ep_tp_parts(1, 64, 1)  # ZeRO-1 + EP 64 over 512 GPUs, no PP
     P_ = _data()["persistent"]["model"]
     n_exp = P_["weights"]["routed"] / 4  # routed-expert params

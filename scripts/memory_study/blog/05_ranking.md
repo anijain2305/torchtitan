@@ -171,8 +171,7 @@ least 16 GPUs, with PP 1:
   TP 2 x CP 16, and by 3-4% over TP 4 and TP 8. Measured on 512 GB300s, CP 32
   beat TP 2 x CP 16 by 1.6% (378 against 372 tokens per second per GPU).
 - **Higher TP adds blockers the model does not price.** At TP 4, MXFP8's
-  32 x 32 blocks no longer divide KDA's `beta` projection, so it stays bf16,
-  and DistMuon needs TP support. A run in Megatron's layout (TP 4, PP 4,
+  32 x 32 blocks no longer divide KDA's `beta` projection, so it stays bf16. A run in Megatron's layout (TP 4, PP 4,
   CP 32) reached 233 tokens per second per GPU, against CP 32's 378.
 - **CP has a ceiling too.** Ulysses spreads MLA's 96 heads over the CP ranks,
   so TP x CP cannot pass 32 with Ulysses; gathering MLA's keys and values

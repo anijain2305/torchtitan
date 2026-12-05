@@ -322,8 +322,7 @@ under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
 
 ::: figure fit-configs-pp
 
-The ZeRO-1 + EP 128 + TP configs from [[weights.2.3]] drop out here:
-TorchTitan cannot run ZeRO-1 without PP, and TP 4 and 8 are blocked today.
+As promised in [[weights.2.3]], the ZeRO-1 + EP + TP configs are not here.
 
 **How far to trust these numbers?** The memory model behind these tables is
 calibrated on 79 per-rank peaks from 23 runs on 512 GB300s, from 4K to 1M
