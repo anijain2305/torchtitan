@@ -460,7 +460,7 @@ check the model: its memory fit, its step times, and its rankings
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">15 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">15 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">10 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -2597,7 +2597,7 @@ exposed, and the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</
 <p>Each config also runs the remat and offload settings it picked in <a href="#sec-activations-3">Section 3.3</a>,
 so the compute model charges what those recompute and offload cost.</p>
 <hr class="section-sep">
-<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">9 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">10 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>And finally, without further ado: these are the configs of <a href="#sec-activations-3">Section 3.3</a> that
 fit in memory, ranked by the step time the performance model predicts
@@ -2608,13 +2608,13 @@ Esc releases). The toggle at the top right switches to 64K.</p>
 
 <p>First, the winners:</p>
 <ul>
-<li><strong>At 8K, interleaved PP 8 leads</strong>, with <code>v = 2</code> and <code>v = 4</code> tied (both
-  35.3 s, about 1,860 tokens per second per GPU), then PP 4 at <code>v = 4</code>
-  (36.0 s). FSDP 512 with two sequences per microbatch is close behind
-  (36.3 s), but with one sequence it falls to 46.6 s, and a TP or CP split
+<li><strong>At 8K, interleaved PP 8 leads</strong>: <code>v = 2</code> at 34.2 s (1,917 tokens per
+  second per GPU), with <code>v = 4</code> 0.2 s behind, then PP 4 at <code>v = 4</code> and <code>v = 2</code>
+  (34.8 s and 34.9 s). FSDP 512 with two sequences per microbatch is 2.1 s
+  behind (36.3 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.</li>
 <li><strong>At 64K, FSDP 256 with TP 2 wins</strong> (43.9 s, 1,490 tokens per second per
-  GPU): 3.6 s ahead of FSDP 256 with CP 2, and 3.8 s ahead of the best PP
+  GPU): 3.6 s ahead of FSDP 256 with CP 2, and 3.7 s ahead of the best PP
   config (PP 8 with CP 16).</li>
 </ul>
 <p>A wider search over every layout we can enumerate (436 at 8K, 416 at 64K,
@@ -2622,7 +2622,7 @@ TP up to 2) finds the same leaders. Let's look deeper into these rankings, and
 see whether what we learned explains them.</p>
 <h2 id="sec-ranking-1">5.1 The FSDP Conundrum: Behind at 8K, Ahead at 64K</h2>
 
-<p>At 8K, FSDP 512 with one sequence per microbatch is 11 s behind the leader
+<p>At 8K, FSDP 512 with one sequence per microbatch is 12 s behind the leader
 (click the FSDP + EP 64 family to see only the FSDP configs). Why?</p>
 <ul>
 <li><strong>Overlap is not free.</strong> FSDP's collectives take about as long as each
@@ -2630,7 +2630,7 @@ see whether what we learned explains them.</p>
   the whole time: 7.4 s of slowdown and 4.2 s exposed. Weight prep adds 3.8 s:
   FSDP repeats it every microbatch, while ZeRO-1 does it once per step.</li>
 <li><strong>Two sequences per microbatch</strong> halve all of that, and FSDP 512 comes
-  within 1.1 s of the leader.</li>
+  within 2.1 s of the leader.</li>
 <li><strong>CP and TP make it much worse.</strong> They multiply the microbatches: each one
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.</li>
@@ -2645,7 +2645,7 @@ and the bubble and CP's exposed communication add 2 to 4 s on top.</p>
 <h2 id="sec-ranking-2">5.2 Why PP 8 Wins</h2>
 
 <p><strong>PP 8 vs PP 16.</strong> At the same split and schedule, PP 16 is slower every time:
-36.3 s against 35.3 s at 8K (<code>v = 2</code>), 52.2 s against 51.1 s at 64K (<code>v = 2</code>,
+35.5 s against 34.2 s at 8K (<code>v = 2</code>), 51.3 s against 49.8 s at 64K (<code>v = 2</code>,
 CP 8). Two reasons:</p>
 <ul>
 <li><strong>Stage imbalance.</strong> With PP 16, each stage has only 6 layers. The first
@@ -2658,8 +2658,8 @@ CP 8). Two reasons:</p>
 </ul>
 <p>PP 16's one advantage, half the layers per stage, frees too little memory to
 matter: twice the microbatches in flight cancel most of it.</p>
-<p><strong>And PP 4?</strong> It is close behind at 8K (36.0 s at <code>v = 4</code>). It holds twice the
-layers per stage, so it has to recompute more (6.8 s against PP 8's 5.6 s),
+<p><strong>And PP 4?</strong> It is close behind at 8K (34.8 s at <code>v = 4</code>). It holds twice the
+layers per stage, so it has to recompute more (5.4 s against PP 8's 4.6 s),
 and ZeRO-1's once-per-step gather and reduce-scatter cost more over 128 GPUs.
 It keeps EP at 64: an EP group over the whole 128-GPU stage would span two NVL
 domains and send half of DistMoE's traffic over InfiniBand
@@ -2681,33 +2681,34 @@ But it is not free:</p>
 <tbody>
 <tr>
 <td>1F1B (chain)</td>
-<td>36.6 s</td>
+<td>35.9 s</td>
 <td>3.2 s</td>
+<td>0.5 s</td>
 <td>0.3 s</td>
-<td>0.2 s</td>
 </tr>
 <tr>
 <td>Interleaved, <code>v = 2</code> (cache)</td>
-<td>35.3 s</td>
-<td>1.2 s</td>
+<td>34.2 s</td>
+<td>1.1 s</td>
 <td>0.3 s</td>
 <td>0.5 s</td>
 </tr>
 <tr>
 <td>Interleaved, <code>v = 4</code> (cache)</td>
-<td>35.3 s</td>
-<td>0.6 s</td>
+<td>34.4 s</td>
+<td>0.5 s</td>
 <td>0.5 s</td>
 <td>1.0 s</td>
 </tr>
 </tbody>
 </table>
 <ul>
-<li>The bubble shrinks by about <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 2.8x at
-  <code>v = 2</code>, 5x at <code>v = 4</code>.</li>
+<li>The bubble shrinks with <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 3x at <code>v = 2</code>, 6x
+  at <code>v = 4</code>.</li>
 <li><strong>Each chunk costs a fixed overhead</strong> (kernel launches and synchronization
   per microbatch per chunk, measured on the cluster). It doubles with <code>v</code>, and
-  at <code>v = 4</code> it eats the smaller bubble: <code>v = 4</code> ties <code>v = 2</code>. That is what
+  at <code>v = 4</code> it eats the smaller bubble: <code>v = 4</code> ends up 0.2 s behind <code>v = 2</code>,
+  within noise. That is what
   512-GPU runs measured too: at 4K, <code>v = 4</code> ran as fast as <code>v = 2</code>, and at 64K
   they were within 0.4%.</li>
 <li>The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
@@ -2720,7 +2721,7 @@ But it is not free:</p>
 <p>Attention residuals make a stage need the blocks of every stage before it, so a
 hop carries more than the hidden state (<a href="#sec-latency-3-2">Section 4.3.2</a>). Does that make hops
 expensive? For Kimi K3, no: PP 8's hops cost a few tenths of a second per
-step, and even PP 16 with plain 1F1B, the worst case, pays about a second.</p>
+step, and even PP 16 with plain 1F1B, the worst case, pays under two seconds.</p>
 <p>That is thanks to a design choice in Kimi K3. Its layers are grouped into
 blocks of 12 (<a href="#sec-setup">Section 1</a>), so a stage needs at most 9 stack entries instead of
 every earlier layer's output. From reading the Kimi K3 paper, my guess is that
@@ -2734,10 +2735,10 @@ would hops matter without blocks? It takes a block size of 1 instead of 12:</p>
 <p>They would matter a lot:</p>
 <ul>
 <li><strong>The hops grow about tenfold.</strong> The 8K leaders, PP 8 at <code>v = 2</code> and
-  <code>v = 4</code>, go from 35.3 s to 38.4-38.9 s, behind FSDP 512 with two sequences
+  <code>v = 4</code>, go from 34.2-34.4 s to 37.5-38.0 s, behind FSDP 512 with two sequences
   per microbatch (36.3 s): PP's whole lead at 8K is gone.</li>
 <li><strong>Plain 1F1B suffers most,</strong> since it exposes its hops: PP 16 goes from
-  37.9 s to 62.4 s.</li>
+  37.7 s to 62.4 s.</li>
 </ul>
 <p>This is a first-order answer, and many details are missing. But it is likely
 close to what the Kimi team ran into: high hop latency without blocks,
@@ -2775,21 +2776,21 @@ ranking mostly agrees, with one twist at 64K:</p>
 </tr>
 <tr>
 <td>8K, PP 8 interleaved <code>v = 2</code>, degree 2</td>
+<td>37.1 s</td>
 <td>37.5 s</td>
-<td>38.2 s</td>
-<td>TP, by 0.7 s</td>
+<td>TP, by 0.4 s</td>
 </tr>
 <tr>
 <td>64K, PP 8 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
 <td>50.0 s</td>
-<td>49.0 s</td>
-<td>CP, by 1.0 s</td>
+<td>48.9 s</td>
+<td>CP, by 1.1 s</td>
 </tr>
 <tr>
 <td>64K, PP 4 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
-<td>48.7 s</td>
-<td>48.5 s</td>
-<td>tie</td>
+<td>48.3 s</td>
+<td>47.8 s</td>
+<td>CP, by 0.5 s</td>
 </tr>
 </tbody>
 </table>
@@ -2798,7 +2799,7 @@ ranking mostly agrees, with one twist at 64K:</p>
   shrinks what it gathers, while CP only multiplies the microbatches. At 64K
   there is a second reason: KDA runs 2x slower per token under CP, and TP 2
   speeds it up 1.8x (<a href="#sec-latency-1-2">Section 4.1.2</a>). That is 2.7 s of the 3.6 s.</li>
-<li><strong>Under PP, it is a tie, or CP by a little.</strong> ZeRO-1 moves the weights once
+<li><strong>Under PP, they are within about a second.</strong> ZeRO-1 moves the weights once
   per step, so TP's smaller weights save little. Async TP hides most of TP's
   communication (about 1 s stays exposed or slows the compute), and CP pays
   instead with the slower KDA kernel.</li>
@@ -2847,7 +2848,8 @@ three runs measured within 0.4% of each other, and the model spreads them by
 repeated runs alike.</p>
 <p>So read the two winners with that in mind. At 8K, the leader is the layout
 those runs found fastest, PP 8 at <code>v = 2</code>, and the model is 7% optimistic for
-it. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
+it. Our pick offloads 123 GB per GPU to the CPU, under the 172 GB host budget
+that the slow-starting offload runs exceeded (<a href="#sec-activations-2-1">Section 3.2.1</a>). At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
 groups (one rank's real allocations on one GPU) puts it about 11 GB over its
 budget with today's DistMoE build and CUDA graphs, so it needs more of its
 state on the host; the model still puts that variant at about 1,470 tokens per
@@ -3048,7 +3050,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-04 22:50 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-04 23:22 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
