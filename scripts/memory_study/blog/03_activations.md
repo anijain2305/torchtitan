@@ -99,10 +99,11 @@ There are two ways to stash less, and both trade something for memory:
   does not stash a region's tensors; it recomputes them in backward, at the
   cost of the recompute time. We keep DistMoE's buffer at its smallest, so
   every MoE layer recomputes its intermediates ([[activations.1]]). It is one
-  buffer for the whole model, not a per-layer choice, and per byte, recomputing
-  those intermediates costs less than recomputing the projections and
-  feed-forward linears our picks keep, so when memory is tight, that memory is
-  better spent on those.
+  buffer for the whole model, not a per-layer choice. We make this choice
+  because, per byte, recomputing those intermediates costs less than
+  recomputing the projections and feed-forward linears, the regions our search
+  chooses from (below). So when memory is tight, it is better spent on keeping
+  those.
 - **Offloading** stashes them in CPU memory instead: forward copies them out,
   backward copies them back, over the link between the GPU and its CPU (on a
   GB300, the C2C link to the Grace CPU). It costs bandwidth, and it is free as
