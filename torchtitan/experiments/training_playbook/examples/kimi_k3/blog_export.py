@@ -101,13 +101,15 @@ def budget_rows() -> list[dict]:
             "cuda_context": M.CUDA_CONTEXT,
             "nccl_rings": 8 * M.PER_COMMUNICATOR,
             "nccl_a2a": M.PER_NVLINK_A2A_PEER * peers,
-            "dist_moe_symmetric": M.DIST_MOE_SYMMETRIC
+            "dist_moe_symmetric": M.dist_moe_symmetric_bytes(c),
+            "dist_moe_unattributed": M.DIST_MOE_UNATTRIBUTED
             if c.moe_path == "dist_moe"
             else 0.0,
         }
         total = M.non_pytorch_bytes(c)
         assert abs(total - sum(parts.values())) < 1e3
-        out.append({"label": label, "a2a_peers": peers, "parts": parts, "total": total,
+        out.append({"label": label, "a2a_peers": peers,
+                    "local_tokens": c.local_tokens, "parts": parts, "total": total,
                     "usable": M.USABLE_HBM, "pytorch_budget": M.USABLE_HBM - total})  # fmt: skip
     return out
 
