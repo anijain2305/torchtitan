@@ -1143,18 +1143,35 @@ def pp_weight_parts(P: int, tp: int = 1) -> dict:
             "total": mo + exp_g + dense_g + exp_w + dense_w + nccl}
 
 
-def pp_stage_units(P: int) -> list[list[str]]:
-    """TorchTitan's default PP split for one chunk per rank: 93 layers plus
-    the embedding (one layer's slot, first stage) and the final norm + LM head
-    (two slots, last stage), 96 slots split evenly. Each stage is a list of
-    "E", "H" (norm + head) and layer indices as strings."""
+def pp_chunks(P: int, v: int = 1) -> list[list[list[str]]]:
+    """TorchTitan's default PP split: 93 layers plus the embedding (one
+    layer's slot, first chunk) and the final norm + LM head (two slots, last
+    chunk), 96 slots split evenly into P * v chunks, chunk c on rank c % P
+    (Interleaved 1F1B's round robin). Per rank, its chunks in order, each a
+    list of "E", "H" (norm + head) and layer indices as strings."""
     units = ["E"] + [str(i) for i in range(NUM_LAYERS)] + ["H", "H"]
-    n = len(units) // P
-    stages = [units[r * n:(r + 1) * n] for r in range(P)]
-    return [[u for i, u in enumerate(st) if not (u == "H" and i and st[i - 1] == "H")] for st in stages]
+    n = len(units) // (P * v)
+    chunks = [units[c * n:(c + 1) * n] for c in range(P * v)]
+    chunks = [[u for i, u in enumerate(ch) if not (u == "H" and i and ch[i - 1] == "H")] for ch in chunks]
+    return [chunks[r::P] for r in range(P)]
 
 
-def pp_rank_parts(P: int) -> list[dict]:
+def pp_stage_units(P: int, v: int = 1) -> list[list[str]]:
+    """Each rank's units over all its chunks (see pp_chunks)."""
+    return [[u for ch in rank for u in ch] for rank in pp_chunks(P, v)]
+
+
+def _chunk_label(chunks: list[list[str]]) -> str:
+    """'E + layers 0-4, 48-53 + H' for a rank's chunks."""
+    parts = []
+    for ch in chunks:
+        nums = [int(u) for u in ch if u not in ("E", "H")]
+        parts.append(f"{nums[0]}-{nums[-1]}" if len(nums) > 1 else f"{nums[0]}")
+    flat = [u for ch in chunks for u in ch]
+    return (("E + " if "E" in flat else "") + "layers " + ", ".join(parts) + (" + H" if "H" in flat else ""))
+
+
+def pp_rank_parts(P: int, v: int = 1) -> list[dict]:
     """ZeRO-1 + PP P with EP = the stage's 512 / P GPUs: each rank's weight
     footprint, with the same byte rules as pp_weight_parts but every rank's
     actual layers: KDA and MLA MoE layers (their own attention sizes), the
@@ -1170,7 +1187,7 @@ def pp_rank_parts(P: int) -> list[dict]:
     dense0 = per["KDA"][1] - d["layers"][0]["scope"]["stored"][1]["numel"] + 3 * sym["D"] * sym["F"]
     g = 512 // P
     out = []
-    for r, st in enumerate(pp_stage_units(P)):
+    for r, st in enumerate(pp_stage_units(P, v)):
         routed = dense = dense_q = 0.0
         for u in st:
             if u == "E" or u == "H":
@@ -1230,6 +1247,58 @@ def pp_rank_explorer() -> str:
     return (f'<div class="pr-explorer"><div class="pr-controls"><span>ZeRO-1 + PP, EP = the stage:</span>{btns}'
             f'<span class="pr-note">E: embedding, H: final norm + LM head; bar width: {GPU_LABEL}</span></div>'
             + "".join(panels) + f'<div class="pr-legend">{legend}</div></div>')
+
+
+def pp_schedule_explorer(ctx: str = "8K") -> str:
+    """Interactive: each PP rank's memory under 1F1B and Interleaved 1F1B
+    (v = 2, 4), for PP 4, 8 and 16 (buttons; PP 16 has no v = 4: 96 slots do
+    not split into 64 chunks). One bar per rank, on one scale for every
+    panel: its weights (pp_rank_parts, with CUDA + NCCL), DistMoE's scratch
+    (one buffer), and the activations of the layer-microbatches alive at its
+    worst moment (playbook pp_inflight shares, from PyTorch's own schedule
+    order) at our DistMoE setting with nothing else rematerialized
+    (distmoe_recompute). Row labels list the rank's chunks; a dashed line
+    marks one GB300."""
+    stash = distmoe_recompute(ctx)
+    scratch = DISTMOE_SCRATCH_MXFP8[ctx]
+    inflight = {(r["pp"], r["v"]): r["share"] for r in _pb()["pp_inflight"]}
+    combos = [(P, v) for P in (4, 8, 16) for v in (1, 2, 4) if (P, v) in inflight]
+    tot = lambda P, v, rk: rk["total"] + scratch + inflight[(P, v)][rk["rank"]] * stash
+    scale = max(tot(P, v, rk) for P, v in combos for rk in pp_rank_parts(P, v)) * 1.02
+    cols = (("Weights + CUDA/NCCL", "#898781"), ("DistMoE scratch", "#e87ba4"), ("Activations in flight", "#eda100"))
+    gpu = 100 * GPU_BYTES / scale
+    panels = []
+    for P, v in combos:
+        rows = []
+        chunks = pp_chunks(P, v)
+        for rk in pp_rank_parts(P, v):
+            sh = inflight[(P, v)][rk["rank"]]
+            vals = (rk["total"], scratch, sh * stash)
+            t = sum(vals)
+            segs = "".join(f'<span style="width: {100 * b / scale:.2f}%; background: {c}"></span>'
+                           for b, (_, c) in zip(vals, cols))
+            over = t - GPU_BYTES
+            label = _chunk_label(chunks[rk["rank"]])
+            tip = (f"Rank {rk['rank']}: {label}. Weights {_dec(rk['total'])}, DistMoE scratch {_dec(scratch)}, "
+                   f"activations {_dec(sh * stash)} ({sh:.2f}x one microbatch). Total {_dec(t)}: "
+                   + (f"{_dec(over)} over one GB300." if over > 0 else f"{_dec(-over)} under one GB300."))
+            rows.append(f'<div class="pr-row ps-row" title="{html.escape(tip)}"><span class="pr-lab"><b>Rank {rk["rank"]}</b> '
+                        f'{label}</span><span class="pr-bar ps-bar">{segs}'
+                        f'<i class="ps-gpu" style="left: {gpu:.2f}%"></i></span>'
+                        f'<span class="pr-val {"ps-over" if over > 0 else ""}">'
+                        + (f"{_dec(over)} over" if over > 0 else f"{_dec(-over)} left") + "</span></div>")
+        panels.append(f'<div class="pr-panel" data-pp="{P}" data-v="{v}"{"" if (P, v) == (8, 2) else " hidden"}>'
+                      + "".join(rows) + "</div>")
+    btn = lambda key, val, lab, on: f'<button class="pr-btn{" on" if on else ""}" data-{key}="{val}">{lab}</button>'
+    pp_btns = "".join(btn("pp", P, f"PP {P}", P == 8) for P in (4, 8, 16))
+    v_btns = "".join(btn("v", v, lab, v == 2) for v, lab in ((1, "1F1B"), (2, "Interleaved, v = 2"),
+                                                               (4, "Interleaved, v = 4")))
+    legend = "".join(f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>' for n, c in cols)
+    return (f'<div class="pr-explorer ps-explorer"><div class="pr-controls">{pp_btns}<span class="ps-sep"></span>{v_btns}</div>'
+            + "".join(panels)
+            + f'<div class="pr-legend">{legend}<span class="pr-leg"><i class="ps-gpu-leg"></i>{GPU_LABEL}</span>'
+            f'<span class="pr-note">{ctx}, our DistMoE setting, nothing else recomputed or offloaded; '
+            "E: embedding, H: final norm + LM head</span></div></div>")
 
 
 def pp_weight_table() -> str:
@@ -4248,6 +4317,7 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
                 "ep-tp-table": ep_tp_table,
                 "pp-weight-table": pp_weight_table,
                 "pp-rank-explorer": pp_rank_explorer,
+                "pp-schedule-explorer": pp_schedule_explorer,
                 "fit-configs": by_context(lambda c: fit_configs_pb("fsdp", c), "64K"),
                 "fit-configs-pp": by_context(lambda c: fit_configs_pb("pp", c), "64K"),
                 "fit-configs-interleaved": by_context(lambda c: fit_configs_table("interleaved", c)),

@@ -83,6 +83,7 @@ EXTRA_CSS = """
 .pr-btn { font: inherit; border: 1px solid var(--border); background: var(--surface-1); border-radius: 12px;
           padding: 2px 12px; cursor: pointer; color: var(--text-secondary); }
 .pr-btn.on { background: #2a78d6; color: #fff; border-color: #2a78d6; }
+.pr-btn:disabled { opacity: 0.4; cursor: not-allowed; }
 .pr-row { display: grid; grid-template-columns: 190px 1fr 80px; gap: 8px; align-items: center;
           font-size: 12px; padding: 2px 0; cursor: default; }
 .pr-row:hover { background: var(--wash); }
@@ -96,6 +97,13 @@ EXTRA_CSS = """
 .pr-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; font-size: 12px; color: var(--text-secondary); }
 .pr-leg { display: inline-flex; align-items: center; gap: 5px; }
 .pr-leg .sw { display: inline-block; width: 12px; height: 12px; border-radius: 2px; }
+.ps-row { grid-template-columns: 250px 1fr 90px; }
+.ps-bar { position: relative; overflow: visible; background: none; }
+.ps-bar > span:first-child { border-radius: 3px 0 0 3px; }
+.ps-gpu { position: absolute; top: -3px; bottom: -3px; border-left: 1.5px dashed #0b0b0b; }
+.ps-gpu-leg { display: inline-block; width: 0; height: 12px; border-left: 1.5px dashed #0b0b0b; }
+.pr-val.ps-over { color: #c23b3a; }
+.ps-sep { width: 12px; }
 @media (max-width: 640px) { .pr-row { grid-template-columns: 130px 1fr 70px; } .pr-note { margin-left: 0; } }
 .zs-head { display: flex; gap: 12px; align-items: baseline; min-height: 40px; }
 .zs-total { font-size: 18px; font-weight: 700; white-space: nowrap; }
@@ -630,12 +638,30 @@ for (const box of document.querySelectorAll(".zstep")) {{
   }});
   show(0, 512);
 }}
-// PP rank explorer: one panel per PP degree
-for (const box of document.querySelectorAll(".pr-explorer"))
+// PP rank explorers: one panel per PP degree (and schedule, when the figure has one)
+for (const box of document.querySelectorAll(".pr-explorer")) {{
+  const sel = {{}};
+  for (const b of box.querySelectorAll(".pr-btn.on")) for (const k in b.dataset) sel[k] = b.dataset[k];
+  const update = () => {{
+    let any = false;
+    for (const p of box.querySelectorAll(".pr-panel")) {{
+      p.hidden = !Object.keys(sel).every(k => p.dataset[k] === undefined || p.dataset[k] === sel[k]);
+      any = any || !p.hidden;
+    }}
+    for (const b of box.querySelectorAll(".pr-btn")) {{
+      const k = Object.keys(b.dataset)[0], trial = {{...sel, [k]: b.dataset[k]}};
+      b.disabled = ![...box.querySelectorAll(".pr-panel")].some(p =>
+        Object.keys(trial).every(kk => p.dataset[kk] === undefined || p.dataset[kk] === trial[kk]));
+    }}
+  }};
   for (const b of box.querySelectorAll(".pr-btn")) b.addEventListener("click", () => {{
-    for (const x of box.querySelectorAll(".pr-btn")) x.classList.toggle("on", x === b);
-    for (const p of box.querySelectorAll(".pr-panel")) p.hidden = p.dataset.pp !== b.dataset.pp;
+    const k = Object.keys(b.dataset)[0];
+    sel[k] = b.dataset[k];
+    for (const x of box.querySelectorAll(".pr-btn")) if (Object.keys(x.dataset)[0] === k) x.classList.toggle("on", x === b);
+    update();
   }});
+  update();
+}}
 // collapsed appendix: open it when a link (or the page URL) points inside it
 const openFor = id => {{
   const el = id && document.getElementById(id);

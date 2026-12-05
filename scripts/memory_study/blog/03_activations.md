@@ -252,29 +252,33 @@ and with uneven stages, even the steady state has bubbles.
 
 **Interleaved 1F1B.** To shrink 1F1B's bubble, Interleaved 1F1B cuts the
 model into `v` times more, smaller chunks and assigns them to the ranks round
-robin. With PP 8 and `v = 2`, rank 0 runs layers 0-5 and 48-53, rank 1 layers
-6-11 and 54-59, and so on. Each rank stores the same weights, just in `v`
+robin. With PP 8 and `v = 2`, rank 0 runs the embedding and layers 0-4, then
+layers 47-52; rank 1 runs layers 5-10 and 53-58, and so on. Each rank stores the same weights, just in `v`
 pieces, and the bubble shrinks by about `v` (we come back to this with the step
 time). The price is memory: to keep every rank busy, the first ranks start more
 microbatches before their first backward, so more activations are alive at
 once.
 
 How many? We count them from PyTorch's own schedule order, with TorchTitan's
-default layer split (the embedding takes a layer's slot in the first stage,
-and the norm and head two in the last). Each cell is the activations alive on
-the fullest rank at its worst moment, as a multiple of one microbatch through
-all 93 layers, at 8K:
+default layer split. Here is each rank's memory at its worst moment at 8K: its
+weights from [[weights.2.2]], DistMoE's scratch, and the activations of every
+microbatch alive on it, with DistMoE recomputing and nothing else recomputed
+or offloaded. Switch the PP degree and the schedule, and hover over a rank for
+its numbers:
 
-::: figure pp-schedule-acts
+::: figure pp-schedule-explorer
 
-1F1B holds about one microbatch's worth, as expected. Interleaving with
-`v = 2` holds 1.3 to 1.45x, and `v = 4` gives part of that back (1.1 to 1.2x),
-because smaller chunks release their microbatches sooner. Two things are easy
-to miss. The fullest rank is not always rank 0: under interleaving it is
-rank 1, whose first chunk has one more layer. And the last ranks hold far
-less, so they can afford to keep more. On a PP 8 run at 8K, the measured peaks
-fell from 261 GB on stage 0 to 177 GB on stage 7, and the greedy picks a policy
-per rank to use that room.
+Under 1F1B, the first rank holds about one microbatch's worth of activations,
+as expected. Interleaving with `v = 2` raises that to 1.3 to 1.45x, and
+`v = 4` gives part of it back (1.1 to 1.2x), because smaller chunks release
+their microbatches sooner. Two things are easy to miss. The fullest rank is
+not always rank 0: at PP 8 and 16 under interleaving it is rank 1, since rank 0
+gives one slot of its first chunk to the embedding. And the gap between ranks
+is large. At PP 8 with 1F1B, rank 0 is 168 GB over one GB300 while the last
+three ranks fit with nothing recomputed; with `v = 2`, rank 1 is 313 GB over
+and rank 7 only 33 GB. The measured peaks of a PP 8 run at 8K show the same
+slope, from 261 GB on stage 0 to 177 GB on stage 7, which is why the greedy
+picks a policy per rank.
 
 > CAVEAT: On 512 GB300s at 8K, `v = 4` ran out of memory where `v = 2` fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.
 
