@@ -1143,6 +1143,113 @@ def pp_weight_parts(P: int, tp: int = 1) -> dict:
             "total": mo + exp_g + dense_g + exp_w + dense_w + nccl}
 
 
+def pp_stage_units(P: int) -> list[list[str]]:
+    """TorchTitan's default PP split for one chunk per rank: 93 layers plus
+    the embedding (one layer's slot, first stage) and the final norm + LM head
+    (two slots, last stage), 96 slots split evenly. Each stage is a list of
+    "E", "H" (norm + head) and layer indices as strings."""
+    units = ["E"] + [str(i) for i in range(NUM_LAYERS)] + ["H", "H"]
+    n = len(units) // P
+    stages = [units[r * n:(r + 1) * n] for r in range(P)]
+    return [[u for i, u in enumerate(st) if not (u == "H" and i and st[i - 1] == "H")] for st in stages]
+
+
+def pp_rank_parts(P: int) -> list[dict]:
+    """ZeRO-1 + PP P with EP = the stage's 512 / P GPUs: each rank's weight
+    footprint, with the same byte rules as pp_weight_parts but every rank's
+    actual layers: KDA and MLA MoE layers (their own attention sizes), the
+    dense layer 0 (FFN F wide), the embedding on the first rank and the LM
+    head on the last (bf16 compute copies)."""
+    d, sym = _data(), _data()["symbols"]
+    per = {}
+    for lay in d["layers"]:
+        st = {r["key"]: r["numel"] for r in lay["scope"]["stored"]}
+        per[lay["attn"]] = (st["routed"], sum(st.values()) - st["routed"])
+    q = dense_quantized_params()
+    emb = sym["V"] * sym["D"]
+    dense0 = per["KDA"][1] - d["layers"][0]["scope"]["stored"][1]["numel"] + 3 * sym["D"] * sym["F"]
+    g = 512 // P
+    out = []
+    for r, st in enumerate(pp_stage_units(P)):
+        routed = dense = dense_q = 0.0
+        for u in st:
+            if u == "E" or u == "H":
+                dense += emb
+            elif u == "0":
+                dense += dense0
+            else:
+                rt, dn = per["MLA" if int(u) in MLA_LAYERS else "KDA"]
+                routed, dense, dense_q = routed + rt, dense + dn, dense_q + min(q, dn)
+        mo = 8 * (routed + dense) / g
+        grads = 4 * routed / g + 4 * dense
+        comp = MXFP8_WEIGHT_BYTES * (routed / g + dense_q) + 2 * (dense - dense_q)
+        parts = {"master": mo / 2, "grads": grads, "optim": mo / 2, "comp": comp, "nccl": nccl_bytes()}
+        out.append({"rank": r, "units": st, "layers": sum(u not in ("E", "H") for u in st), "gpus": g,
+                    "parts": parts, "total": sum(parts.values()),
+                    "exp_g": 4 * routed / g, "dense_g": 4 * dense,
+                    "exp_w": MXFP8_WEIGHT_BYTES * routed / g, "dense_w": comp - MXFP8_WEIGHT_BYTES * routed / g})
+    return out
+
+
+def pp_rank_explorer() -> str:
+    """Interactive: which layers land on which PP rank (TorchTitan's default
+    split, one chunk per rank) and each rank's weight footprint against one
+    GB300, for PP 4, 8 and 16 (buttons). Each rank card: its layers as chips
+    (KDA, MLA, the dense layer 0, the embedding E and norm + head H), a bar
+    of master weights, gradients, optimizer state, compute weights and CUDA +
+    NCCL, and what is left for activations. The page script switches the
+    panels; hovering a chip names the layer."""
+    names = [("master", "Master weights", "#1f5fae"), ("grads", "Gradients", "#4b8fdf"),
+             ("optim", "Optimizer state", "#9cc3ef"), ("comp", "Compute weights", "#eb6834"),
+             ("nccl", "CUDA + NCCL", "#898781")]
+    panels = []
+    for P in (4, 8, 16):
+        cards = []
+        for rk in pp_rank_parts(P):
+            chips = []
+            for u in rk["units"]:
+                if u == "E":
+                    chips.append('<span class="pr-chip pr-e" title="Token embedding">E</span>')
+                elif u == "H":
+                    chips.append('<span class="pr-chip pr-e" title="Final norm and LM head">H</span>')
+                else:
+                    i = int(u)
+                    kind = "MLA" if i in MLA_LAYERS else "KDA"
+                    cls = "pr-mla" if kind == "MLA" else "pr-kda"
+                    tip = f"Layer {i}: {kind} attention, " + ("dense FFN" if i == 0 else "MoE")
+                    chips.append(f'<span class="pr-chip {"pr-dense" if i == 0 else cls}" '
+                                 f'title="{tip}">{"D" if i == 0 else kind[0]}</span>')
+            nums = [int(u) for u in rk["units"] if u not in ("E", "H")]
+            left = GPU_BYTES - rk["total"]
+            segs = "".join(f'<span style="width: {100 * rk["parts"][k] / GPU_BYTES:.2f}%; background: {c}" '
+                           f'title="{n}: {_dec(rk["parts"][k])}"></span>' for k, n, c in names)
+            tip = " / ".join(f"{n} {_dec(rk['parts'][k])}" for k, n, _ in names)
+            cards.append(
+                f'<div class="pr-card"><div class="pr-head"><b>Rank {rk["rank"]}</b>'
+                f'<span>layers {nums[0]}-{nums[-1]} ({rk["layers"]})</span></div>'
+                f'<div class="pr-chips">{"".join(chips)}</div>'
+                f'<div class="pr-bar" title="{html.escape(tip)}">{segs}'
+                f'<span class="pr-left" style="width: {100 * left / GPU_BYTES:.2f}%"></span></div>'
+                f'<div class="pr-nums"><span>weights {_dec(rk["total"])}</span>'
+                f'<b>{_dec(left)} left</b></div></div>')
+        panels.append(f'<div class="pr-panel" data-pp="{P}"{"" if P == 8 else " hidden"}>'
+                      f'<div class="pr-grid pr-g{P}">{"".join(cards)}</div></div>')
+    btns = "".join(f'<button class="pr-btn{" on" if P == 8 else ""}" data-pp="{P}">PP {P}</button>'
+                   for P in (4, 8, 16))
+    legend = ("".join(f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>'
+                      for _, n, c in names)
+              + '<span class="pr-leg"><span class="sw pr-left"></span>Left for activations</span>')
+    layers_leg = ('<span class="pr-leg"><span class="pr-chip pr-kda">K</span>KDA + MoE</span>'
+                  '<span class="pr-leg"><span class="pr-chip pr-mla">M</span>MLA + MoE</span>'
+                  '<span class="pr-leg"><span class="pr-chip pr-dense">D</span>Dense layer 0 (KDA + dense FFN)</span>'
+                  '<span class="pr-leg"><span class="pr-chip pr-e">E</span>Embedding</span>'
+                  '<span class="pr-leg"><span class="pr-chip pr-e">H</span>Norm + LM head</span>')
+    return (f'<div class="pr-explorer"><div class="pr-controls"><span>ZeRO-1 + PP, EP = the stage:</span>{btns}</div>'
+            + "".join(panels)
+            + f'<div class="pr-legend">{layers_leg}</div><div class="pr-legend">{legend}'
+            + f'<span class="pr-leg pr-scale">bar width: {GPU_LABEL}</span></div></div>')
+
+
 def pp_weight_table() -> str:
     """Weight footprint (persistent state + working set) per GPU on the first
     stage for ZeRO-1 + PP 4 / 8 / 16 with EP = the stage, next to ZeRO-1 + EP 64
@@ -1169,7 +1276,8 @@ def pp_weight_table() -> str:
     # compute weights down to PP 8's (same EP), labeled with how many times smaller
     box = lambda text, g, role, label="": (f'<span class="ppa" data-g="{g}" data-role="{role}"'
                                            + (f' data-label="{label}"' if label else "") + f">{text}</span>")
-    q8 = pp_weight_parts(8)
+    heaviest = lambda P: max(pp_rank_parts(P), key=lambda rk: rk["total"])
+    q8 = heaviest(8)
 
     def row(label, cells, total, dim=False):
         left = GPU_BYTES - total
@@ -1197,19 +1305,19 @@ def pp_weight_table() -> str:
         z["total"], dim=True)
     shrink = {"grads": (gr, q8["exp_g"] + q8["dense_g"]), "weights": (wt, q8["exp_w"] + q8["dense_w"])}
     out.append(f'<tr><td colspan="{ncol}" style="{tint} font-weight: 600;">ZeRO-1 + PP, EP = the stage\'s GPUs, '
-               "first stage</td></tr>")
+               "the rank with the most weights</td></tr>")
     for P in (4, 8, 16):
-        q = pp_weight_parts(P)
+        q = heaviest(P)
         frac = f"1/{512 // P * 1}"
         split = lambda e, dn: f"dense {_dec(dn)}<br>experts {_dec(e)} (1/{q['gpus']})"
         gtxt, wtxt = _dec(q["exp_g"] + q["dense_g"]), _dec(q["exp_w"] + q["dense_w"])
         if P == 8:
             gtxt = box(gtxt, "grads", "to", f"{shrink['grads'][0] / shrink['grads'][1]:.1f}x smaller")
             wtxt = box(wtxt, "weights", "to", f"{shrink['weights'][0] / shrink['weights'][1]:.1f}x smaller")
-        row(f"PP {P}" + sub(f"{q['layers']} layers on {q['gpus']} GPUs"),
-            [_dec(q["master"]) + sub(f"stage, 1/{q['gpus']}"),
+        row(f"PP {P}" + sub(f"rank {q['rank']}: {q['layers']} layers on {q['gpus']} GPUs"),
+            [_dec(q["parts"]["master"]) + sub(f"stage, 1/{q['gpus']}"),
              gtxt + sub(split(q["exp_g"], q["dense_g"])),
-             _dec(q["optim"]) + sub(f"stage, 1/{q['gpus']}"),
+             _dec(q["parts"]["optim"]) + sub(f"stage, 1/{q['gpus']}"),
              wtxt + sub(split(q["exp_w"], q["dense_w"]))],
             q["total"])
     out.append("</table></div>")
@@ -4157,6 +4265,7 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
                 "working-set-flip": working_set_flip,
                 "ep-tp-table": ep_tp_table,
                 "pp-weight-table": pp_weight_table,
+                "pp-rank-explorer": pp_rank_explorer,
                 "fit-configs": by_context(lambda c: fit_configs_pb("fsdp", c), "64K"),
                 "fit-configs-pp": by_context(lambda c: fit_configs_pb("pp", c), "64K"),
                 "fit-configs-interleaved": by_context(lambda c: fit_configs_table("interleaved", c)),

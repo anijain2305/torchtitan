@@ -239,15 +239,26 @@ the PP rows:
 - The master weights and optimizer state stay roughly the same, 1/512 of the
   model each.
 - But a GPU now keeps compute weights and gradients only for its stage's
-  layers. At PP 8, that is 12 of the 93 layers: 13 GB of compute weights and 53
-  GB of gradients, about 7.5x less.
-
+  layers. At PP 8, that is 12 of the 93 layers: 13 GB of compute weights and 50
+  GB of gradients, about 8x less.
 
 ::: figure pp-weight-table
 
 Time for a nugget:
 
 > NUGGET: PP makes ZeRO-1 affordable. The persistent shards stay at 1/512, but everything ZeRO-1 keeps unsharded for the whole step, the compute weights and the gradients, shrinks to one stage's worth. That is how PP avoids FSDP's per-microbatch communication, and why TorchTitan's FSDP defaults to ZeRO-1 under PP.
+
+The table shows the rank with the most weights, but not every rank holds the
+same. Here is where each layer lands with TorchTitan's default split (the
+embedding takes one layer's slot on the first rank, and the norm and LM head
+take two on the last), and what each rank keeps. Hover over a layer to see
+which one it is, and switch between PP degrees:
+
+::: figure pp-rank-explorer
+
+So the ranks do not have the same room for activations: at PP 8, the last rank
+has about 12 GB more than the others, and at PP 16, about 24 GB. We will use
+that room in [[activations]].
 
 That wraps up the weights. We have a few candidates that fit in memory; next,
 [[activations]] fits the activations in the budget each one leaves.
