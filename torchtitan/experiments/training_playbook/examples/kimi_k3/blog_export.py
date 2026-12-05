@@ -33,10 +33,10 @@ from torchtitan.experiments.training_playbook.examples.kimi_k3 import (
     memory_model as M,
 )
 
-# (label, seq_len, global tokens per update). 8K at the post's 16.78M; 64K at
-# the climb's 33.55M, the setting of all its 64K runs (16.78M would leave
-# 256 sequences for 512 GPUs, so FSDP without CP or TP could not run).
-CONTEXTS = {"8K": (8192, 16 * 2**20), "64K": (65536, 32 * 2**20)}
+# (label, seq_len, global tokens per update): 33.55M at both, the climb's
+# setting at 4K and 64K (16.78M would leave 256 64K sequences for 512 GPUs,
+# so FSDP without CP or TP could not run).
+CONTEXTS = {"8K": (8192, 32 * 2**20), "64K": (65536, 32 * 2**20)}
 
 # Layouts of the fit tables: (pp, v, cp, tp, rows).
 FIT_LAYOUTS = {
@@ -134,7 +134,7 @@ def fit_row(args) -> dict:
     try:
         sc = LG.configs(mem)
         traces = []
-        p = LG.plan(rk.costs, sc, mem, LG.GreedyConfig(), traces=traces)
+        p, st = LG.best_plan(rk.costs, rk.model, sc, mem, LG.GreedyConfig(), traces=traces)
     except (ValueError, AssertionError, KeyError) as e:
         row["error"] = str(e)
         return row
@@ -143,8 +143,8 @@ def fit_row(args) -> dict:
                peaks=[r["peak"] for r in p.ranks], hosts=[r["host"] for r in p.ranks],
                worst_rank=worst, added=traces[worst]["moves"][-1][2],
                shares=_shares(p, worst), policy=LG.summarize(p))  # fmt: skip
+    row["offload"] = any(h > 0 for h in row["hosts"])
     if p.fits:
-        st = rk.model.step(replace(sc, layer_policy=p.layer_policy))
         row["step"] = st["step"]
         row["tok_s_gpu"] = mem.global_tokens / mem.num_gpus / st["step"]
     return row

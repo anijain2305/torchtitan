@@ -361,6 +361,31 @@ def plan(costs, sc: StepConfig, mem: MemConfig, g: GreedyConfig = GreedyConfig()
     return Plan(final, _to_layer_policy(mem, state, k, prices), fits, out)
 
 
+def best_plan(costs, model, sc: StepConfig, mem: MemConfig,
+              g: GreedyConfig = GreedyConfig(), traces: list | None = None):  # fmt: skip
+    """The faster of the greedy with offload and without it (remat only), by
+    the step model: ``(plan, step dict or None)``.
+
+    The greedy orders moves by seconds per byte freed, which is not optimal:
+    at 8K PP 8 v = 2 it offloads its way to a slower pick than remat alone.
+    TODO: make the greedy's offload price match the step model's and drop
+    this second search."""
+    best = None
+    for gg in (g, replace(g, host_budget=0.0)):
+        tr = None if traces is None else []
+        p = plan(costs, sc, mem, gg, traces=tr)
+        st = (model.step(replace(sc, layer_policy=p.layer_policy,
+                                 offload_prefetch=gg.offload_prefetch))
+              if p.fits else None)  # fmt: skip
+        key = (p.fits, -st["step"] if st else 0.0)
+        if best is None or key > best[0]:
+            best = (key, p, st, tr)
+    _, p, st, tr = best
+    if traces is not None:
+        traces.extend(tr)
+    return p, st
+
+
 def evaluate(costs, sc: StepConfig, mem: MemConfig, g: GreedyConfig = GreedyConfig(),
              k: Coeffs | None = None) -> Plan:  # fmt: skip
     """A given per-layer policy (``mem.layers``) as a Plan, for comparison."""
@@ -452,7 +477,7 @@ def run_layout(args) -> dict | None:
     rk = _ranking()
     try:
         sc = configs(mem)
-        p = plan(rk.costs, sc, mem, g)
+        p, st = best_plan(rk.costs, rk.model, sc, mem, g)
     except (ValueError, AssertionError, KeyError):
         return None
     out = {"pp": mem.pp, "v": mem.v, "cp": mem.cp, "tp": mem.tp, "ep": mem.ep,
@@ -460,8 +485,6 @@ def run_layout(args) -> dict | None:
            "worst": max(r["peak"] for r in p.ranks) / GIB,
            "host": max(r["host"] for r in p.ranks) / GIB}  # fmt: skip
     if p.fits:
-        st = rk.model.step(replace(sc, layer_policy=p.layer_policy,
-                                   offload_prefetch=g.offload_prefetch))  # fmt: skip
         out["step"] = st["step"]
         out["tok_s_gpu"] = mem.global_tokens / mem.num_gpus / st["step"]
         out["policy"] = summarize(p)
@@ -495,7 +518,7 @@ def main() -> int:
 
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--seq-len", type=int, default=8192)
-    ap.add_argument("--global-tokens", type=int, default=16 * 2**20)
+    ap.add_argument("--global-tokens", type=int, default=32 * 2**20)
     ap.add_argument(
         "--offload-prefetch", choices=["layer", "microbatch"], default="layer"
     )
