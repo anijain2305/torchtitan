@@ -251,8 +251,8 @@ Time for a nugget:
 The table shows the rank with the most weights, but not every rank holds the
 same. Here is where each layer lands with TorchTitan's default split (the
 embedding takes one layer's slot on the first rank, and the norm and LM head
-take two on the last), and what each rank keeps. Hover over a layer to see
-which one it is, and switch between PP degrees:
+take two on the last), and what each rank keeps. Hover over a rank for its
+numbers, and switch between PP degrees:
 
 ::: figure pp-rank-explorer
 

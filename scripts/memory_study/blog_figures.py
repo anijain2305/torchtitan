@@ -1192,62 +1192,44 @@ def pp_rank_parts(P: int) -> list[dict]:
 
 
 def pp_rank_explorer() -> str:
-    """Interactive: which layers land on which PP rank (TorchTitan's default
-    split, one chunk per rank) and each rank's weight footprint against one
-    GB300, for PP 4, 8 and 16 (buttons). Each rank card: its layers as chips
-    (KDA, MLA, the dense layer 0, the embedding E and norm + head H), a bar
-    of master weights, gradients, optimizer state, compute weights and CUDA +
-    NCCL, and what is left for activations. The page script switches the
-    panels; hovering a chip names the layer."""
+    """Interactive: each PP rank's layers (TorchTitan's default split, one
+    chunk per rank) and weight footprint against one GB300, one horizontal bar
+    per rank, for PP 4, 8 and 16 (buttons). The row label names the rank's
+    layers (E: embedding, H: final norm + LM head); the bar splits master
+    weights, gradients, optimizer state, compute weights and CUDA + NCCL, the
+    hatched rest is left for activations. Hover a row for its numbers and its
+    KDA / MLA layer counts. The page script switches the panels."""
     names = [("master", "Master weights", "#1f5fae"), ("grads", "Gradients", "#4b8fdf"),
              ("optim", "Optimizer state", "#9cc3ef"), ("comp", "Compute weights", "#eb6834"),
              ("nccl", "CUDA + NCCL", "#898781")]
     panels = []
     for P in (4, 8, 16):
-        cards = []
+        rows = []
         for rk in pp_rank_parts(P):
-            chips = []
-            for u in rk["units"]:
-                if u == "E":
-                    chips.append('<span class="pr-chip pr-e" title="Token embedding">E</span>')
-                elif u == "H":
-                    chips.append('<span class="pr-chip pr-e" title="Final norm and LM head">H</span>')
-                else:
-                    i = int(u)
-                    kind = "MLA" if i in MLA_LAYERS else "KDA"
-                    cls = "pr-mla" if kind == "MLA" else "pr-kda"
-                    tip = f"Layer {i}: {kind} attention, " + ("dense FFN" if i == 0 else "MoE")
-                    chips.append(f'<span class="pr-chip {"pr-dense" if i == 0 else cls}" '
-                                 f'title="{tip}">{"D" if i == 0 else kind[0]}</span>')
             nums = [int(u) for u in rk["units"] if u not in ("E", "H")]
+            what = ("E + " if "E" in rk["units"] else "") + f"layers {nums[0]}-{nums[-1]}" \
+                + (" + H" if "H" in rk["units"] else "")
+            mla = sum(i in MLA_LAYERS for i in nums)
             left = GPU_BYTES - rk["total"]
-            segs = "".join(f'<span style="width: {100 * rk["parts"][k] / GPU_BYTES:.2f}%; background: {c}" '
-                           f'title="{n}: {_dec(rk["parts"][k])}"></span>' for k, n, c in names)
-            tip = " / ".join(f"{n} {_dec(rk['parts'][k])}" for k, n, _ in names)
-            cards.append(
-                f'<div class="pr-card"><div class="pr-head"><b>Rank {rk["rank"]}</b>'
-                f'<span>layers {nums[0]}-{nums[-1]} ({rk["layers"]})</span></div>'
-                f'<div class="pr-chips">{"".join(chips)}</div>'
-                f'<div class="pr-bar" title="{html.escape(tip)}">{segs}'
-                f'<span class="pr-left" style="width: {100 * left / GPU_BYTES:.2f}%"></span></div>'
-                f'<div class="pr-nums"><span>weights {_dec(rk["total"])}</span>'
-                f'<b>{_dec(left)} left</b></div></div>')
-        panels.append(f'<div class="pr-panel" data-pp="{P}"{"" if P == 8 else " hidden"}>'
-                      f'<div class="pr-grid pr-g{P}">{"".join(cards)}</div></div>')
+            segs = "".join(f'<span style="width: {100 * rk["parts"][k] / GPU_BYTES:.2f}%; background: {c}"></span>'
+                           for k, _, c in names)
+            tip = (f"Rank {rk['rank']}: {what} ({len(nums) - mla} KDA, {mla} MLA"
+                   + (", layer 0 dense" if 0 in nums else "") + "). "
+                   + ", ".join(f"{n} {_dec(rk['parts'][k])}" for k, n, _ in names)
+                   + f". Weights {_dec(rk['total'])}, {_dec(left)} left for activations.")
+            rows.append(f'<div class="pr-row" title="{html.escape(tip)}"><span class="pr-lab"><b>Rank {rk["rank"]}</b> '
+                        f'{what}</span><span class="pr-bar">{segs}<span class="pr-left" '
+                        f'style="width: {100 * left / GPU_BYTES:.2f}%"></span></span>'
+                        f'<span class="pr-val">{_dec(left)} left</span></div>')
+        panels.append(f'<div class="pr-panel" data-pp="{P}"{"" if P == 8 else " hidden"}>{"".join(rows)}</div>')
     btns = "".join(f'<button class="pr-btn{" on" if P == 8 else ""}" data-pp="{P}">PP {P}</button>'
                    for P in (4, 8, 16))
     legend = ("".join(f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>'
                       for _, n, c in names)
               + '<span class="pr-leg"><span class="sw pr-left"></span>Left for activations</span>')
-    layers_leg = ('<span class="pr-leg"><span class="pr-chip pr-kda">K</span>KDA + MoE</span>'
-                  '<span class="pr-leg"><span class="pr-chip pr-mla">M</span>MLA + MoE</span>'
-                  '<span class="pr-leg"><span class="pr-chip pr-dense">D</span>Dense layer 0 (KDA + dense FFN)</span>'
-                  '<span class="pr-leg"><span class="pr-chip pr-e">E</span>Embedding</span>'
-                  '<span class="pr-leg"><span class="pr-chip pr-e">H</span>Norm + LM head</span>')
-    return (f'<div class="pr-explorer"><div class="pr-controls"><span>ZeRO-1 + PP, EP = the stage:</span>{btns}</div>'
-            + "".join(panels)
-            + f'<div class="pr-legend">{layers_leg}</div><div class="pr-legend">{legend}'
-            + f'<span class="pr-leg pr-scale">bar width: {GPU_LABEL}</span></div></div>')
+    return (f'<div class="pr-explorer"><div class="pr-controls"><span>ZeRO-1 + PP, EP = the stage:</span>{btns}'
+            f'<span class="pr-note">E: embedding, H: final norm + LM head; bar width: {GPU_LABEL}</span></div>'
+            + "".join(panels) + f'<div class="pr-legend">{legend}</div></div>')
 
 
 def pp_weight_table() -> str:
