@@ -138,6 +138,40 @@ sections' changes, then one regeneration of the figures.
 - Nugget candidate: on GB300 every NVLink all-to-all peer costs ~0.4 GiB of
   HBM in NCCL buffers (32 channels per peer), before any activation.
 
+## Greedy search status (2026-12-04)
+
+- Playbook `examples/kimi_k3/layer_greedy.py` (commits 8c466516d, 935c6e275):
+  - Per layer: core attention, attention projections and FFN linears each go
+    to GPU, host or recompute; Dist-MoE saved state to GPU or host.
+  - Per PP rank: own budget (usable HBM - non-PyTorch - 10 GiB margin;
+    160 GiB host).
+  - Order: cheapest seconds per byte of peak freed first, the peak being the
+    max over the schedule's live sets. Host conflicts evict the cheapest host
+    items to recompute. Then a buy-back pass.
+  - Offload rules: never the last layer without PP; with PP the chunk-last
+    layer stays on GPU, or with microbatch prefetch it hides its reload.
+- Check against the climb's hand-tuned policies (same model, same layout):
+  greedy +1.7% to +3.3% at 4K-256K; 1M -1.9% (bound by the 160 GiB host
+  budget; the climb ran at ~199 GiB per process). Within the model's error,
+  so the claim is "at least as good", not "better".
+- Search, TP <= 2:
+  - 8K / 16.78M: 331 of 436 layouts fit. Top PP1 rows2 1,765, PP8 v2 1,721
+    (the climb's 8K best layout, #2; measured 1,546 with the climb's
+    no-offload policy), PP4 v2 1,704.
+  - 64K / 33.55M: 225 of 416 fit. Top PP1 TP2 1,493 (unmeasured shape; the
+    model favours TP over CP because KDA under CP costs 2-3x), then PP1 CP2
+    1,380. The climb's A layout ranks #5 (1,350 vs 1,327 measured), its best
+    layout #43 (1,278 vs 1,394 measured): the model still separates the two
+    64K families by 5.6% where measurements tie.
+  - 64K / 16.78M: same top layouts.
+- Microbatch-prefetch offload (a PP feature that doesn't exist): 8K best PP
+  layout +7.6% (1,721 -> 1,851, which would beat PP1), max +10.3% (PP8 v4);
+  64K +0.3% (median +0.9%, 8 more layouts fit). Caveat: offload measured badly
+  at 8K in the climb (12-update ramp), which the model doesn't capture.
+- Open: the 8K offload ramp (0c) decides whether the 8K offload-heavy picks
+  are real; the PP1 TP2 64K pick needs a dry run; host budget (160 GiB rule)
+  is binding at 1M.
+
 ## Section 2: Fitting the weights
 
 ### 2.1 The memory budget is smaller than 288 GB [proposed] (must change)
