@@ -8,14 +8,14 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 41296110551.04,
+  "non_pytorch": 48419531038.72,
   "fits": true,
-  "peak": 244521141337.88,
-  "host": 171345182720.0,
-  "budget": 244963459727.36002,
+  "peak": 237401211993.88,
+  "host": 170181361664.0,
+  "budget": 237840039239.68002,
   "fixed": 156378137689.87988,
-  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:1 recompute:69; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:7 recompute:16; moe[KDA] gpu:1 host:68; moe[MLA] gpu:11 host:12",
-  "tok_s_gpu": 387.00225663248665
+  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] recompute:70; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:5 recompute:18; moe[KDA] gpu:1 host:68; moe[MLA] host:23",
+  "tok_s_gpu": 386.876180466192
  },
  {
   "label": "CP 32, all-to-all MoE",
@@ -26,11 +26,11 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 47674136985.6,
+  "non_pytorch": 48354057953.28,
   "fits": true,
   "peak": 237720503385.88,
   "host": 170747494400.0,
-  "budget": 238585433292.80002,
+  "budget": 237905512325.12003,
   "fixed": 148464567385.87988,
   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:2 host:21; proj[KDA] host:14 recompute:56; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:7 recompute:16; moe[KDA] gpu:69; moe[MLA] gpu:23",
   "tok_s_gpu": 387.55467354884615
@@ -44,14 +44,14 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 34767760261.119995,
+  "non_pytorch": 41891180748.8,
   "fits": true,
-  "peak": 250934113940.568,
-  "host": 171076255744.0,
-  "budget": 251491810017.28003,
+  "peak": 243814184596.568,
+  "host": 171744165888.0,
+  "budget": 244368389529.60004,
   "fixed": 150493050516.5681,
-  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:4 recompute:66; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:6 recompute:17; moe[KDA] gpu:8 host:61; moe[MLA] gpu:23",
-  "tok_s_gpu": 384.3610930236777
+  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:3 recompute:67; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:5 recompute:18; moe[KDA] gpu:4 host:65; moe[MLA] gpu:16 host:7",
+  "tok_s_gpu": 384.2947987637986
  },
  {
   "label": "TP 2 x CP 16, all-to-all MoE",
@@ -62,11 +62,11 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 41145786695.68,
+  "non_pytorch": 41825707663.36,
   "fits": true,
   "peak": 244379006612.568,
   "host": 171107942400.0,
-  "budget": 245113783582.72003,
+  "budget": 244433862615.04004,
   "fixed": 142579480212.5681,
   "policy": "core[KDA] gpu:1 recompute:69; core[MLA] gpu:4 host:19; proj[KDA] host:16 recompute:54; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] gpu:2 host:7 recompute:14; moe[KDA] gpu:69; moe[MLA] gpu:23",
   "tok_s_gpu": 384.97144235642753
@@ -80,11 +80,11 @@
   "local_tokens": 65536.0,
   "blockers": [],
   "block_inputs": 141248102400.0,
-  "non_pytorch": 34767760261.119995,
+  "non_pytorch": 49408422092.8,
   "fits": false,
   "peak": 364625715330.84,
   "host": 171083235328.0,
-  "budget": 251491810017.28003,
+  "budget": 236851148185.60004,
   "fixed": 222083080322.83984,
   "policy": "core[KDA] recompute:70; core[MLA] host:6 recompute:17; proj[KDA] recompute:70; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] recompute:23; moe[KDA] gpu:1 host:68; moe[MLA] host:23"
  },
@@ -97,14 +97,14 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 31503585116.16,
+  "non_pytorch": 38627005603.84,
   "fits": true,
-  "peak": 254745939230.392,
-  "host": 169981214720.0,
-  "budget": 254755985162.24002,
+  "peak": 247088811294.392,
+  "host": 171186323456.0,
+  "budget": 247632564674.56003,
   "fixed": 148589546782.3921,
-  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:5 recompute:65; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] gpu:1 host:5 recompute:17; moe[KDA] gpu:14 host:55; moe[MLA] gpu:23",
-  "tok_s_gpu": 374.4455376890243
+  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:4 recompute:66; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:5 recompute:18; moe[KDA] gpu:5 host:64; moe[MLA] gpu:23",
+  "tok_s_gpu": 374.37146368217645
  },
  {
   "label": "TP 8 x CP 4",
@@ -115,14 +115,14 @@
   "local_tokens": 32768.0,
   "blockers": [],
   "block_inputs": 70624051200.0,
-  "non_pytorch": 29871497543.68,
+  "non_pytorch": 36994918031.36,
   "fits": true,
-  "peak": 256206195216.808,
-  "host": 169981214720.0,
-  "budget": 256388072734.72003,
+  "peak": 248659134992.808,
+  "host": 171076255744.0,
+  "budget": 249264652247.04004,
   "fixed": 148218071568.8081,
-  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:5 recompute:65; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] gpu:2 host:5 recompute:16; moe[KDA] gpu:20 host:49; moe[MLA] gpu:17 host:6",
-  "tok_s_gpu": 371.6355999828972
+  "policy": "core[KDA] gpu:1 recompute:69; core[MLA] host:23; proj[KDA] host:4 recompute:66; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] host:6 recompute:17; moe[KDA] gpu:16 host:53; moe[MLA] gpu:15 host:8",
+  "tok_s_gpu": 371.5472983138029
  },
  {
   "label": "TP 8 x CP 2",
@@ -133,11 +133,11 @@
   "local_tokens": 65536.0,
   "blockers": [],
   "block_inputs": 141248102400.0,
-  "non_pytorch": 29055453757.440002,
+  "non_pytorch": 43696115589.12,
   "fits": false,
   "peak": 356465649209.768,
   "host": 171083235328.0,
-  "budget": 257204116520.96002,
+  "budget": 242563454689.28003,
   "fixed": 213923014201.76807,
   "policy": "core[KDA] recompute:70; core[MLA] host:6 recompute:17; proj[KDA] recompute:70; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] recompute:23; moe[KDA] gpu:1 host:68; moe[MLA] host:23"
  },
@@ -152,11 +152,11 @@
    "DP 64 > 32 sequences per update"
   ],
   "block_inputs": 282496204800.0,
-  "non_pytorch": 28647431864.32,
+  "non_pytorch": 58322576384.0,
   "fits": false,
   "peak": 695144799883.688,
   "host": 170878304256.0,
-  "budget": 257612138414.08002,
+  "budget": 227936993894.40002,
   "fixed": 345332899467.6885,
   "policy": "core[KDA] recompute:70; core[MLA] recompute:23; proj[KDA] recompute:70; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] recompute:23; moe[KDA] gpu:9 host:60; moe[MLA] gpu:17 host:6"
  },
@@ -171,11 +171,11 @@
    "DP 128 > 32 sequences per update"
   ],
   "block_inputs": 564992409600.0,
-  "non_pytorch": 28647431864.32,
+  "non_pytorch": 88391541760.0,
   "fits": false,
   "peak": 1479026250301.112,
   "host": 170878304256.0,
-  "budget": 257612138414.08002,
+  "budget": 197868028518.40002,
   "fixed": 608524145213.1113,
   "policy": "core[KDA] recompute:70; core[MLA] recompute:23; proj[KDA] recompute:70; proj[MLA] recompute:23; ffn[KDA] recompute:70; ffn[MLA] recompute:23; moe[KDA] gpu:39 host:30; moe[MLA] gpu:20 host:3"
  },
@@ -190,13 +190,13 @@
    "Ulysses: 96 MLA heads do not split over 64 ranks"
   ],
   "block_inputs": 35312025600.0,
-  "non_pytorch": 54352811130.880005,
+  "non_pytorch": 57717610946.56,
   "fits": true,
-  "peak": 231707629125.4,
-  "host": 171473895424.0,
-  "budget": 231906759147.52002,
+  "peak": 228367799877.4,
+  "host": 171150262272.0,
+  "budget": 228541959331.84003,
   "fixed": 123525666373.40002,
-  "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] gpu:12 host:11; proj[KDA] host:34 recompute:36; proj[MLA] recompute:23; ffn[KDA] gpu:2 host:1 recompute:67; ffn[MLA] gpu:12 host:11; moe[KDA] gpu:57 host:12; moe[MLA] gpu:23"
+  "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] gpu:12 host:11; proj[KDA] host:34 recompute:36; proj[MLA] recompute:23; ffn[KDA] gpu:1 host:1 recompute:68; ffn[MLA] gpu:9 host:11 recompute:3; moe[KDA] gpu:58 host:11; moe[MLA] gpu:23"
  },
  {
   "label": "TP 2 x CP 32",
@@ -209,12 +209,12 @@
    "Ulysses: 96 MLA heads do not split over 64 ranks"
   ],
   "block_inputs": 35312025600.0,
-  "non_pytorch": 41296110551.04,
+  "non_pytorch": 44660910366.72,
   "fits": true,
-  "peak": 244732086400.088,
-  "host": 171797528576.0,
-  "budget": 244963459727.36002,
+  "peak": 241392257152.088,
+  "host": 171473895424.0,
+  "budget": 241598659911.68002,
   "fixed": 117640579200.08801,
-  "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] gpu:12 host:11; proj[KDA] host:34 recompute:36; proj[MLA] recompute:23; ffn[KDA] gpu:23 host:1 recompute:46; ffn[MLA] gpu:12 host:11; moe[KDA] gpu:56 host:13; moe[MLA] gpu:23"
+  "policy": "core[KDA] gpu:1 host:11 recompute:58; core[MLA] gpu:12 host:11; proj[KDA] host:34 recompute:36; proj[MLA] recompute:23; ffn[KDA] gpu:19 host:1 recompute:50; ffn[MLA] gpu:12 host:11; moe[KDA] gpu:57 host:12; moe[MLA] gpu:23"
  }
 ]
