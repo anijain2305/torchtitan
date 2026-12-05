@@ -134,6 +134,8 @@ class KimiK3Costs:
         triton_attnres: With ``climb_traces``, attention residuals run the
             fused Triton kernels of the climb's recipes (False: the post's
             kernels, as main's recipe ran them).
+        attn_res_block: Layers per attention-residual block (Kimi K3: 12);
+            1 models the design without blocks, for the hops' what-if.
     """
 
     num_layers = 93
@@ -149,8 +151,12 @@ class KimiK3Costs:
         dense_precision: str = "bf16",
         climb_traces: bool = False,
         triton_attnres: bool = True,
+        attn_res_block: int = BLOCK,
     ):
         self.climb_traces = climb_traces
+        # Layers per attention-residual block; 1 is the what-if of no blocks
+        # (every layer's output its own stack entry), which only grows the hops
+        self.attn_res_block = attn_res_block
         self.triton_attnres = triton_attnres
         # DistMoE with MXFP8 experts quantizes the tokens before dispatching
         # them (its quantize kernel runs ahead of the dispatch in the traces)
@@ -549,9 +555,10 @@ class KimiK3Costs:
         "chain" sends the whole stack every hop; "cache" only the entries the
         receiving rank has not seen on its previous chunk."""
         hidden = c.local_tokens * D * 2
-        needed = 1 + vstages[q][0] // BLOCK
+        b = self.attn_res_block
+        needed = 1 + vstages[q][0] // b
         if c.transport == "cache" and q >= c.pp:
-            known = 1 + (vstages[q - c.pp][-1] + 1) // BLOCK
+            known = 1 + (vstages[q - c.pp][-1] + 1) // b
             return hidden * (1 + needed - known)
         if c.transport not in ("chain", "cache"):
             raise ValueError(f"unknown transport {c.transport!r}")

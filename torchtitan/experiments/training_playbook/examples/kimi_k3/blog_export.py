@@ -134,7 +134,9 @@ def fit_row(args) -> dict:
     try:
         sc = LG.configs(mem)
         traces = []
-        p, st = LG.best_plan(rk.costs, rk.model, sc, mem, LG.GreedyConfig(), traces=traces)
+        p, st = LG.best_plan(
+            rk.costs, rk.model, sc, mem, LG.GreedyConfig(), traces=traces
+        )
     except (ValueError, AssertionError, KeyError) as e:
         row["error"] = str(e)
         return row
@@ -145,9 +147,41 @@ def fit_row(args) -> dict:
                shares=_shares(p, worst), policy=LG.summarize(p))  # fmt: skip
     row["offload"] = any(h > 0 for h in row["hosts"])
     if p.fits:
+        row["detail"] = st["detail"]
+        row["M"] = st["M"]
         row["step"] = st["step"]
         row["tok_s_gpu"] = mem.global_tokens / mem.num_gpus / st["step"]
     return row
+
+
+# PP layouts of the no-blocks what-if (8K): Kimi K3's 12-layer attention-
+# residual blocks vs block size 1, each with its greedy pick.
+NO_BLOCKS = [(8, 1), (8, 2), (8, 4), (16, 1), (16, 2)]
+
+
+def no_blocks() -> list[dict]:
+    from torchtitan.experiments.training_playbook.examples.kimi_k3.costs import (
+        KimiK3Costs,
+    )
+    from torchtitan.experiments.training_playbook.latency.step import StepModel
+
+    rk = LG._ranking()
+    costs1 = KimiK3Costs(rk.fit.params, rk.cluster, dense_precision="mxfp8",
+                         climb_traces=True, attn_res_block=1)  # fmt: skip
+    model1 = StepModel(costs1, rk.fit.params, rk.cluster,
+                       chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
+    out = []
+    for pp, v in NO_BLOCKS:
+        mem = _mem("8K", pp, v, 1, 1, 1)
+        sc = LG.configs(mem)
+        p, st = LG.best_plan(rk.costs, rk.model, sc, mem)
+        if st is None:
+            continue
+        st1 = model1.step(replace(sc, layer_policy=p.layer_policy))
+        hop = lambda d: d["hops"] + d["penalty_hop"]
+        out.append({"pp": pp, "v": v, "step": st["step"], "hops": hop(st["detail"]),
+                    "step_no_blocks": st1["step"], "hops_no_blocks": hop(st1["detail"])})  # fmt: skip
+    return out
 
 
 def frontier(ctx: str) -> dict:
@@ -196,6 +230,7 @@ def main() -> int:
         "frontier": dict(zip(CONTEXTS, fr)),
         "fits": fits,
         "pp_inflight": pp_inflight("8K"),
+        "no_blocks": no_blocks(),
     }
     with open(a.out, "w") as f:
         json.dump(data, f, indent=1)
