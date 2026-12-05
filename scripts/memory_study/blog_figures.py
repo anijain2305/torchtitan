@@ -202,14 +202,26 @@ import json as _json
 import math as _math
 from pathlib import Path as _Path
 
-GPU_BYTES = 288e9  # one GB300's HBM, the study's per-GPU budget
-# What PyTorch can use on one GB300 with DistMoE: the usable HBM less CUDA,
-# NCCL and the unattributed memory outside PyTorch's allocator (playbook memory
-# model; hbm-budget table). DistMoE's symmetric buffers scale with tokens, so
-# section 3 takes them from the activation budget. Section 2's weight tables
-# compare against this.
-_B0 = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())["budget"][0]
-PYTORCH_BYTES = _B0["pytorch_budget"] + _B0["parts"]["dist_moe_symmetric"]
+_PBJ = _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())
+# One GB300: what the driver hands out of its 288 GiB (276.6 GiB), the line
+# every memory figure and the playbook's memory model compare against.
+GPU_BYTES = _PBJ["usable_hbm"]
+GPU_LABEL = f"one GB300: {GPU_BYTES / 1e9:.0f} GB"
+# Memory outside PyTorch's allocator, from the playbook's memory model (measured
+# on one GB300 node, nccl_memory probes): CUDA context, NCCL ring/tree buffers
+# (8 communicators), and NCCL's buffers per NVLink peer of an all-to-all.
+_BP = _PBJ["budget"][0]["parts"]
+CUDA_CONTEXT_BYTES = _BP["cuda_context"]
+NCCL_RING_BYTES = _BP["nccl_rings"]
+
+
+def nccl_bytes() -> float:
+    """CUDA context + NCCL ring/tree buffers. DistMoE's EP makes no NCCL calls,
+    so no all-to-all buffers (NCCL creates them on a communicator's first
+    point-to-point or all-to-all)."""
+    return CUDA_CONTEXT_BYTES + NCCL_RING_BYTES
+
+
 COLORS = {"experts": "#2a78d6", "attention": "#eb6834", "other": "#1baf7a", "acts": "#eda100",
           "acts_full": "#9a6400", "weights": "#e87ba4", "grads": "#008300", "optstate": "#4a3aa7"}
 
@@ -233,7 +245,7 @@ def _bin(e: int) -> str:
 
 def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
     """Horizontal bars on a log2 axis (one gridline per power of 2, labels every
-    4x) with a line at one GB300's 288 GB. rows: (label, bytes, color), or
+    4x) with a line at one GB300. rows: (label, bytes, color), or
     (label, [(bytes, color, part label), ...], None) for a bar stacked from parts
     (each part's length on the log axis is the increase it adds). An optional
     4th element replaces the value printed at the bar's end."""
@@ -258,7 +270,7 @@ def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
     gx = x(GPU_BYTES)
     out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{top - 14}" y2="{axis_y - 16}" stroke="{INK}" stroke-width="1.5" '
                'stroke-dasharray="4 3"/>')
-    out.append(_text(gx + 4, top - 12, "one GB300: 288 GB", 11, INK))
+    out.append(_text(gx + 4, top - 12, GPU_LABEL, 11, INK))
     for k, (label, b, color, *text) in enumerate(rows):
         y = top + k * (bar + gap)
         out.append(_text(lab - 10, y + bar / 2 + 4, label, 12, INK2, "end"))
@@ -593,7 +605,7 @@ def linear_stacked_bars(rows, aria, legend, top_gb=None, clip=()) -> str:
     gx = x(GPU_BYTES)
     out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{top - 14}" y2="{axis_y - 16}" stroke="{INK}" '
                'stroke-width="1.5" stroke-dasharray="4 3"/>')
-    out.append(_text(gx + 4, top - 12, "one GB300: 288 GB", 11, INK))
+    out.append(_text(gx + 4, top - 12, GPU_LABEL, 11, INK))
     for k, (label, parts) in enumerate(rows):
         y = top + k * (bar + gap)
         total = sum(p[0] for p in parts)
@@ -764,10 +776,13 @@ def zero_parts(ctx: str = "8K") -> list:
     out = []
 
     def row(label, persistent, working, acts, parts, loop=0, total=None, cell_notes=()):
-        """cell_notes: one note per persistent + working cell (how it is sharded)."""
+        """cell_notes: one note per persistent + working cell (how it is sharded).
+        nccl: CUDA context + NCCL's ring/tree buffers."""
+        nccl = nccl_bytes()
         total = sum(persistent) + sum(working) + acts if total is None else total
         out.append({"label": label, "persistent": persistent, "working": working, "activations": acts,
-                    "loop": loop, "total": total, "parts": parts, "cell_notes": cell_notes})
+                    "loop": loop, "total": total + nccl, "parts": parts, "cell_notes": cell_notes,
+                    "nccl": nccl})
 
     # persistent: (master weights, gradients, optimizer state) at their sharded size;
     # working: (weight copies, unsharded gradient copies) kept to compute
@@ -817,9 +832,10 @@ def zero_stepper(ctx: str = "8K") -> str:
     working set stays: the floor more GPUs cannot lower. The page script
     (kimi_k3_blog.py) drives it from the data-steps JSON."""
     rows = zero_parts(ctx)[:4]
-    gpu = 288.0  # one GB300, as the other memory figures
-    names = ["Master weights", "Gradients", "Optimizer state", "Compute weights (MXFP8)", "Gradients in flight (fp32)"]
-    colors = ["#1f5fae", "#4b8fdf", "#9cc3ef", "#eb6834", "#f5a77f"]
+    gpu = round(GPU_BYTES / 1e9, 1)  # one GB300, as the other memory figures
+    names = ["Master weights", "Gradients", "Optimizer state", "Compute weights (MXFP8)", "Gradients in flight (fp32)",
+             "CUDA + NCCL"]
+    colors = ["#1f5fae", "#4b8fdf", "#9cc3ef", "#eb6834", "#f5a77f", "#898781"]
     captions = [
         "Every GPU holds the whole persistent state.",
         "Master weights and optimizer state shard to 1/512. But to run the model, each GPU gathers a "
@@ -830,7 +846,7 @@ def zero_stepper(ctx: str = "8K") -> str:
     ]
     labels = ["No sharding", "ZeRO-1", "ZeRO-2", "ZeRO-3 / FSDP"]
     steps = [{"label": labels[i], "caption": captions[i],
-              "parts": [round(v / 1e9, 2) for v in list(r["persistent"]) + list(r["working"])]}
+              "parts": [round(v / 1e9, 2) for v in list(r["persistent"]) + list(r["working"]) + [r["nccl"]]]}
              for i, r in enumerate(rows)]
     data = _json.dumps({"gpu": gpu, "names": names, "colors": colors, "steps": steps})
     btns = "".join(f'<button class="zs-step{" on" if i == 0 else ""}" data-i="{i}">{html.escape(l)}</button>'
@@ -840,12 +856,15 @@ def zero_stepper(ctx: str = "8K") -> str:
     return (f'<div class="zstep" data-steps=\'{html.escape(data, quote=True)}\'>'
             f'<div class="zs-controls">{btns}</div>'
             '<div class="zs-head"><span class="zs-total"></span><span class="zs-caption"></span></div>'
-            '<div class="zs-track"><div class="zs-bar"></div><div class="zs-gpu"><span>one GB300: 288 GB</span></div></div>'
+            '<div class="zs-track"><div class="zs-bar"></div><div class="zs-gpu"><span>' + GPU_LABEL + '</span></div></div>'
             '<div class="zs-axis"></div>'
             '<div class="zs-legend"><div class="zs-legrow"><span class="zs-group">Persistent state</span>'
             + legend.replace('<span class="zs-leg"><span class="sw" style="background: #eb6834">',
                              '</div><div class="zs-legrow"><span class="zs-group">Working set</span>'
                              '<span class="zs-leg"><span class="sw" style="background: #eb6834">', 1)
+                     .replace('<span class="zs-leg"><span class="sw" style="background: #898781">',
+                              '</div><div class="zs-legrow"><span class="zs-group">Outside PyTorch</span>'
+                              '<span class="zs-leg"><span class="sw" style="background: #898781">', 1)
             + '</div></div>'
             '<div class="zs-gpus" hidden><span>GPUs sharing the state:</span>'
             + "".join(f'<button class="zs-n{" on" if n == 512 else ""}" data-n="{n}">{lab}</button>'
@@ -875,10 +894,12 @@ def zero_table(ctx: str = "8K", *, ep: bool = False) -> str:
     out = ['<table class="dtable"><tr>' + th("Per GPU", attrs=' rowspan="2"')
            + th("Persistent state", rule + tint + center, ' colspan="3"')
            + th("Working set", rule + tint + center, ' colspan="2"')
-           + th("Persistent + working set", rule, ' rowspan="2"') + "</tr>",
-           "<tr>" + "".join(th(h, (rule if i in (0, 3) else "") + center)
+           + th("Outside PyTorch", rule + tint + center)
+           + th("Total", rule, ' rowspan="2"') + "</tr>",
+           "<tr>" + "".join(th(h, (rule if i in (0, 3, 5) else "") + center)
                             for i, h in enumerate(("Master weights", "Gradients", "Optimizer state",
-                                                   "Compute weights (MXFP8)", "Gradients (fp32)")))
+                                                   "Compute weights (MXFP8)", "Gradients (fp32)",
+                                                   "CUDA + NCCL")))
            + "</tr>"]
     prev = None
 
@@ -890,7 +911,7 @@ def zero_table(ctx: str = "8K", *, ep: bool = False) -> str:
 
     accent = "#2a78d6"  # marks the row this table adds
     for k, r in enumerate(rows):
-        vals = list(r["persistent"]) + list(r["working"])
+        vals = list(r["persistent"]) + list(r["working"]) + [r["nccl"]]
         vals.append(sum(vals))
         p = prev or [None] * len(vals)
         new = ep and k == len(rows) - 1
@@ -899,13 +920,15 @@ def zero_table(ctx: str = "8K", *, ep: bool = False) -> str:
         floor = not ep and k == len(rows) - 1  # ZeRO-3: box its working set, the floor more GPUs cannot lower
         box = "2px solid #2a78d6"
         for i, (v, pv) in enumerate(zip(vals, p)):
-            style = (rule if i in (0, 3, 5) else "") + ("" if dim else shade(v, pv))
+            style = (rule if i in (0, 3, 5, 6) else "") + ("" if dim else shade(v, pv))
             if floor and i in (3, 4):
                 style += (f"border-top: {box}; border-bottom: {box};"
                           + (f"border-left: {box};" if i == 3 else f"border-right: {box};"))
-            text = (f"<b>{_dec(v)}</b>" if i == 5 else _dec(v)) if v else "-"
+            text = (f"<b>{_dec(v)}</b>" if i == 6 else _dec(v)) if v else "-"
             note = r["cell_notes"][i] if i < len(r["cell_notes"]) else ""
-            if new and pv and v < pv / 1.5:
+            if i == 5:
+                note = "8 communicators"
+            if new and pv and v < pv / 1.5 and i != 6:
                 note = f"<b>{pv / v:.0f}x smaller</b>" + (f", {note}" if note else "")
             if note and v:
                 text += f'<span class="sub">{note}</span>'
@@ -922,7 +945,7 @@ def zero_table(ctx: str = "8K", *, ep: bool = False) -> str:
             out.append('<tr><td colspan="4" style="border-bottom: 0;"></td>'
                        f'<td colspan="2" style="border-bottom: 0; color: #2a78d6; font-weight: 600; '
                        f'white-space: normal;">&uarr; the floor: {_dec(ws)}, however many GPUs'
-                       '</td><td style="border-bottom: 0;"></td></tr>')
+                       '</td><td colspan="2" style="border-bottom: 0;"></td></tr>')
         prev = vals
     out.append("</table>")
     return "".join(out)
@@ -1021,9 +1044,10 @@ def ep_tp_parts(zero: int, ep: int, tp: int) -> dict:
         working = (2 * (MXFP8_WEIGHT_BYTES * (qb + routed) + 2 * (dense - qb)), 2 * 4 * (dense + routed))
         split = f"2 layers, dense " + (f"1/{tp}" if tp > 1 else "whole")
         notes = ("1/512", "1/512", "1/512", split, split)
-    total = master + grads + optim + sum(working)
+    nccl = nccl_bytes()  # TP cannot shrink it either
+    total = master + grads + optim + sum(working) + nccl
     return {"zero": zero, "ep": ep, "tp": tp, "persistent": (master, grads, optim), "working": working,
-            "total": total, "notes": notes, "fixed": fixed if zero == 1 else None}
+            "nccl": nccl, "total": total, "notes": notes, "fixed": fixed + nccl if zero == 1 else None}
 
 
 def _split_note(experts: float, experts_deg: str, dense: float, dense_deg: str, mark: str = "") -> str:
@@ -1051,33 +1075,34 @@ def ep_tp_table() -> str:
     tint = "background: rgba(137, 135, 129, 0.10);"
     center = "text-align: center !important;"
     th = lambda h, style="", attrs="": f'<th{attrs} style="{style}">{h}</th>' if style else f"<th{attrs}>{h}</th>"
-    ncol = 7
+    ncol = 8
     out = ['<div class="tpfix-wrap"><svg class="tpfix-lines" aria-hidden="true"></svg>'
            '<table class="dtable"><tr>' + th("Per GPU", attrs=' rowspan="2"')
            + th("Persistent state", rule + tint + center, ' colspan="3"')
            + th("Working set", rule + tint + center)
-           + th("Persistent + working set", rule, ' rowspan="2"')
+           + th("Outside PyTorch", rule + tint + center)
+           + th("Total", rule, ' rowspan="2"')
            + th("Left for activations", rule, ' rowspan="2"') + "</tr>",
-           "<tr>" + "".join(th(h, (rule if i in (0, 3) else "") + center)
+           "<tr>" + "".join(th(h, (rule if i in (0, 3, 4) else "") + center)
                             for i, h in enumerate(("Master weights", "Gradients", "Optimizer state",
-                                                   "Compute weights"))) + "</tr>"]
+                                                   "Compute weights", "CUDA + NCCL"))) + "</tr>"]
     # reminder rows from the ZeRO table, greyed, so the EP + TP rows read against them
     out.append(f'<tr><td colspan="{ncol}" style="{tint} font-weight: 600;">From the ZeRO table</td></tr>')
     P = _data()["persistent"]["model"]
     g_exp, g_dense = P["grads"]["routed"], sum(P["grads"].values()) - P["grads"]["routed"]
     w_exp = MXFP8_WEIGHT_BYTES * P["weights"]["routed"] / 4
     for zr in zero_parts("8K")[:2]:
-        vals = list(zr["persistent"]) + [zr["working"][0]]
-        notes = list(zr["cell_notes"])[:4]
+        vals = list(zr["persistent"]) + [zr["working"][0], zr["nccl"]]
+        notes = list(zr["cell_notes"])[:4] + [""]
         notes[1] = _split_note(g_exp, "unsharded", g_dense, "unsharded")
         if vals[3]:
             notes[3] = _split_note(w_exp, "whole", vals[3] - w_exp, "whole")
-        cells = "".join((f'<td style="{rule}">' if i in (0, 3) else "<td>")
+        cells = "".join((f'<td style="{rule}">' if i in (0, 3, 4) else "<td>")
                         + ((_dec(v) + (f'<span class="sub">{notes[i]}</span>' if notes[i] else "")) if v else "-")
                         + "</td>" for i, v in enumerate(vals))
         out.append(f'<tr style="opacity: 0.55;"><td>{zr["label"]}</td>{cells}'
                    f'<td style="{rule}"><b>{_dec(sum(vals))}</b></td>'
-                   f'<td style="{rule}">over by {_dec(sum(vals) - PYTORCH_BYTES)}</td></tr>')
+                   f'<td style="{rule}">over by {_dec(sum(vals) - GPU_BYTES)}</td></tr>')
     family = None
     for zero, ep, tp in EP_TP_ROWS:
         r = ep_tp_parts(zero, ep, tp)
@@ -1087,21 +1112,21 @@ def ep_tp_table() -> str:
             family = fam
         g = f"ep{ep}" if tp == 1 else ""
         cells = ""
-        for i, v in enumerate(list(r["persistent"]) + [r["working"][0]]):
-            note = r["notes"][i]
+        for i, v in enumerate(list(r["persistent"]) + [r["working"][0], r["nccl"]]):
+            note = r["notes"][i] if i < 4 else ""
             text = _dec(v) + (f'<span class="sub">{note}</span>' if note else "")
-            if g and i in (0, 2):  # master weights and optimizer state: boxed whole
+            if g and i in (0, 2, 4):  # master weights, optimizer state, CUDA + NCCL: boxed whole
                 text = f'<span class="tpfix" data-g="{g}">{text}</span>'
-            cells += f'<td style="{rule}">{text}</td>' if i in (0, 3) else f"<td>{text}</td>"
-        left = PYTORCH_BYTES - r["total"]
+            cells += f'<td style="{rule}">{text}</td>' if i in (0, 3, 4) else f"<td>{text}</td>"
+        left = GPU_BYTES - r["total"]
         shade = "background: rgba(0, 131, 0, 0.12);" if left > 0 else "background: rgba(227, 73, 72, 0.15);"
         out.append(f'<tr><td>{"TP " + str(tp) if tp > 1 else "no TP"}</td>{cells}'
                    f'<td style="{rule}"><b>{_dec(r["total"])}</b></td>'
                    f'<td style="{rule}{shade}">{_dec(left) if left > 0 else "over by " + _dec(-left)}</td></tr>')
         if g:
             r8 = ep_tp_parts(zero, ep, 8)
-            margin, dense_tp8 = PYTORCH_BYTES - r["fixed"], r8["total"] - r8["fixed"]  # "only": not even TP 8 fits
-            out.append(f'<tr class="tpfix-row"><td></td><td colspan="4" style="text-align: center;">'
+            margin, dense_tp8 = GPU_BYTES - r["fixed"], r8["total"] - r8["fixed"]  # "only": not even TP 8 fits
+            out.append(f'<tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;">'
                        f'<span class="tpfix-sum" data-g="{g}">TP cannot shrink: <b>{_dec(r["fixed"])}</b>, '
                        f'leaving {"only " if margin < dense_tp8 else "a "}{_dec(margin)}{" of" if margin < dense_tp8 else ""} margin</span></td>'
                        f'<td colspan="2"></td></tr>')
@@ -1130,8 +1155,10 @@ def pp_weight_parts(P: int, tp: int = 1) -> dict:
     exp_g, dense_g = 4 * ls * routed_n / g, 4 * ls * dense_n * frac
     exp_w = MXFP8_WEIGHT_BYTES * ls * routed_n / g
     dense_w = ls * (MXFP8_WEIGHT_BYTES * q + 2 * (dense_n - q)) * frac
+    nccl = nccl_bytes()
     return {"P": P, "layers": ls, "gpus": g, "master": mo / 2, "optim": mo / 2, "exp_g": exp_g, "dense_g": dense_g,
-            "exp_w": exp_w, "dense_w": dense_w, "total": mo + exp_g + dense_g + exp_w + dense_w}
+            "exp_w": exp_w, "dense_w": dense_w, "nccl": nccl,
+            "total": mo + exp_g + dense_g + exp_w + dense_w + nccl}
 
 
 def pp_weight_table() -> str:
@@ -1144,16 +1171,17 @@ def pp_weight_table() -> str:
     tint = "background: rgba(137, 135, 129, 0.10);"
     center = "text-align: center !important;"
     th = lambda h, style="", attrs="": f'<th{attrs} style="{style}">{h}</th>' if style else f"<th{attrs}>{h}</th>"
-    ncol = 7
+    ncol = 8
     out = ['<div class="ppa-wrap"><svg class="ppa-lines" aria-hidden="true"></svg>'
            '<table class="dtable"><tr>' + th("Per GPU", attrs=' rowspan="2"')
            + th("Persistent state", rule + tint + center, ' colspan="3"')
            + th("Working set", rule + tint + center)
-           + th("Persistent + working set", rule, ' rowspan="2"')
+           + th("Outside PyTorch", rule + tint + center)
+           + th("Total", rule, ' rowspan="2"')
            + th("Left for activations", rule, ' rowspan="2"') + "</tr>",
-           "<tr>" + "".join(th(h, (rule if i in (0, 3) else "") + center)
+           "<tr>" + "".join(th(h, (rule if i in (0, 3, 4) else "") + center)
                             for i, h in enumerate(("Master weights", "Gradients", "Optimizer state",
-                                                   "Compute weights"))) + "</tr>"]
+                                                   "Compute weights", "CUDA + NCCL"))) + "</tr>"]
     sub = lambda t: f'<span class="sub">{t}</span>'
     # boxes the page script joins with arrows: ZeRO-1 + EP 64's gradients and
     # compute weights down to PP 8's (same EP), labeled with how many times smaller
@@ -1162,10 +1190,11 @@ def pp_weight_table() -> str:
     q8 = pp_weight_parts(8)
 
     def row(label, cells, total, dim=False):
-        left = PYTORCH_BYTES - total
+        left = GPU_BYTES - total
         shade = "" if dim else ("background: rgba(0, 131, 0, 0.12);" if left > 0
                                 else "background: rgba(227, 73, 72, 0.15);")
-        tds = "".join(f'<td style="{rule}">{c}</td>' if i in (0, 3) else f"<td>{c}</td>" for i, c in enumerate(cells))
+        cells = list(cells) + [_dec(nccl_bytes())]
+        tds = "".join(f'<td style="{rule}">{c}</td>' if i in (0, 3, 4) else f"<td>{c}</td>" for i, c in enumerate(cells))
         out.append(f'<tr{" style=\"opacity: 0.55;\"" if dim else ""}><td>{label}</td>{tds}'
                    f'<td style="{rule}"><b>{_dec(total)}</b></td>'
                    f'<td style="{rule}{shade}">{_dec(left) if left > 0 else "over by " + _dec(-left)}</td></tr>')
@@ -1595,7 +1624,7 @@ def greedy_policy(g: dict) -> dict:
 
 
 def fit_configs_table(kind: str = "fsdp", context: str | None = None) -> str:
-    """Each config's greedy path to under one GPU's 288 GB: the peak per GPU of
+    """Each config's greedy path to under one GPU: the peak per GPU of
     every state up to the first that fits (the pick), 'not needed' after it, and
     the pick's final peak once the memory left over buys back DistMoE's buffer.
     The ranking uses each config's pick. context: only that context's rows (the
@@ -1685,7 +1714,7 @@ def _acts_dots(ctx: str, pp: int, cp: int = 1) -> list:
 
 def _tree_rows() -> list[dict]:
     """Rows of the fit tree (weight footprint = persistent state + working set
-    per GPU, against one GPU's 288 GB): label, depth, step that adds it, and
+    per GPU, against one GPU): label, depth, step that adds it, and
     either one value or a set of TP-degree dots."""
     z = {r["label"]: sum(r["persistent"]) + sum(r["working"]) for r in zero_parts("8K")}
     tp_dots = lambda zero, ep: [(t, ep_tp_parts(zero, ep, t)["total"]) for t in (1, 2, 4, 8)]
@@ -1716,13 +1745,13 @@ def fit_tree(cur: str | None = None) -> str:
     rows = _tree_rows()
     order = {s: i for i, s in enumerate(TREE_STEPS)}
     w, rh, top, indent = 300, 30, 34, 16
-    gx, gw = 214, 56  # gauge: x, width (288 GB = full)
+    gx, gw = 214, 56  # gauge: x, width (one GPU = full)
     fit_c, over_c = "#008300", "#e34948"
     h = top + rh * len(rows) + 30
     out = [f'<svg class="fit-tree-svg" viewBox="0 0 {w} {h}" width="{w}" role="img" '
            'aria-label="which configs fit their weight footprint in one GPU so far">',
            _text(0, 14, "What fits so far", 13, INK, weight=700),
-           _text(0, 28, "per GPU vs 288 GB: weights, then + activations", 11, MUTED)]
+           _text(0, 28, "per GPU vs one GPU: weights, then + activations", 11, MUTED)]
     # branch lines: from each row up to its parent (the nearest row above with depth - 1)
     for i, r in enumerate(rows):
         if r["depth"] == 0:
@@ -1749,7 +1778,7 @@ def fit_tree(cur: str | None = None) -> str:
         if "value" in r:
             v = r["value"]
             out.append(f"<title>{html.escape(r['label'])}: {_dec(v)} per GPU, "
-                       f"{'fits' if fits else 'over'} 288 GB</title>")
+                       f"{'fits' if fits else 'over'} one GPU</title>")
             out.append(_text(gx - 8, y + 16, ("\u2713 " if fits else "\u2717 ") + _dec(v), 12,
                              fit_c if fits else over_c, "end", weight=600))
             out.append(f'<rect x="{gx}" y="{y + 7}" width="{gw}" height="8" rx="4" fill="{GRID}"/>')
@@ -1825,7 +1854,7 @@ def cp_table(ctx: str = "8K") -> str:
         out.append(f'<tr><td>CP {r["cp"]}</td><td>{r["tokens"]:,.0f}</td><td>{r["microbatches"]:g}</td>'
                    f'<td{sh("acts")}>{_dec(r["acts"])}<span class="sub">incl. {_dec(r["meta"])} DistMoE indices</span></td>'
                    f'<td>{_dec(r["shards"])}</td><td{sh("buffers")}>{buf}</td>'
-                   f'<td{sh("total")}><b>{_dec(r["total"])}</b><span class="sub">{"fits" if fits else "over 288 GB"}</span></td>'
+                   f'<td{sh("total")}><b>{_dec(r["total"])}</b><span class="sub">{"fits" if fits else "over one GPU"}</span></td>'
                    f'<td>{r["total"] / GPU_BYTES:.2f}</td></tr>')
         prev = r
     out.append("</table>")
@@ -3479,7 +3508,7 @@ def ranking_chart(ctx: str = "8K", rows: list | None = None, axis_s: float = _RA
                     for t in range(0, int(_RANK_AXIS_S) + 1, tick))
     out.append('<div class="rk-row rk-head"><span></span><span>Config</span><span class="rk-axis">' + ticks
                + '</span><span class="r">Step</span><span>'
-               + ("Memory of the budget" if "budget" in rows[0] else "Memory of 288 GB") + "</span></div>")
+               + ("Memory of the budget" if "budget" in rows[0] else "Memory of one GPU") + "</span></div>")
     out.append('<div class="rk-rows">')
     pct = lambda t: 100 * min(t, _RANK_AXIS_S) / _RANK_AXIS_S
     for i, r in enumerate(rows, 1):
@@ -3772,7 +3801,7 @@ def pp_table(ctx: str = "8K", degrees=(8, 16)) -> str:
                        f'<td{sh("acts")}>{_dec(r["acts"])}<span class="sub">incl. {_dec(r["meta"])} DistMoE indices</span></td>'
                        f'<td{sh("mo")}>{_dec(r["mo"])}<span class="sub">master + optimizer, 1/{r["gpus"]} of the stage</span></td>'
                        f'<td{sh("working")}>{_dec(r["working"])}<span class="sub">the stage, unsharded: weights + gradients</span></td>'
-                       f'<td{green if fits else red}><b>{_dec(r["total"])}</b><span class="sub">{"fits" if fits else "over 288 GB"}</span></td>'
+                       f'<td{green if fits else red}><b>{_dec(r["total"])}</b><span class="sub">{"fits" if fits else "over one GPU"}</span></td>'
                        f'<td>{r["total"] / GPU_BYTES:.2f}</td></tr>')
     out.append("</table>")
     return "".join(out)
@@ -3801,7 +3830,7 @@ FIT_SPLITS = [(1, 1), (2, 1), (1, 2), (4, 1), (1, 4)]
 
 def fit_map(ctx: str = "8K") -> str:
     """Every config of this section: FSDP + EP 64 and PP 8 / 16 (ZeRO-1), each
-    with no split, CP 2 / 4 or TP 2 / 4. Green: fits in 288 GB; red: does not."""
+    with no split, CP 2 / 4 or TP 2 / 4. Green: fits in one GPU; red: does not."""
     green, red = ' style="background: rgba(0, 131, 0, 0.12)"', ' style="background: rgba(227, 73, 72, 0.15)"'
     name = lambda cp, tp: f"CP {cp}, TP {tp}"
     families = [("FSDP 512, EP 64", lambda cp, tp: fsdp_ep_parts(ctx, cp, tp))]
@@ -3841,35 +3870,6 @@ def fit_count(ctx: str) -> tuple[int, int]:
 
 def _pb() -> dict:
     return _json.loads((_Path(__file__).resolve().parent / "playbook_memory.json").read_text())
-
-
-def hbm_budget_table() -> str:
-    """Device memory outside PyTorch's allocator that doesn't depend on tokens,
-    by part, for three layouts, and the PyTorch budget each leaves. DistMoE's
-    symmetric buffers scale with tokens and are counted with the activations
-    (section 3)."""
-    d = _pb()
-    rows = d["budget"]
-    parts = [("cuda_context", "CUDA context"),
-             ("nccl_rings", "NCCL ring / tree buffers<span class=\"sub\">~1.07 GB per communicator, 8 communicators</span>"),
-             ("nccl_a2a", "NCCL all-to-all buffers<span class=\"sub\">~0.41 GB per NVLink peer</span>"),
-             ("dist_moe_unattributed", "Not yet attributed, with DistMoE<span class=\"sub\">fit to the full-scale runs</span>")]
-    out = ['<table class="dtable"><tr><th>Per GPU</th>' + "".join(
-        f'<th>{html.escape(r["label"])}<span class="sub">{r["a2a_peers"]} all-to-all peers</span></th>'
-        for r in rows) + "</tr>"]
-    out.append('<tr><td>Usable HBM (what the driver reports)</td>'
-               + "".join(f"<td>{_dec(r['usable'])}</td>" for r in rows) + "</tr>")
-    for key, lab in parts:
-        out.append(f"<tr><td>{lab}</td>" + "".join(
-            f"<td>{'&minus; ' + _dec(r['parts'][key]) if r['parts'][key] else '-'}</td>" for r in rows) + "</tr>")
-    red = ' style="background: rgba(227, 73, 72, 0.12);"'
-    fixed = [r["total"] - r["parts"]["dist_moe_symmetric"] for r in rows]
-    out.append(f"<tr><td>Outside PyTorch</td>" + "".join(
-        f"<td{red}><b>{_dec(t)}</b></td>" for t in fixed) + "</tr>")
-    out.append('<tr><td><b>Left for PyTorch</b><span class="sub">before DistMoE\'s symmetric buffers (Section 3.1)</span></td>'
-               + "".join(f"<td><b>{_dec(r['usable'] - t)}</b></td>" for r, t in zip(rows, fixed)) + "</tr>")
-    out.append("</table>")
-    return "".join(out)
 
 
 def _log_axis_ticks(lo: float, hi: float) -> list[float]:
@@ -4089,7 +4089,6 @@ LONG_CONTEXT = "64K"
 FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_context(memory_by_kind, "64K"),
                 "activations-distmoe": by_context(activations_distmoe, "64K"),
                 "remat-offload-frontier": by_context(remat_offload_frontier_pb, "64K"),
-                "hbm-budget": hbm_budget_table,
                 "memory-remat": by_context(memory_remat), "memory-summary": by_context(memory_summary),
                 "memory-distmoe": by_context(memory_distmoe),
                 "sharding-steps": by_context(sharding_steps), "zero-table": zero_table, "zero-stepper": zero_stepper,

@@ -115,12 +115,11 @@ full-scale runs, an out-of-memory error at 224 GiB allocated, on a GPU with
   peer 32 channels on a GB300 (two per link, 18 links, capped at 32), each with
   its own buffers, and it only lowers that when a communicator spans more than
   one NVL domain.
-- **About 18 GB we have not attributed yet.** Our full-scale DistMoE runs hold
-  this much more outside PyTorch than the parts above and DistMoE's own
-  communication buffers ([[activations.1]]) explain. The runs without DistMoE
-  don't show it. We fit it to the runs rather than guess where it goes.
-
-::: figure hbm-budget
+- **DistMoE:** its communication buffers ([[activations.1]]), and about 18 GB
+  more that our full-scale DistMoE runs hold, which the model fits to those
+  runs. DistMoE makes no NCCL calls on its EP group, so it pays no all-to-all
+  buffers: on NCCL, EP 64 inside one NVL domain would have 63 peers, about
+  26 GB per GPU.
 
 CUDA graph capture adds almost nothing outside PyTorch (2 MB in our
 measurement). Capping NCCL's channels per communicator shrinks its buffers (8

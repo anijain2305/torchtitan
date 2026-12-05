@@ -14,8 +14,8 @@ First, let's grasp the magnitude of the problem. The total memory footprint
 divides broadly into two parts: persistent state and activations.
 
 **Persistent state.** Let's start with some napkin math. Kimi K3 has 2.78T
-parameters. Stored in fp32, the weights alone are 11.1 TB, about 39 times one
-GPU's 288 GB. But that is only a fraction of what a training run has to store.
+parameters. Stored in fp32, the weights alone are 11.1 TB, about 37 times one
+GPU's 297 GB. But that is only a fraction of what a training run has to store.
 
 *A note on terminology: "weights" means all of the parameters; Kimi K3's few
 biases and norm scales are a negligible share.*
@@ -31,7 +31,7 @@ momentum buffer). That is 12 bytes per parameter:
 | Optimizer state (Muon, fp32) | 4 | 11.1 TB |
 | **Total** | **12** | **33.4 TB** |
 
-That totals 33.4 TB, about 116 times one GPU's 288 GB: a huge footprint, and we
+That totals 33.4 TB, about 112 times one GPU's 297 GB: a huge footprint, and we
 have not even counted the activations yet.
 
 **Stashed activations.** These are the tensors the forward pass keeps for the
@@ -50,9 +50,9 @@ yet. Here is all of it:
 it over 2 GPUs) shortens its bar by exactly one gridline. The dashed line is one
 GPU.*
 
-The key takeaway is the magnitude. The whole cluster has 512 x 288 GB = 147 TB, and
-the persistent state alone fills a quarter of it. The stashed activations of a
-single 8K sequence, 746 GB, are 2.6 times one GPU. It is an understatement to
+The key takeaway is the magnitude. The whole cluster has 512 x 297 GB = 152 TB, and
+the persistent state alone fills more than a fifth of it. The stashed activations of a
+single 8K sequence, 746 GB, are 2.5 times one GPU. It is an understatement to
 call this model memory hungry!
 
 ## Shrinking the weight footprint: ZeRO/FSDP, EP, TP and PP
@@ -96,20 +96,26 @@ weights take 1 byte per parameter, which is why it is close to 2.79 TB, about
 one byte per parameter. Keep an eye on the working set; it matters a lot in a performance
 model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 
+Communication costs memory of its own, too. NCCL keeps ring and tree buffers
+for every communicator, about 1.07 GB each, outside PyTorch's allocator. A
+config uses several (FSDP, EP, CP, PP, the optimizer's groups); we count 8.
+With CUDA's context (0.7 GB), that is 9.3 GB per GPU, the last column of every
+row. Small next to terabytes, but it will matter once we get close.
+
 
 **ZeRO-2.** Now the gradients are sharded too, so the persistent gradients
 divide by 512. All good! But again the working set takes a hit. Backward
 produces each layer's full gradient before reduce-scattering it to the shards,
 and to hide that communication, the reduce-scatter of the previous layer runs
 while the current layer computes. So at the peak a GPU holds two layers' full
-gradients, in fp32: 242 GB. Still, we keep going down, to 3.10 TB per GPU.
+gradients, in fp32: 242 GB. Still, we keep going down, to 3.11 TB per GPU.
 
 
 **ZeRO-3.** Finally, our very own PyTorch FSDP shards the compute weights as
 well. The trick mirrors the reduce-scatter: FSDP all-gathers the next layer's
 weights while the current layer computes, so it holds two layers' worth of
 weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
-get very close, 377 GB, but that is still over the 288 GB of one GPU.
+get very close, 386 GB, but that is still over the 297 GB of one GPU.
 
 Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
 would the ZeRO-3 row look like? The persistent state halves, sure. But what
@@ -136,28 +142,16 @@ So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
 layer, its working set: only its group's 14 experts, instead of all 896. The
 working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-persistent state plus working set down to 85.3 GB, way under the 269 GB
-PyTorch can use, and leaving about 180 GB for activations. (Why 269 GB and not
-288? The driver reports 297 GB usable, and about 28 GB of it never reaches
-PyTorch's allocator: CUDA's context, NCCL's buffers, about 1 GB for each
-communicator, and memory our DistMoE runs hold that we have not attributed
-yet. [[methodology.3]] has the breakdown.)
+total down to 94.6 GB per GPU, well under one GPU.
 
 ::: figure zero-ep-table
 
 EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
-
-On NCCL, the all-to-alls cost memory too. NCCL gives every NVLink peer of a
-communicator 32 channels on a GB300, each with its own buffers, about 0.41 GB
-per peer in all. An EP 64 all-to-all inside one NVL domain has 63 peers, so it
-holds about 26 GB of every GPU before a single activation. DistMoE writes
-straight into its peers' memory instead, so it skips these buffers (its own
-communication buffers scale with tokens; we count them with the activations in
-[[activations.1]]).
-
-> NUGGET: On a GB300, every NVLink peer of an NCCL all-to-all costs about 0.4 GB of HBM in NCCL's buffers, before a single activation. An EP 64 all-to-all inside one NVL domain holds about 26 GB of every GPU.
+On NCCL they would cost memory too: NCCL keeps buffers for every peer of an
+all-to-all, about 26 GB per GPU at EP 64. DistMoE writes straight into its
+peers' memory and skips them ([[methodology.3]] has the measurements).
 
 **Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
 this question at this point in my walkthrough. If you are
@@ -210,11 +204,12 @@ gradients stay at 227 GB. The compute weights flip the same way. Now TP has
 something to go after: the dense part.
 
 But with EP 64 there is little room for it. The boxed parts are what TP cannot
-touch, and they add up to 262 GB, leaving only 7 GB of the 269 GB PyTorch can
-use. That is not enough for the dense part at any TP degree, not even TP 8.
+touch (CUDA and NCCL's buffers included), and they add up to 272 GB, leaving
+only 25 GB of the GPU's 297 GB. That is not enough for the dense part at any TP
+degree: even at TP 8 it needs 62 GB.
 
-So we raise EP to 128. The part TP cannot touch drops to 156 GB, and now TP has
-room: TP 4 fits with 20 GB to spare, and TP 8 with 52 GB.
+So we raise EP to 128. The part TP cannot touch drops to 165 GB, and now TP has
+room: TP 4 fits with 38 GB to spare, and TP 8 with 70 GB.
 
 ### Shrinking the weights with PP
 
@@ -241,7 +236,7 @@ GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first
 stage. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
-gradients alive for the whole step, for a total of 549 GB per GPU. Now look at
+gradients alive for the whole step, for a total of 558 GB per GPU. Now look at
 the PP rows:
 
 - The master weights and optimizer state stay roughly the same, 1/512 of the

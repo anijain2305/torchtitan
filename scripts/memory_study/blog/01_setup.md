@@ -55,7 +55,8 @@ follows: memory has to hold all 2.78T parameters, but compute only pays for the
 
 ## The Cluster
 
-The cluster has 512 GB300 GPUs, each with 288 GB of HBM. The GPUs sit in 8
+The cluster has 512 GB300 GPUs, each with 288 GiB of HBM, of which the driver
+hands out 297 GB (276.6 GiB): what we call one GPU's memory from here on. The GPUs sit in 8
 **NVL domains** of 64 (64 of each NVL72 rack's 72 GPUs). An NVL domain is a
 group of GPUs connected to each other by NVLink.
 

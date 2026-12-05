@@ -9,7 +9,7 @@ offload setting that fits, and end with every config that fits.
 
 Let's set up the problem for activations. First, a reminder of what they are:
 the tensors the forward pass stashes for the backward pass to use later. With a microbatch of one sequence, PyTorch
-stashes **746 GB at 8K** (and 6.0 TB at 64K), far more than a GPU's 288 GB.
+stashes **746 GB at 8K** (and 6.0 TB at 64K), far more than a GPU's 297 GB.
 Where does it go, at 8K?
 
 | Stashed by | GB | Share |
@@ -56,7 +56,9 @@ Besides the intermediates, DistMoE keeps four more things:
   allocator. One set serves every layer, sized at init for the largest
   microbatch: dispatch and combine each hold tokens × top-k (16) × the latent
   width (3,584) in bf16, about 115 KB per token each. That is 1.9 GB for an 8K
-  microbatch and 15 GB for a 64K one, unless CP or TP splits the tokens.
+  microbatch and 15 GB for a 64K one, unless CP or TP splits the tokens. On
+  top, our full-scale DistMoE runs hold about 18 GB more outside PyTorch than
+  everything we can size. We count it with DistMoE, fit to those runs.
 
 Let's look at the total activations for three buffer sizes, written as the
 share of that range. We use this notation throughout the post:
@@ -176,8 +178,9 @@ good part of the memory footprint for free.
 > CAVEAT: "Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). On one GPU, offload costs 1-2% at 8K and 4K, steady from the second step. But on 512 GB300s, the 8K offload runs started at a third of the speed without offload and were still speeding up after 12 updates. Those runs, and one 1M run that also sped up slowly, were the ones that pinned the most CPU memory (about 200 GB per GPU, after the offloader rounds each buffer up to a power of two), close to the host's limit. Pinning memory the kernel first has to reclaim is 15x slower, which fits, though we have not proven it. Hence the 172 GB host budget, which the runs that did not slow down stayed under.
 
 Now look at the same config at 64K (use the toggle at the top right). Nothing
-fits. DistMoE's communication buffers grow with the microbatch, to 15 GB, so
-the budget drops to 244 GB. The fixed part (weights, one layer's backward
+fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (9.3 GB),
+DistMoE's communication buffers, now 15 GB, and its other 18 GB, so after the
+margin PyTorch has 244 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
 of it, and the block inputs that
 every recompute starts from are 141 GB on their own. The greedy offloads until
@@ -286,7 +289,7 @@ There is a fascinating world of pipeline schedules out there, and I hope to lear
 
 With all the pieces in place, here is the greedy's pick for every config, from
 the training playbook's memory model. Each row shows the worst PP rank's peak
-against its budget (the usable HBM, less the memory outside PyTorch ([[methodology.3]]) and the
+against its budget (one GPU's 297 GB, less CUDA and NCCL's buffers, DistMoE's buffers and the
 10.7 GB margin), the CPU memory its offload uses, and how the four regions
 ([[activations.2.1]]) split between kept, offloaded and recomputed, by bytes.
 "Added per update" is what the pick costs in recompute and exposed copies;
