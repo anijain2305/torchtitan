@@ -48,6 +48,8 @@ GROUP_ORDER = (
     "nccl_reduce_scatter",
     "nccl_all_reduce",
     "nccl_other",
+    "memcpy_d2h",
+    "memcpy_h2d",
     "memcpy",
     "memset",
 )
@@ -58,6 +60,8 @@ GROUP_LABELS = {
     "nccl_reduce_scatter": "NCCL reduce-scatter",
     "nccl_all_reduce": "NCCL all-reduce",
     "nccl_other": "NCCL other",
+    "memcpy_d2h": "GPU memcpy D2H",
+    "memcpy_h2d": "GPU memcpy H2D",
     "memcpy": "GPU memcpy",
     "memset": "GPU memset",
 }
@@ -165,6 +169,12 @@ def _classify_slice(event: dict[str, Any]) -> str:
     category = event.get("cat")
     name = event.get("name", "").lower()
     if category == "gpu_memcpy":
+        # Split host transfers by direction, e.g. activation offload (D2H)
+        # and reload (H2D) copies.
+        if "dtoh" in name:
+            return "memcpy_d2h"
+        if "htod" in name:
+            return "memcpy_h2d"
         return "memcpy"
     if category == "gpu_memset":
         return "memset"
