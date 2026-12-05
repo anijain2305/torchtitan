@@ -123,8 +123,11 @@ at a time. Each layer's stash splits into four regions a policy can move:
 - **DistMoE's saved inputs**, which can only be offloaded, since DistMoE
   recomputes from them.
 
-Each region can stay on the GPU, go to CPU memory, or be recomputed. The block
-input always stays: every recompute starts from it. The greedy takes the move
+Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
+input always stays on the GPU, since every recompute starts from it. It could
+be offloaded too: at 8K, where CPU memory has room left, that would free up to
+18 GB per microbatch, but at 64K CPU memory is already full. We leave it out
+to keep the search small. The greedy takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:
 
@@ -134,7 +137,7 @@ fits. Three details matter:
   keep. The greedy checks every moment of the schedule and takes the worst,
   rank by rank.
 - **Offload has two budgets.** The copies must hide behind compute: the
-  offloader copies block *i* out while block *i + 1* runs forward, and back
+  offloader copies layer *i* out while layer *i + 1* runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
   160 GiB (172 GB) per GPU, what a 4-GPU host leaves after its own use. A
   chunk's last layer is never offloaded, since its reload is needed right
@@ -190,7 +193,7 @@ fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
 and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
 has 261 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
-of it, and the block inputs that
+of it, and the layer inputs that
 every recompute starts from are 141 GB on their own. The greedy offloads until
 CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
 left. Is there another lever? Yes: context and tensor parallelism.

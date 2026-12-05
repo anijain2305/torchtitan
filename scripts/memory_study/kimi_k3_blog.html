@@ -1572,8 +1572,11 @@ at a time. Each layer's stash splits into four regions a policy can move:</p>
 <li><strong>DistMoE's saved inputs</strong>, which can only be offloaded, since DistMoE
   recomputes from them.</li>
 </ul>
-<p>Each region can stay on the GPU, go to CPU memory, or be recomputed. The block
-input always stays: every recompute starts from it. The greedy takes the move
+<p>Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
+input always stays on the GPU, since every recompute starts from it. It could
+be offloaded too: at 8K, where CPU memory has room left, that would free up to
+18 GB per microbatch, but at 64K CPU memory is already full. We leave it out
+to keep the search small. The greedy takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:</p>
 <ul>
@@ -1583,7 +1586,7 @@ fits. Three details matter:</p>
   keep. The greedy checks every moment of the schedule and takes the worst,
   rank by rank.</li>
 <li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
-  offloader copies block <em>i</em> out while block <em>i + 1</em> runs forward, and back
+  offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
   160 GiB (172 GB) per GPU, what a 4-GPU host leaves after its own use. A
   chunk's last layer is never offloaded, since its reload is needed right
@@ -1635,7 +1638,7 @@ fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
 and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
 has 261 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
-of it, and the block inputs that
+of it, and the layer inputs that
 every recompute starts from are 141 GB on their own. The greedy offloads until
 CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
 left. Is there another lever? Yes: context and tensor parallelism.</p>
@@ -2832,7 +2835,7 @@ least 16 GPUs, with PP 1:</p>
 <li><strong>TP alone cannot get there.</strong> TP 8 alone leaves 64 data-parallel ranks for
   32 sequences, and it would need 647 GiB per GPU anyway: the fixed part alone
   (weights, working set, DistMoE's buffers) is 322 GiB at TP 8, before the
-  block inputs of a 128K-token slice. TP's degree is capped by the heads and
+  layer inputs of a 128K-token slice. TP's degree is capped by the heads and
   the NVL domain, so the sequence has to be split by CP.</li>
 <li><strong>At an equal split, CP is ahead.</strong> With TP x CP = 32, every layout holds
   the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.8% over
@@ -3066,7 +3069,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-05 11:47 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-05 11:53 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
