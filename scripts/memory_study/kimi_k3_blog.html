@@ -1359,9 +1359,11 @@ depending on how unevenly the tokens are routed.</p>
 <li><strong>Its scratch</strong>, a workspace for temporary tensors, reused by every layer.
   With uneven routing these temporaries can get big, so the scratch is sized
   for an imbalance of 4.</li>
-<li><strong>Its communication buffers</strong>, which peers write into directly over NVLink
-  during dispatch and combine: about 230 KB per token, 1.9 GB for an 8K
-  microbatch.</li>
+<li><strong>Its communication buffers.</strong> These are symmetric buffers: every GPU in
+  the EP group allocates the same buffers, and peers write directly into them
+  over NVLink during dispatch and combine. They are sized for the largest
+  microbatch, once for dispatch and once for combine: tokens x top-k (16) x
+  latent width (3,584) x 2 bytes. That is 1.9 GB at 8K and 15 GB at 64K.</li>
 </ul>
 <p>Let's look at the total activations at the two ends of the dial:</p>
 <ul>
@@ -3028,7 +3030,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-05 11:26 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-05 11:34 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

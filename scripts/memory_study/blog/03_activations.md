@@ -49,9 +49,11 @@ Besides the intermediates, DistMoE keeps four more things:
 - **Its scratch**, a workspace for temporary tensors, reused by every layer.
   With uneven routing these temporaries can get big, so the scratch is sized
   for an imbalance of 4.
-- **Its communication buffers**, which peers write into directly over NVLink
-  during dispatch and combine: about 230 KB per token, 1.9 GB for an 8K
-  microbatch.
+- **Its communication buffers.** These are symmetric buffers: every GPU in
+  the EP group allocates the same buffers, and peers write directly into them
+  over NVLink during dispatch and combine. They are sized for the largest
+  microbatch, once for dispatch and once for combine: tokens x top-k (16) x
+  latent width (3,584) x 2 bytes. That is 1.9 GB at 8K and 15 GB at 64K.
 
 Let's look at the total activations at the two ends of the dial:
 
