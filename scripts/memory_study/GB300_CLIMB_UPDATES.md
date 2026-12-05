@@ -439,3 +439,22 @@ sections' changes, then one regeneration of the figures.
   VPP4 OOMed at 8K, offload ramps at 8K, slot factor 0.3 lost at 4K.
 - Measured 8K best (16.78M tokens/update): PP8/VPP2, FFN saved, dense MXFP8,
   no offload, 1,546 tok/s/GPU.
+
+## 0c result: the 8K offload ramp (2026-12-04)
+
+- Not reproduced on one GPU (8-layer full-shape proxy, main's offloader,
+  scripts/memory_study/offload_ramp): offload costs 1-2% at 8K and 4K, flat
+  from step 2, with or without CUDA graphs, and with a cgroup limit 6% above
+  peak.
+- Pinned allocation: 8-9 GiB/s with free memory; 0.6 GiB/s (15x slower) when
+  the kernel must reclaim page cache. D2H / H2D 127-144 GB/s from the first
+  step.
+- Best explanation (unproven): host memory pressure. The climb runs that
+  ramped pinned ~200 GiB per process (8K, est. after power-of-two rounding:
+  KDA 1.22x, MLA 1.44x; 1M Dist-MoE offload 199 GiB from its dry run); the flat
+  ones <= ~120 GiB (4K, 1M offmla10 ~45, offmla19 ~119). Testing needs a full
+  host (4 processes, ~800 GiB pinned).
+- Model: no per-byte ramp term; keep the 160 GiB host rule, but count host
+  bytes after power-of-two rounding. TODO (playbook): apply the rounding in
+  the host model. Possible offloader fix: exact-size pinned buffers for fixed
+  shapes (20-45% less host memory at 8K).

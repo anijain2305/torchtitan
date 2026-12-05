@@ -464,7 +464,7 @@ measured order.</p>
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">3 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">12 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">6 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">5 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">3 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">12 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">14 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">6 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">5 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">3 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -1310,7 +1310,7 @@ the PP rows:</p>
 <p>That wraps up the weights. We have a few candidates that fit in memory; next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
-<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">13 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">14 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>This section covers step 2 of the playbook, and completes the memory half of the
 performance model. Each config from <a href="#sec-weights">Section 2</a> leaves a budget for
@@ -1617,7 +1617,7 @@ powerful. If you are not using the C2C link for anything else, it removes a
 good part of the memory footprint for free.</p>
 <div class="rule" id="insight-activations-1"><div class="rule-label">Nugget</div><p>Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.</p></div>
 
-<div class="caveat"><div class="caveat-label">Caveat</div><p>"Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). At 8K, every offload run on 512 GB300s started at a third of the speed without offload and was still speeding up after 12 updates, while the same config without offload ran at full speed from the start. Until that is understood, treat the 8K offload picks below as unconfirmed.</p></div>
+<div class="caveat"><div class="caveat-label">Caveat</div><p>"Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). On one GPU, offload costs 1-2% at 8K and 4K, steady from the second step. But on 512 GB300s, the 8K offload runs started at a third of the speed without offload and were still speeding up after 12 updates. Those runs, and one 1M run that also sped up slowly, were the ones that pinned the most CPU memory (about 200 GB per GPU, after the offloader rounds each buffer up to a power of two), close to the host's limit. Pinning memory the kernel first has to reclaim is 15x slower, which fits, though we have not proven it. Hence the 172 GB host budget, which the runs that did not slow down stayed under.</p></div>
 
 <p>Now look at the same config at 64K (use the toggle at the top right). Nothing
 fits. The fixed part (weights, one layer's backward working set and DistMoE's
@@ -2949,7 +2949,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-04 18:07 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-04 18:12 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
