@@ -373,8 +373,10 @@ def rank_peak(c: MemConfig, rank: int, k: Coeffs) -> dict[str, float]:
 # Measured on one GB300 node (memory study, nccl_memory probes): CUDA context,
 # ring/tree buffers per NCCL communicator, and P2P buffers per NVLink
 # all-to-all peer (32 channels per NVLink peer on GB300).
-CUDA_CONTEXT = 0.68 * GIB
-PER_COMMUNICATOR = 1.0 * GIB
+# CUDA context (0.68 GiB) + 8 communicators' ring/tree buffers (1.0 GiB each:
+# FSDP, EP, CP, PP, the optimizer's groups) measure 9.3 GB; rounded up to stay
+# conservative.
+CUDA_AND_NCCL_RINGS = 10e9
 PER_NVLINK_A2A_PEER = 0.38 * GIB
 
 
@@ -402,7 +404,7 @@ def dist_moe_symmetric_bytes(c: MemConfig) -> float:
 DIST_MOE_UNATTRIBUTED = 17 * GIB
 
 
-def non_pytorch_bytes(c: MemConfig, *, num_communicators: int = 8) -> float:
+def non_pytorch_bytes(c: MemConfig) -> float:
     """CUDA context + NCCL buffers (ring/tree buffers per communicator, plus
     P2P buffers per NVLink peer of every NCCL all-to-all: EP on the a2a path,
     Ulysses CP) + Dist-MoE's symmetric buffers and the unattributed rest.
@@ -413,8 +415,7 @@ def non_pytorch_bytes(c: MemConfig, *, num_communicators: int = 8) -> float:
     if c.ulysses and c.cp > 1:
         peers += c.cp - 1
     rest = DIST_MOE_UNATTRIBUTED if c.moe_path == "dist_moe" else 0.0
-    return (CUDA_CONTEXT + PER_COMMUNICATOR * num_communicators
-            + PER_NVLINK_A2A_PEER * peers + dist_moe_symmetric_bytes(c) + rest)  # fmt: skip
+    return (CUDA_AND_NCCL_RINGS + PER_NVLINK_A2A_PEER * peers + dist_moe_symmetric_bytes(c) + rest)  # fmt: skip
 
 
 USABLE_HBM = 276.6 * GIB  # per GB300, as the climb measured

@@ -98,8 +98,7 @@ def budget_rows() -> list[dict]:
         c = _mem("64K", kw.pop("pp"), kw.pop("v", 1), kw.pop("cp"), 1, 1, **kw)
         peers = (c.ep - 1 if c.moe_path == "a2a" else 0) + (c.cp - 1 if c.cp > 1 else 0)
         parts = {
-            "cuda_context": M.CUDA_CONTEXT,
-            "nccl_rings": 8 * M.PER_COMMUNICATOR,
+            "cuda_nccl_rings": M.CUDA_AND_NCCL_RINGS,
             "nccl_a2a": M.PER_NVLINK_A2A_PEER * peers,
             "dist_moe_symmetric": M.dist_moe_symmetric_bytes(c),
             "dist_moe_unattributed": M.DIST_MOE_UNATTRIBUTED
