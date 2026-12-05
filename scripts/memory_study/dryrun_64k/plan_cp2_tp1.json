@@ -1,0 +1,560 @@
+[
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "host",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "host",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "host",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "host",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "host",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "host",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "host",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+},
+{
+"core": "host",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "host"
+},
+{
+"core": "recompute",
+"proj": "recompute",
+"ffn": "recompute",
+"moe": "gpu"
+}
+]

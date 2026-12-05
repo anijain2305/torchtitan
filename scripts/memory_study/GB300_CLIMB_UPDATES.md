@@ -458,3 +458,38 @@ sections' changes, then one regeneration of the figures.
   bytes after power-of-two rounding. TODO (playbook): apply the rounding in
   the host model. Possible offloader fix: exact-size pinned buffers for fixed
   shapes (20-45% less host memory at 8K).
+
+## Dry run of the 64K picks (2026-12-04, scripts/memory_study/dryrun_64k)
+
+- Fake-PG rank-0 dry runs on main 11d5e404e, per-layer policy from the
+  greedy (search used capacity tables; local Dist-MoE has worst-case tables).
+  GiB:
+
+  | | PP1 TP2 | PP1 CP2 |
+  |---|---|---|
+  | Model, worst-case tables / capacity tables | 270.3 / 239.4 | 268.8 / 239.1 |
+  | Eager allocated / reserved | 227.9 / 236.6 | 230.6 / 240.3 |
+  | CUDA graphs allocated / reserved | 251.0 / 260.0 | 253.7 / 265.6 |
+  | Budget (276.6 - non-PyTorch) | 249.9 | 249.5 |
+  | Host RSS measured vs model (worst-case tables) | 125 vs 188 | 236 vs 189 |
+
+- Neither fits as run (graphs): TP2 10 GiB over, CP2 16 over (and 236 GiB host
+  > 205). With the Dist-MoE table fix, TP2 est. ~229: fits (estimate). Without
+  the fix the greedy picks a different policy (more Dist-MoE state on host,
+  1,472 tok/s) that the model says fits; not dry-run.
+- Model vs graphed reserved: +10.3 (TP2), +3.2 (CP2) GiB. Ulysses region
+  matches (135.7 vs 135.5 KB/token/MLA layer).
+- Structure is off even where totals match: Dist-MoE arena 40.8 GiB
+  (slots 20.1 + scratch 20.7) vs the model's moe_buffers 7.4; the fitted
+  working set (43.8) absorbs it. TODO: model the arena explicitly (slots +
+  scratch from dist_moe's planner) and refit the working set.
+- Graphs add ~23 GiB reserved over eager here (graph pool 171-176 GiB): the
+  model is fit to graphed peaks, but this is the term behind the 8K VPP4 miss.
+- Fake mode: ~8.6 GiB outside PyTorch (context 0.84 + ~7 GiB Dist-MoE
+  symmetric) vs the 18 GiB the model assumes; NCCL buffers are absent in fake
+  mode. TODO: measure Dist-MoE symmetric memory with real PGs.
+- Host model 60 GiB high for TP2 (no Ulysses buffers to offload).
+- Blockers: DistMuon on main accepts TP2 (no substitution). Local torch lacks
+  FSDPModule.get_all_gather_copy_in_stream (backported in the recipe only).
+  CP2 varlen crashed (cuDNN illegal instruction in MLA backward under Ulysses);
+  ran with flex.
