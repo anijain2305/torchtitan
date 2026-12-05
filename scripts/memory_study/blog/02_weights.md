@@ -175,9 +175,6 @@ and explore TP.
 
 ### Shrinking the dense weights with TP
 
-Spoiler alert: TP shows up again later, to shrink the activations. For now,
-let's carry on shrinking the weights.
-
 **How does TP sharding work?** EP was carved out of the FSDP axis. TP instead
 gets an axis of its own, because it splits the model in a different way.
 Conceptually, though, its weight sharding is much like EP's: TP first splits
@@ -208,6 +205,12 @@ shrink. But is there room for it?
   plenty of room. But an EP group of 128 spans two NVL domains, so half of
   DistMoE's traffic would cross InfiniBand ([[latency.2.1]]). TorchTitan also
   cannot run ZeRO-1 without PP today.
+
+Does that make TP useless? No. In this model TP does not pay off for the
+weights: under ZeRO-1 there is no room for it, and FSDP is what shrinks the
+weight footprint. But TP also splits each sequence, and with it the
+activations. Once FSDP has made the weights small, that is where TP earns its
+place, as we will see in [[activations.2.2]].
 
 ### Shrinking the weights with PP
 

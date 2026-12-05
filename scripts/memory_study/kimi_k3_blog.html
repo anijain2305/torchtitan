@@ -1215,8 +1215,6 @@ the larger part, and TP can go after them. So, let's take a step back from FSDP
 and explore TP.</p>
 <h3 id="sec-weights-2-3">2.2.3 Shrinking the Dense Weights with TP</h3>
 
-<p>Spoiler alert: TP shows up again later, to shrink the activations. For now,
-let's carry on shrinking the weights.</p>
 <p><strong>How does TP sharding work?</strong> EP was carved out of the FSDP axis. TP instead
 gets an axis of its own, because it splits the model in a different way.
 Conceptually, though, its weight sharding is much like EP's: TP first splits
@@ -1245,6 +1243,11 @@ shrink. But is there room for it?</p>
   DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>). TorchTitan also
   cannot run ZeRO-1 without PP today.</li>
 </ul>
+<p>Does that make TP useless? No. In this model TP does not pay off for the
+weights: under ZeRO-1 there is no room for it, and FSDP is what shrinks the
+weight footprint. But TP also splits each sequence, and with it the
+activations. Once FSDP has made the weights small, that is where TP earns its
+place, as we will see in <a href="#sec-activations-2-2">Section 3.2.2</a>.</p>
 <h3 id="sec-weights-2-4">2.2.4 Shrinking the Weights with PP</h3>
 
 <p>Before we turn to activations, let's look at pipeline parallelism (PP). PP is
@@ -3048,7 +3051,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-04 23:40 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-04 23:41 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
