@@ -56,13 +56,12 @@ follows: memory has to hold all 2.78T parameters, but compute only pays for the
 ## The Cluster
 
 The cluster has 512 GB300 GPUs, each with 297 GB of memory a program can use
-(NVIDIA sells it as 288 GB). That is one GPU's memory from here on, and the post
-uses decimal units throughout (1 GB = 10^9 bytes).
+(NVIDIA sells it as 288 GB). But wait, why 297 GB? The "288 GB" is really
+288 GiB (1 GB = 10^9 bytes, 1 GiB = 2^30 bytes). Of those 288 GiB, the driver
+keeps about 11 GiB for itself, which no one can use, leaving us 276.6 GiB, or
+297 GB.
 
-> NOTE: This one stumped me. The "288 GB" is really 288 GiB (1 GiB = 2^30 bytes, about 1.074 GB), the HBM physically on the GPU. The driver keeps about 11 GiB of it for itself and lets programs allocate 276.6 GiB, which is 297 GB. So the usable memory comes out larger than the sticker in GB, and smaller in GiB. PyTorch reports GiB and the spec sheet says GB; mix them and a config that "fits" runs out of memory.
-
-The GPUs sit in 8
-**NVL domains** of 64 (64 of each NVL72 rack's 72 GPUs). An NVL domain is a
+The GPUs sit in 8 **NVL domains** of 64 (64 of each NVL72 rack's 72 GPUs). An NVL domain is a
 group of GPUs connected to each other by NVLink.
 
 ::: figure cluster-network
