@@ -3943,7 +3943,7 @@ def _nice_step(span: float, n: int = 5) -> float:
 
 def buyback_pb() -> str:
     """The greedy's buy-back on one rank (playbook memory model): 8K PP 16
-    v = 2, first rank, remat only, zoomed in around the budget. Grey: the last
+    v = 2, third rank, remat only, zoomed in around the budget. Grey: the last
     freeing moves (the path starts at no remat, off to the right); the last one
     overshoots the budget. Orange: buy-back moves, undoing earlier, smaller
     moves while the rank still fits. Each move is labeled with the memory it
@@ -3982,15 +3982,16 @@ def buyback_pb() -> str:
     pts = [(X(a), Y(s_)) for a, s_ in zip(xs, ys)]
     out.append(f'<polyline fill="none" stroke="{grey}" stroke-width="2" points="'
                + " ".join(f"{px:.1f},{py:.1f}" for px, py in pts[k0:f + 1]) + '"/>')
-    out.append(_text(pts[k0][0] - 6, pts[k0][1] + 18, f"from no remat ({_dec(xs[0])}, 0 s): "
-                     f"{k0} earlier moves", 11, MUTED, "end"))
+    out.append(_text(pts[k0][0] + 30, pts[k0][1] + 22, f"from no remat ({_dec(xs[0])}, 0 s):", 11, MUTED, "end"))
+    out.append(_text(pts[k0][0] + 30, pts[k0][1] + 36, f"{k0} earlier moves", 11, MUTED, "end"))
     for i in range(k0, f + 1):
         out.append(f'<g><title>freeing move {i}: {ys[i]:.2f} s added, {_dec(xs[i])} for activations</title>'
                    f'<circle cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="3.5" fill="{grey}"/></g>')
-    for i in range(k0 + 1, f + 1):  # label each freeing move at its midpoint (the big last one below the line)
+    for i in range(k0 + 1, f + 1):  # label each freeing move at its midpoint (the last one under its start,
+        # since buy-back retraces the rest of it)
         mx, my = (pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2
-        dx, dy = (14, 30) if i == f else (6, -6)
-        out.append(_text(mx + dx, my + dy, f"-{_dec(xs[i - 1] - xs[i])}, +{ys[i] - ys[i - 1]:.2f} s", 11, MUTED))
+        lx, ly_, anchor = (gx + 6, pts[i - 1][1] + 44, "start") if i == f else (mx + 6, my - 6, "start")
+        out.append(_text(lx, ly_, f"-{_dec(xs[i - 1] - xs[i])}, +{ys[i] - ys[i - 1]:.2f} s", 11, MUTED, anchor))
     out.append(f'<polyline fill="none" stroke="{orange}" stroke-width="2.6" points="'
                + " ".join(f"{px:.1f},{py + 0:.1f}" for px, py in pts[f:]) + '"/>')
     for i in range(f + 1, len(pts)):
@@ -4000,7 +4001,7 @@ def buyback_pb() -> str:
         out.append(_text(mx - 4, my + 18, f"+{_dec(xs[i] - xs[i - 1])}, {ys[i] - ys[i - 1]:.2f} s", 11, orange,
                          "end", weight=600))
     out.append(_text(pts[f][0] - 8, pts[f][1] - 8, f"overshoots by {_dec(budget - xs[f])}", 11, INK2, "end"))
-    out.append(_text(pts[-1][0] + 10, pts[-1][1] - 12, f"final: {ys[-1]:.2f} s, {_dec(budget - xs[-1])} under",
+    out.append(_text(max(pts[-1][0] + 10, gx + 6), pts[-1][1] - 30, f"final: {ys[-1]:.2f} s, {_dec(budget - xs[-1])} under",
                      11, INK, weight=600))
     ly = H - 14
     out.append(f'<line x1="{l}" x2="{l + 18}" y1="{ly - 4}" y2="{ly - 4}" stroke="{grey}" stroke-width="3"/>')

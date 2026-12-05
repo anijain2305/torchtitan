@@ -10,14 +10,14 @@ Esc releases). The toggle at the top right switches to 64K.
 
 First, the winners:
 
-- **At 8K, interleaved PP 8 leads**: `v = 2` at 34.2 s (1,917 tokens per
+- **At 8K, interleaved PP 8 leads**: `v = 2` at 34.1 s (1,924 tokens per
   second per GPU), with `v = 4` 0.2 s behind, then PP 4 at `v = 4` and `v = 2`
-  (34.8 s and 34.9 s). FSDP 512 with two sequences per microbatch is 2.1 s
-  behind (36.3 s), but with one sequence it falls to 46.6 s, and a TP or CP split
+  (34.5 s and 34.6 s). FSDP 512 with two sequences per microbatch is 2.1 s
+  behind (36.2 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.
-- **At 64K, FSDP 256 with TP 2 wins** (43.9 s, 1,490 tokens per second per
-  GPU): 3.6 s ahead of FSDP 256 with CP 2, and 3.7 s ahead of the best PP
-  config (PP 8 with CP 16).
+- **At 64K, FSDP 256 with TP 2 wins** (43.8 s, 1,495 tokens per second per
+  GPU): 3.6 s ahead of both FSDP 256 with CP 2 and the best PP config (PP 4,
+  `v = 2`, with CP 16), which tie.
 
 A wider search over every layout we can enumerate (436 at 8K, 416 at 64K,
 TP up to 2) finds the same leaders. Let's look deeper into these rankings, and
@@ -30,7 +30,7 @@ At 8K, FSDP 512 with one sequence per microbatch is 12 s behind the leader
 
 - **Overlap is not free.** FSDP's collectives take about as long as each
   layer's compute, so they almost hide behind it, but they slow it down nearly
-  the whole time: 7.4 s of slowdown and 4.2 s exposed. Weight prep adds 3.8 s:
+  the whole time: 7.4 s of slowdown and 4.3 s exposed. Weight prep adds 3.8 s:
   FSDP repeats it every microbatch, while ZeRO-1 does it once per step.
 - **Two sequences per microbatch** halve all of that, and FSDP 512 comes
   within 2.1 s of the leader.
@@ -49,7 +49,7 @@ and the bubble and CP's exposed communication add 2 to 4 s on top.
 ## Why PP 8 Wins
 
 **PP 8 vs PP 16.** At the same split and schedule, PP 16 is slower every time:
-35.5 s against 34.2 s at 8K (`v = 2`), 51.3 s against 49.8 s at 64K (`v = 2`,
+35.4 s against 34.1 s at 8K (`v = 2`), 51.1 s against 49.6 s at 64K (`v = 2`,
 CP 8). Two reasons:
 
 - **Stage imbalance.** With PP 16, each stage has only 6 layers. The first
@@ -63,8 +63,8 @@ CP 8). Two reasons:
 PP 16's one advantage, half the layers per stage, frees too little memory to
 matter: twice the microbatches in flight cancel most of it.
 
-**And PP 4?** It is close behind at 8K (34.8 s at `v = 4`). It holds twice the
-layers per stage, so it has to recompute more (5.4 s against PP 8's 4.6 s),
+**And PP 4?** It is close behind at 8K (34.5 s at `v = 4`). It holds twice the
+layers per stage, so it has to recompute more (5.1 s against PP 8's 4.4 s),
 and ZeRO-1's once-per-step gather and reduce-scatter cost more over 128 GPUs.
 It keeps EP at 64: an EP group over the whole 128-GPU stage would span two NVL
 domains and send half of DistMoE's traffic over InfiniBand
@@ -77,9 +77,9 @@ But it is not free:
 
 | PP 8 at 8K | Step | Bubble | Hops | Per-chunk overhead |
 |---|---|---|---|---|
-| 1F1B (chain) | 35.9 s | 3.2 s | 0.5 s | 0.3 s |
-| Interleaved, `v = 2` (cache) | 34.2 s | 1.1 s | 0.3 s | 0.5 s |
-| Interleaved, `v = 4` (cache) | 34.4 s | 0.5 s | 0.5 s | 1.0 s |
+| 1F1B (chain) | 35.7 s | 3.2 s | 0.5 s | 0.2 s |
+| Interleaved, `v = 2` (cache) | 34.1 s | 1.1 s | 0.3 s | 0.5 s |
+| Interleaved, `v = 4` (cache) | 34.2 s | 0.6 s | 0.5 s | 1.0 s |
 
 - The bubble shrinks with `v`, as [[latency.3.1]] predicts: 3x at `v = 2`, 6x
   at `v = 4`.
@@ -116,10 +116,10 @@ would hops matter without blocks? It takes a block size of 1 instead of 12:
 They would matter a lot:
 
 - **The hops grow about tenfold.** The 8K leaders, PP 8 at `v = 2` and
-  `v = 4`, go from 34.2-34.4 s to 37.5-38.0 s, behind FSDP 512 with two sequences
-  per microbatch (36.3 s): PP's whole lead at 8K is gone.
+  `v = 4`, go from 34.1-34.2 s to 37.4-37.9 s, behind FSDP 512 with two sequences
+  per microbatch (36.2 s): PP's whole lead at 8K is gone.
 - **Plain 1F1B suffers most,** since it exposes its hops: PP 16 goes from
-  37.7 s to 62.4 s.
+  37.6 s to 62.4 s.
 
 This is a first-order answer, and many details are missing. But it is likely
 close to what the Kimi team ran into: high hop latency without blocks,
@@ -137,11 +137,11 @@ ranking mostly agrees, with one twist at 64K:
 
 | Config | TP | CP | Faster |
 |---|---|---|---|
-| 8K, FSDP + EP 64, degree 2 | 77.4 s | 83.3 s | TP, by 5.9 s |
-| 64K, FSDP + EP 64, degree 2 | 43.9 s | 47.5 s | TP, by 3.6 s |
-| 8K, PP 8 interleaved `v = 2`, degree 2 | 37.1 s | 37.5 s | TP, by 0.4 s |
-| 64K, PP 8 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 50.0 s | 48.9 s | CP, by 1.1 s |
-| 64K, PP 4 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 48.3 s | 47.8 s | CP, by 0.5 s |
+| 8K, FSDP + EP 64, degree 2 | 77.3 s | 83.3 s | TP, by 5.9 s |
+| 64K, FSDP + EP 64, degree 2 | 43.8 s | 47.4 s | TP, by 3.6 s |
+| 8K, PP 8 interleaved `v = 2`, degree 2 | 36.9 s | 37.3 s | TP, by 0.4 s |
+| 64K, PP 8 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 50.0 s | 48.7 s | CP, by 1.3 s |
+| 64K, PP 4 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 48.0 s | 47.4 s | CP, by 0.6 s |
 
 - **Without PP, TP wins.** FSDP gathers every layer every microbatch, and TP
   shrinks what it gathers, while CP only multiplies the microbatches. At 64K
@@ -199,7 +199,7 @@ So read the two winners with that in mind. At 8K, the leader is the layout
 those runs found fastest, PP 8 at `v = 2`, and the model is 7% optimistic for
 it. Our pick offloads 123 GB per GPU to the CPU, under the 172 GB host budget
 that the slow-starting offload runs exceeded ([[activations.2.1]]). At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
-groups (one rank's real allocations on one GPU) puts it about 11 GB over its
+groups (one rank's real allocations on one GPU) puts it about 10 GB over its
 budget with today's DistMoE build and CUDA graphs, so it needs more of its
 state on the host; the model still puts that variant at about 1,470 tokens per
 second per GPU, ahead of the rest.

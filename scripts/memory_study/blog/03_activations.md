@@ -51,8 +51,7 @@ Besides the intermediates, DistMoE keeps four more things:
   for an imbalance of 4.
 - **Its communication buffers**, which peers write into directly over NVLink
   during dispatch and combine: about 230 KB per token, 1.9 GB for an 8K
-  microbatch. Our full-scale runs also hold about 18 GB more outside PyTorch,
-  which we count with DistMoE.
+  microbatch.
 
 Let's look at the total activations at the two ends of the dial:
 
@@ -147,14 +146,14 @@ When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit. Moves
 are a whole region of one layer, and under PP a region of an early layer is
 alive for several microbatches at the peak, so a single move can free a lot.
-Here is the first PP 16 rank at 8K, with remat only to keep the picture
+Here is the third PP 16 rank at 8K, with remat only to keep the picture
 simple:
 
 ::: figure greedy-buyback
 
-The last freeing move recomputes a region worth 55 GB at the peak and lands
-46 GB under the budget. Buy-back then undoes the two smaller moves before it,
-which fit back in, and the rank ends 14 GB under the budget with 12% less
+The last freeing move recomputes a region worth 33 GB at the peak and lands
+27 GB under the budget. Buy-back then undoes the two smaller moves before it,
+which fit back in, and the rank ends 2 GB under the budget with 10% less
 recompute time. Ordering moves by time per byte is still a heuristic, not an
 optimum, but buy-back removes its most obvious waste.
 
@@ -164,12 +163,12 @@ with no remat and no offload, and follow each path as it frees memory.
 ::: figure remat-offload-frontier
 
 - **Remat only** (grey) recomputes the cheapest bytes first until the config
-  fits: 1.72 s per update.
+  fits: 1.45 s per update.
 - **Remat + offload** (blue) offloads what can hide and recomputes the rest:
-  0.96 s, with 108 GB in CPU memory. It offloads the attention projections of
+  0.86 s, with 107 GB in CPU memory. It offloads the attention projections of
   68 KDA layers and the core attention of all 23 MLA layers, recomputes KDA's
-  core attention in 51 layers, and keeps the feed-forward linears on the GPU.
-- **Full remat** (square) is a single step: 3.54 s, and it leaves 118 GB of
+  core attention in 44 layers, and keeps the feed-forward linears on the GPU.
+- **Full remat** (square) is a single step: 3.54 s, and it leaves 135 GB of
   the budget unused.
 
 Because each move is one region of one layer, the paths end right at the
@@ -185,12 +184,12 @@ good part of the memory footprint for free.
 
 Now look at the same config at 64K (use the toggle at the top right). Nothing
 fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
-DistMoE's communication buffers, now 15 GB, and its other 18 GB, so after the
-margin PyTorch has 243 GB. The fixed part (weights, one layer's backward
+and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
+has 261 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
 of it, and the block inputs that
 every recompute starts from are 141 GB on their own. The greedy offloads until
-CPU memory is full and stops at 143 GB of activations, almost seven times the 21 GB
+CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
 left. Is there another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism
@@ -305,7 +304,7 @@ the tables show 8K, and the toggle switches to 64K.
 
 **FSDP + EP 64.** At 8K every split fits. The highlight is two sequences per
 microbatch: half as many rounds of FSDP's gathers and reduce-scatters, paid for
-with more offload and recompute (172 GB on the host, 63% of the bytes
+with more offload and recompute (172 GB on the host, 61% of the bytes
 recomputed). With CP 4, nothing needs to move at all. At 64K, as we saw, no
 config fits without a split; CP 2 or TP 2 is enough.
 
@@ -314,9 +313,10 @@ config fits without a split; CP 2 or TP 2 is enough.
 **ZeRO-1 + PP**, with 1F1B (`v = 1`) and Interleaved 1F1B (`v = 2, 4`),
 grouped by PP degree. PP 16 runs EP 32, since 64 does not divide its 32-GPU
 stages. At 8K the PP picks look like the FSDP one: they offload the attention
-projections (90-140 GB of CPU memory per GPU) and recompute the cheapest core
-attention. Each rank holds only its stage's weights, so they recompute less:
-the PP 8, `v = 2` pick adds only 0.33 s per update. The worst rank is often not rank 0: the last stage also holds the loss, and
+projections (80-140 GB of CPU memory per GPU) and recompute the cheapest core
+attention. Each rank holds only its stage's weights, which leaves more room for
+activations: PP 8 with 1F1B adds only 0.05 s per update. Interleaving holds
+more microbatches in flight, so most interleaved picks add 1 to 2 s. The worst rank is often not rank 0: the last stage also holds the loss, and
 under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
 
 ::: figure fit-configs-pp
@@ -325,10 +325,9 @@ As promised in [[weights.2.3]], the ZeRO-1 + EP + TP configs are not here.
 
 **How far to trust these numbers?** The memory model behind these tables is
 calibrated on 79 per-rank peaks from 23 runs on 512 GB300s, from 4K to 1M
-context: its mean error is 3.5 GB, its worst 12 GB. It calls 7 of 10 measured
+context: its mean error is 3.5 GB, its worst 12 GB. It calls 8 of 10 measured
 fit-or-out-of-memory outcomes right. The misses are the interleaved `v = 4`
-run above, a run within a few GB of the limit, and a run that ran out of host
-memory (the model counts offloaded bytes, not the process's own CPU memory).
+run above and a run that ran out of host memory (the model counts offloaded bytes, not the process's own CPU memory).
 For a config you are about to launch, a dry run is the better oracle:
 TorchTitan's fake process groups run one rank's real allocations on one GPU.
 Use the model to prune, and the dry run to decide.
