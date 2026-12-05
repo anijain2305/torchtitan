@@ -172,6 +172,32 @@ sections' changes, then one regeneration of the figures.
   are real; the PP1 TP2 64K pick needs a dry run; host budget (160 GiB rule)
   is binding at 1M.
 
+## Post at 32M tokens; greedy with and without offload (2026-12-04)
+
+- Decision (user): both 8K and 64K at 33.55M tokens/update (post's "32M").
+- Greedy fix: `best_plan` runs the greedy with and without offload and keeps
+  the faster by the step model. Found when 8K PP8 v2 (16.78M) scored 1,756
+  without offload vs 1,721 with it. TODO: make the greedy's offload price match
+  the step model's.
+- Climb policies vs greedy, same model (moe_capacity_ptrs=False): 4K +2.8%,
+  16K +2.4%, 64K +3.3%, 256K +1.7%, 1M -1.9% (climb's 1M policy breaks the
+  160 GiB host cap). Inside the model's error: "as good as hand-tuned".
+- Picks don't depend on the Dist-MoE fix: 8K PP1 rows2 1,765 -> 1,752 without
+  it, 64K PP1 TP2 1,493 -> 1,472.
+- Model vs measured at the 8K climb layout without offload: 1,756 vs 1,546
+  (+14%, 16.78M): the latency model is high at 8K.
+- Search at 33.55M, TP <= 2:
+  - 8K: 331 of 436 fit. Top PP8 v4 1,860 and PP8 v2 1,858 (the climb's 8K
+    layout, #2), PP4 v4 1,822, all without offload; PP1 rows2 1,805 (#7, 160
+    GiB host). So the 8K ramp question no longer decides the top picks. VPP4
+    OOMed at 8K in the climb (graph pools, not modeled), so PP8 v2 is the pick.
+  - 64K: unchanged: PP1 TP2 1,493 (unmeasured), PP1 CP2 1,380, PP8 CP16
+    1,375; the climb's A layout (PP4 v2 CP16) #5 at 1,350, its measured best
+    (PP8 v2 CP8) #42 at 1,283.
+- Post sections 2 and 3 now read playbook_memory.json (playbook
+  `blog_export.py`); sections 4 and 5 and the setup's batch paragraph are
+  still at 16M tokens and 32K.
+
 ## Section 2: Fitting the weights
 
 ### 2.1 The memory budget is smaller than 288 GB [proposed] (must change)

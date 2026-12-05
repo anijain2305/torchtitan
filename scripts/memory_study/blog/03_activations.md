@@ -135,18 +135,23 @@ fits. Three details matter:
 When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit.
 
+Ordering moves by time per byte is a heuristic, not an optimum. Sometimes it
+offloads its way to a slower pick than remat alone would reach (at 8K, PP 8,
+`v = 2`, by about 2%). So we run it twice, with and without offload, and keep the
+faster pick.
+
 Let's look at FSDP + EP 64 at 8K. To read the chart, start at the bottom right,
 with no remat and no offload, and follow each path as it frees memory.
 
 ::: figure remat-offload-frontier
 
 - **Remat only** (grey) recomputes the cheapest bytes first until the config
-  fits: 0.84 s per update.
+  fits: 1.69 s per update.
 - **Remat + offload** (blue) offloads what can hide and recomputes the rest:
-  0.48 s, with 107 GB in CPU memory. It offloads the attention projections of
+  0.96 s, with 107 GB in CPU memory. It offloads the attention projections of
   68 KDA layers and the core attention of all 23 MLA layers, recomputes KDA's
   core attention in 51 layers, and keeps the feed-forward linears on the GPU.
-- **Full remat** (square) is a single step: 1.77 s, and it leaves 118 GB of
+- **Full remat** (square) is a single step: 3.54 s, and it leaves 118 GB of
   the budget unused.
 
 Because each move is one region of one layer, the paths end right at the
@@ -271,9 +276,9 @@ against its budget (the usable HBM, less the memory outside PyTorch and the
 10.7 GB margin), the CPU memory its offload uses, and how the four regions
 ([[activations.2.1]]) split between kept, offloaded and recomputed, by bytes.
 "Added per update" is what the pick costs in recompute and exposed copies;
-hover over a row for its per-layer counts. The tables show 8K at 16M tokens
-per update. The toggle switches to 64K at 32M tokens per update, so that every
-data-parallel rank still gets a whole sequence.
+hover over a row for its per-layer counts. Both contexts use 32M tokens per
+update, so that at 64K every data-parallel rank still gets a whole sequence;
+the tables show 8K, and the toggle switches to 64K.
 
 **FSDP + EP 64.** At 8K every split fits. The highlight is two sequences per
 microbatch: half as many rounds of FSDP's gathers and reduce-scatters, paid for
@@ -285,7 +290,9 @@ config fits without a split; CP 2 or TP 2 is enough.
 
 **ZeRO-1 + PP**, with 1F1B (`v = 1`) and Interleaved 1F1B (`v = 2, 4`),
 grouped by PP degree. PP 16 runs EP 32, since 64 does not divide its 32-GPU
-stages. The worst rank is often not rank 0: the last stage also holds the loss, and
+stages. At 8K most PP picks need no offload at all: each rank holds only its
+stage's weights, so recomputing the cheapest regions is enough, and it beats
+offloading by the model's account. The worst rank is often not rank 0: the last stage also holds the loss, and
 under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
 
 ::: figure fit-configs-pp
