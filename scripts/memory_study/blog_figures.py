@@ -4287,7 +4287,12 @@ def buyback_pb() -> str:
               "moe": "DistMoE inputs"}
     where = {"recompute": "recompute", "host": "offload", "gpu": "back on the GPU"}
     key = ['<table class="bb-key"><tr><th>Move</th><th>Layer</th><th>Region</th><th>Goes to</th>'
-           '<th>Memory</th><th>Time</th></tr>']
+           '<th>Memory change</th><th>Time change</th>'
+           f'<th>Activations after<span class="sub">vs the {_dec(budget)} budget</span></th>'
+           '<th>Total time</th></tr>',
+           f'<tr><td>0</td><td colspan="5">no remat (DistMoE recomputing)</td>'
+           + "".join(f'<td style="text-align: right;">{x}</td>'
+                     for x in (f"{_dec(xs[0])} (+{_dec(xs[0] - budget)[:-3]})", "0.00 s")) + "</tr>"]
     for i in range(1, len(mv)):
         lay, reg, _, to = mv[i][3]
         kind = "MLA" if lay in MLA_LAYERS else "KDA"
@@ -4295,7 +4300,9 @@ def buyback_pb() -> str:
         col = f' style="color: {orange}; font-weight: 600;"' if i > f else ""
         key.append(f"<tr{col}><td>{i}</td><td>{lay} ({kind})</td><td>{region[reg]}</td><td>{where[to]}</td>"
                    f'<td>{"+" if dm > 0 else "&minus;"}{_dec(abs(dm))}</td>'
-                   f'<td>{"+" if dt > 0 else "&minus;"}{abs(dt):.2f} s</td></tr>')
+                   f'<td>{"+" if dt > 0 else "&minus;"}{abs(dt):.2f} s</td>'
+                   f'<td>{_dec(xs[i])} ({"+" if xs[i] > budget else "&minus;"}{_dec(abs(xs[i] - budget))[:-3]})</td>'
+                   f"<td>{ys[i]:.2f} s</td></tr>")
     key.append("</table>")
     foot = (f'<div class="bb-foot"><span style="color: {grey};">&#9679;</span> freeing moves, until the rank fits '
             f'&nbsp; <span style="color: {orange};">&#9679;</span> buy-back moves: {ys[f]:.2f} s to {ys[-1]:.2f} s '

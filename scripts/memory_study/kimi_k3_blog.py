@@ -105,9 +105,10 @@ EXTRA_CSS = """
 .pr-val.ps-over { color: #c23b3a; }
 .ps-sep { width: 12px; }
 .bb-key { font-size: 12.5px; margin-top: 6px; color: var(--text-secondary); border-collapse: collapse; }
-.bb-key th { font-weight: 600; text-align: left; padding: 2px 14px 2px 0; border-bottom: 1px solid var(--border); }
-.bb-key td { padding: 1px 14px 1px 0; font-variant-numeric: tabular-nums; }
+.bb-key th { font-weight: 600; text-align: left; padding: 2px 12px 2px 0; vertical-align: bottom; border-bottom: 1px solid var(--border); }
+.bb-key td { padding: 1px 12px 1px 0; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .bb-key td:nth-child(n+5), .bb-key th:nth-child(n+5) { text-align: right; }
+.bb-key .sub { display: block; font-weight: 400; font-size: 11px; }
 .bb-foot { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
 @media (max-width: 640px) { .pr-row { grid-template-columns: 130px 1fr 70px; } .pr-note { margin-left: 0; } }
 .zs-head { display: flex; gap: 12px; align-items: baseline; min-height: 40px; }
