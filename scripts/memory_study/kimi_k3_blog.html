@@ -2646,15 +2646,17 @@ TP up to 2) finds the same leaders. Let's look deeper into these rankings, and
 see whether what we learned explains them.</p>
 <h2 id="sec-ranking-1">5.1 The FSDP Conundrum: Behind at 8K, Ahead at 64K</h2>
 
-<p>At 8K, FSDP 512 with one sequence per microbatch is 12 s behind the leader
+<p>At 8K, FSDP 512 with one sequence per microbatch takes 46.6 s, 12.5 s behind
+the leader, and even with two sequences per microbatch it is 2.1 s behind
 (click the FSDP + EP 64 family to see only the FSDP configs). Why?</p>
 <ul>
 <li><strong>Overlap is not free.</strong> FSDP's collectives take about as long as each
   layer's compute, so they almost hide behind it, but they slow it down nearly
   the whole time: 7.4 s of slowdown and 4.3 s exposed. Weight prep adds 3.8 s:
   FSDP repeats it every microbatch, while ZeRO-1 does it once per step.</li>
-<li><strong>Two sequences per microbatch</strong> halve all of that, and FSDP 512 comes
-  within 2.1 s of the leader.</li>
+<li><strong>Two sequences per microbatch</strong> cut all of that by half or more (2.5 s of
+  slowdown, nothing exposed, 1.9 s of weight prep), and FSDP 512 comes within
+  2.1 s of the leader.</li>
 <li><strong>CP and TP make it much worse.</strong> They multiply the microbatches: each one
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.</li>
@@ -2662,10 +2664,11 @@ see whether what we learned explains them.</p>
 <p>At 64K, FSDP wins because <strong>the step is just two microbatches</strong>: FSDP gathers
 each layer twice per step, and the long sequence gives it plenty of compute to
 hide behind. What is left is 0.7 s of weight prep and 1.1 s of overlap
-slowdown. PP, on the other hand, now needs CP 4 or more to fit
-(<a href="#sec-activations-3">Section 3.3</a>), and that costs more than FSDP's overheads: KDA runs 2x
-slower per token under CP (<a href="#sec-latency-1-2">Section 4.1.2</a>), which adds 4 to 7 s of compute,
-and the bubble and CP's exposed communication add 2 to 4 s on top.</p>
+slowdown. PP, on the other hand, now needs CP to fit (<a href="#sec-activations-3">Section 3.3</a>), and
+the best PP configs use CP 8 or 16, which costs more than FSDP's overheads:
+KDA runs 2x slower per token under CP (<a href="#sec-latency-1-2">Section 4.1.2</a>), which adds 4 to 6 s
+of compute, and the bubble and CP's exposed communication add 2 to 3 s on
+top.</p>
 <h2 id="sec-ranking-2">5.2 Why PP 8 Wins</h2>
 
 <p><strong>PP 8 vs PP 16.</strong> At the same split and schedule, PP 16 is slower every time:
@@ -2727,8 +2730,8 @@ But it is not free:</p>
 </tbody>
 </table>
 <ul>
-<li>The bubble shrinks with <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: 3x at <code>v = 2</code>, 6x
-  at <code>v = 4</code>.</li>
+<li>The bubble shrinks with <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: about 3x at
+  <code>v = 2</code> and 5x at <code>v = 4</code>.</li>
 <li><strong>Each chunk costs a fixed overhead</strong> (kernel launches and synchronization
   per microbatch per chunk, measured on the cluster). It doubles with <code>v</code>, and
   at <code>v = 4</code> it eats the smaller bubble: <code>v = 4</code> ends up 0.2 s behind <code>v = 2</code>,
@@ -2843,7 +2846,7 @@ least 16 GPUs, with PP 1:</p>
   layer inputs of a 128K-token slice. TP's degree is capped by the heads and
   the NVL domain, so the sequence has to be split by CP.</li>
 <li><strong>At an equal split, CP is ahead.</strong> With TP x CP = 32, every layout holds
-  the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.8% over
+  the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.7% over
   TP 2 x CP 16, and by 3-4% over TP 4 and TP 8. Measured on 512 GB300s, CP 32
   beat TP 2 x CP 16 by 1.6% (378 against 372 tokens per second per GPU).</li>
 <li><strong>Higher TP adds blockers the model does not price.</strong> At TP 4, MXFP8's
@@ -3076,7 +3079,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 09:57 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 10:02 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

@@ -25,15 +25,17 @@ see whether what we learned explains them.
 
 ## The FSDP Conundrum: Behind at 8K, Ahead at 64K
 
-At 8K, FSDP 512 with one sequence per microbatch is 12 s behind the leader
+At 8K, FSDP 512 with one sequence per microbatch takes 46.6 s, 12.5 s behind
+the leader, and even with two sequences per microbatch it is 2.1 s behind
 (click the FSDP + EP 64 family to see only the FSDP configs). Why?
 
 - **Overlap is not free.** FSDP's collectives take about as long as each
   layer's compute, so they almost hide behind it, but they slow it down nearly
   the whole time: 7.4 s of slowdown and 4.3 s exposed. Weight prep adds 3.8 s:
   FSDP repeats it every microbatch, while ZeRO-1 does it once per step.
-- **Two sequences per microbatch** halve all of that, and FSDP 512 comes
-  within 2.1 s of the leader.
+- **Two sequences per microbatch** cut all of that by half or more (2.5 s of
+  slowdown, nothing exposed, 1.9 s of weight prep), and FSDP 512 comes within
+  2.1 s of the leader.
 - **CP and TP make it much worse.** They multiply the microbatches: each one
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.
@@ -41,10 +43,11 @@ At 8K, FSDP 512 with one sequence per microbatch is 12 s behind the leader
 At 64K, FSDP wins because **the step is just two microbatches**: FSDP gathers
 each layer twice per step, and the long sequence gives it plenty of compute to
 hide behind. What is left is 0.7 s of weight prep and 1.1 s of overlap
-slowdown. PP, on the other hand, now needs CP 4 or more to fit
-([[activations.3]]), and that costs more than FSDP's overheads: KDA runs 2x
-slower per token under CP ([[latency.1.2]]), which adds 4 to 7 s of compute,
-and the bubble and CP's exposed communication add 2 to 4 s on top.
+slowdown. PP, on the other hand, now needs CP to fit ([[activations.3]]), and
+the best PP configs use CP 8 or 16, which costs more than FSDP's overheads:
+KDA runs 2x slower per token under CP ([[latency.1.2]]), which adds 4 to 6 s
+of compute, and the bubble and CP's exposed communication add 2 to 3 s on
+top.
 
 ## Why PP 8 Wins
 
@@ -81,8 +84,8 @@ But it is not free:
 | Interleaved, `v = 2` (cache) | 34.1 s | 1.1 s | 0.3 s | 0.5 s |
 | Interleaved, `v = 4` (cache) | 34.2 s | 0.6 s | 0.5 s | 1.0 s |
 
-- The bubble shrinks with `v`, as [[latency.3.1]] predicts: 3x at `v = 2`, 6x
-  at `v = 4`.
+- The bubble shrinks with `v`, as [[latency.3.1]] predicts: about 3x at
+  `v = 2` and 5x at `v = 4`.
 - **Each chunk costs a fixed overhead** (kernel launches and synchronization
   per microbatch per chunk, measured on the cluster). It doubles with `v`, and
   at `v = 4` it eats the smaller bubble: `v = 4` ends up 0.2 s behind `v = 2`,
@@ -167,7 +170,7 @@ least 16 GPUs, with PP 1:
   layer inputs of a 128K-token slice. TP's degree is capped by the heads and
   the NVL domain, so the sequence has to be split by CP.
 - **At an equal split, CP is ahead.** With TP x CP = 32, every layout holds
-  the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.8% over
+  the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.7% over
   TP 2 x CP 16, and by 3-4% over TP 4 and TP 8. Measured on 512 GB300s, CP 32
   beat TP 2 x CP 16 by 1.6% (378 against 372 tokens per second per GPU).
 - **Higher TP adds blockers the model does not price.** At TP 4, MXFP8's
