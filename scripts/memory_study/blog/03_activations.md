@@ -162,21 +162,12 @@ gets 8x longer? Here is its GPU memory at both contexts after the greedy:
 
 ::: figure fsdp-context-bars
 
-At 64K, nothing fits. Here is the accounting for one GPU:
-
-- **Space for activations: 39 GB.** Of the 297 GB, 25 GB sit outside PyTorch
-  (CUDA and NCCL's buffers, 10 GB, and DistMoE's communication buffers, now
-  15 GB), and we keep 10.7 GB as the margin, which leaves PyTorch 261 GB. The
-  fixed part (weights, one layer's backward working set, DistMoE's activation
-  buffer and scratch) takes 222 GB of that.
-- **Activations to fit: about 3 TB** with nothing recomputed
-  ([[activations.1]]). The greedy recomputes and offloads until CPU memory is
-  full (167 of its 172 GB) and gets them down to 143 GB. Almost all of that,
-  141 GB, is the layer inputs every recompute starts from (8x their 17.7 GB at
-  8K), which the greedy does not move.
-
-So the best the greedy can do is 143 GB of activations for 39 GB of space,
-103 GB over. Is there another lever? Yes: context and tensor parallelism.
+At 64K, nothing fits. After the weights and everything else, this config
+leaves just 39 GB for activations, and the activations start at about 3 TB.
+The greedy recomputes and offloads all it can, until CPU memory is full, and
+gets them down to 143 GB, still almost four times the space. Most of what
+remains, 141 GB, is the layer inputs that every recompute starts from. Is there
+another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism
 
