@@ -16,6 +16,7 @@ so the post and the playbook share one memory model:
   the no-remat and full-remat points.
 - ``fits``: the greedy's pick for each layout the post's fit tables show.
 - ``pp_ranks``: the greedy's decisions per PP rank at 8K.
+- ``fsdp_contexts``: FSDP + EP 64's memory at each context after the greedy.
 
 Run (writes the JSON next to the post's figures):
 
@@ -186,9 +187,10 @@ def no_blocks() -> list[dict]:
 def buyback() -> dict:
     """The greedy's buy-back on one rank: 8K PP 16 v = 2, third rank, remat
     only. Its last freeing move overshoots the budget, and buy-back undoes
-    earlier moves. (activation peak, host peak, added seconds) after every
-    move, the activation budget, and the index of the first move that fits
-    (the buy-back moves come after it)."""
+    earlier moves. (activation peak, host peak, added seconds, move) after
+    every move (move: layer, region, from, to; None for the start), the
+    activation budget, the index of the first move that fits (the buy-back
+    moves come after it)."""
     rk = LG._ranking()
     mem = _mem("8K", 16, 2, 1, 1, 1)
     traces = []
@@ -241,6 +243,25 @@ def pp_ranks(args) -> dict:
             "step": st["step"] if st else None, "ranks": ranks}  # fmt: skip
 
 
+def fsdp_contexts() -> dict:
+    """FSDP + EP 64 without CP or TP at each context: memory outside
+    PyTorch, the fixed part (weights, working set, buffers), the layer inputs
+    every recompute starts from, and the greedy's activation and host peaks
+    (it stops when nothing more can move)."""
+    rk = LG._ranking()
+    out = {}
+    for ctx in CONTEXTS:
+        mem = _mem(ctx, 1, 1, 1, 1, 1)
+        traces = []
+        p = LG.plan(rk.costs, LG.configs(mem), mem, LG.GreedyConfig(), traces=traces)
+        t = traces[0]
+        act, host, added, _ = t["moves"][-1]
+        out[ctx] = {"non_pytorch": M.non_pytorch_bytes(mem), "fixed": t["fixed"],
+                    "inputs": M.BLOCK_BPT * mem.local_tokens * M.NUM_LAYERS,
+                    "activations": act, "host": host, "added": added, "fits": p.fits}  # fmt: skip
+    return out
+
+
 # PP layouts of the per-rank decision table (8K).
 PP_RANKS = [(p, v) for p in (4, 8, 16) for v in (1, 2, 4) if (p, v) != (16, 4)]
 
@@ -257,7 +278,7 @@ def frontier(ctx: str) -> dict:
         traces = []
         LG.plan(rk.costs, sc, mem, g, traces=traces)
         t = traces[0]
-        out[name] = [(t["fixed"] + a, h, s) for a, h, s in t["moves"]]
+        out[name] = [(t["fixed"] + a, h, s) for a, h, s, _ in t["moves"]]
         out["budget"] = t["budget"]
         out["fixed"] = t["fixed"]
     full = replace(mem, layers=(M.FULL,) * M.NUM_LAYERS)
@@ -295,6 +316,7 @@ def main() -> int:
         "no_blocks": no_blocks(),
         "buyback": buyback(),
         "pp_ranks": ranks,
+        "fsdp_contexts": fsdp_contexts(),
     }
     with open(a.out, "w") as f:
         json.dump(data, f, indent=1)

@@ -155,7 +155,8 @@ def _search_rank(c, rank, prices, k, g, budget, state, trace=None):
     """Greedy on one rank's layers; ``state[(i, region)]`` is updated in place.
     The rank's activation peak is the max over the schedule's live sets.
     ``trace``, if given, collects (activation peak, host peak, added seconds
-    per update on this rank) after every move."""
+    per update on this rank, move) after every move, the move being
+    (layer, region, from, to), or None for the starting point."""
     q = c.pp * c.v
     ch = M.chunks(c)
     mine = [s for s in range(rank, q, c.pp)]
@@ -228,10 +229,10 @@ def _search_rank(c, rank, prices, k, g, budget, state, trace=None):
             moves.append((i, r))
         return (cost, moves) if got >= need else None
 
-    def record():
+    def record(move=None):
         if trace is not None:
             added = sum(layer_time(i) for i in chunk_of) * c.num_microbatches
-            trace.append((act, host, added))
+            trace.append((act, host, added, move))
 
     act, am = peak(gpu_bpt)
     host, _ = peak(host_bpt)
@@ -262,10 +263,11 @@ def _search_rank(c, rank, prices, k, g, budget, state, trace=None):
         _, i, r, w, ev = best
         for ei, er in ev:
             state[(ei, er)] = "recompute"
+        move = (i, r, state[(i, r)], w)
         state[(i, r)] = w
         act, am = peak(gpu_bpt)
         host, _ = peak(host_bpt)
-        record()
+        record(move)
     # 3. buy back what still fits, best time saved per byte first
     while act <= budget:
         best = None
@@ -290,10 +292,11 @@ def _search_rank(c, rank, prices, k, g, budget, state, trace=None):
         if best is None:
             break
         _, i, r, w = best
+        move = (i, r, state[(i, r)], w)
         state[(i, r)] = w
         act, am = peak(gpu_bpt)
         host, _ = peak(host_bpt)
-        record()
+        record(move)
     return act, host
 
 
@@ -337,8 +340,8 @@ def _to_layer_policy(
 def plan(costs, sc: StepConfig, mem: MemConfig, g: GreedyConfig = GreedyConfig(),
          k: Coeffs | None = None, traces: list | None = None) -> Plan:  # fmt: skip
     """Search every PP rank's per-layer policy for one layout. ``traces``, if
-    given, gets one list of (activation peak, host peak, added seconds) per
-    PP rank, one entry per greedy move."""
+    given, gets one list of (activation peak, host peak, added seconds, move)
+    per PP rank, one entry per greedy move (see _search_rank)."""
     k = k or Coeffs()
     prices = _Prices(costs, sc, mem)
     state = {(i, r): "gpu" for i in range(M.NUM_LAYERS) for r in REGIONS}
