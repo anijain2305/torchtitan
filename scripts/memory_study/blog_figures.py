@@ -3668,7 +3668,6 @@ _RANK_GROUPS = [
         ("hops", "Hops, exposed", "#008300", "solid"),
         ("penalty_hop", "Hops, compute slowdown", "#008300", "hatch"),
         ("zero1", "ZeRO-1 gather + reduce-scatter", "#1baf7a", "solid"),
-        ("pp_overhead", "Per-chunk overhead (launches, syncs)", "#1baf7a", "hatch"),
     ]),
     ("Optimizer", "#a3302f", [
         ("optimizer", "DistMuon step", "#e34948", "solid"),
