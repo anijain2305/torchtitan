@@ -143,17 +143,15 @@ to keep the picture simple:
 Up to move 11, each move takes the region that frees the most memory per
 second of recompute. The rank starts at 512 GB of activations, and after 11
 moves it is down to 136 GB: under the 163 GB this config leaves for
-activations, but by 27 GB, more than it needed. So buy-back undoes two earlier
+activations, but overshoot by 27 GB. So buy-back undoes two earlier
 moves, the feed-forward linears of layers 5 and 6, and the rank ends at 161 GB,
 2 GB under the budget, with 0.24 s less recompute.
 
-The figure uses remat only to keep the picture simple. Allowing offload
-changes it a lot, and this was the insight that was new to me: the same rank
-then fits in 10 moves, adds 1.37 s per update instead of 2.05 s, and puts
-99 GB in CPU memory. FSDP + EP 64 at 8K shows the same: 0.86 s with offload
-(107 GB in CPU memory), against 1.45 s with remat only. If you are not using
-the C2C link for anything else, offloading removes a good part of the memory
-footprint for free.
+The figure uses remat only to keep the picture simple. Allowing offload changes
+it a lot, and this was the insight that was new to me: the same rank then fits
+in 10 moves, adds 1.37 s per update instead of 2.05 s, and puts 99 GB in CPU
+memory. If you are not using the C2C link for anything else, offloading removes
+a good part of the memory footprint for free.
 
 > NUGGET: Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.
 
@@ -164,15 +162,21 @@ gets 8x longer? Here is its GPU memory at both contexts after the greedy:
 
 ::: figure fsdp-context-bars
 
-At 64K, nothing fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
-and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
-has 261 GB. The fixed part (weights, one layer's backward
-working set and DistMoE's activation buffer and scratch) already takes 222 GB
-of it, and the layer inputs that
-every recompute starts from are 141 GB on their own, 8x their 17.7 GB at
-8K. The greedy offloads until
-CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
-left. Is there another lever? Yes: context and tensor parallelism.
+At 64K, nothing fits. Here is the accounting for one GPU:
+
+- **Space for activations: 39 GB.** Of the 297 GB, 25 GB sit outside PyTorch
+  (CUDA and NCCL's buffers, 10 GB, and DistMoE's communication buffers, now
+  15 GB), and we keep 10.7 GB as the margin, which leaves PyTorch 261 GB. The
+  fixed part (weights, one layer's backward working set, DistMoE's activation
+  buffer and scratch) takes 222 GB of that.
+- **Activations to fit: about 3 TB** with nothing recomputed
+  ([[activations.1]]). The greedy recomputes and offloads until CPU memory is
+  full (167 of its 172 GB) and gets them down to 143 GB. Almost all of that,
+  141 GB, is the layer inputs every recompute starts from (8x their 17.7 GB at
+  8K), which the greedy does not move.
+
+So the best the greedy can do is 143 GB of activations for 39 GB of space,
+103 GB over. Is there another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism
 

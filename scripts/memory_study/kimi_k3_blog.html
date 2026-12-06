@@ -1617,16 +1617,14 @@ to keep the picture simple:</p>
 <p>Up to move 11, each move takes the region that frees the most memory per
 second of recompute. The rank starts at 512 GB of activations, and after 11
 moves it is down to 136 GB: under the 163 GB this config leaves for
-activations, but by 27 GB, more than it needed. So buy-back undoes two earlier
+activations, but overshoot by 27 GB. So buy-back undoes two earlier
 moves, the feed-forward linears of layers 5 and 6, and the rank ends at 161 GB,
 2 GB under the budget, with 0.24 s less recompute.</p>
-<p>The figure uses remat only to keep the picture simple. Allowing offload
-changes it a lot, and this was the insight that was new to me: the same rank
-then fits in 10 moves, adds 1.37 s per update instead of 2.05 s, and puts
-99 GB in CPU memory. FSDP + EP 64 at 8K shows the same: 0.86 s with offload
-(107 GB in CPU memory), against 1.45 s with remat only. If you are not using
-the C2C link for anything else, offloading removes a good part of the memory
-footprint for free.</p>
+<p>The figure uses remat only to keep the picture simple. Allowing offload changes
+it a lot, and this was the insight that was new to me: the same rank then fits
+in 10 moves, adds 1.37 s per update instead of 2.05 s, and puts 99 GB in CPU
+memory. If you are not using the C2C link for anything else, offloading removes
+a good part of the memory footprint for free.</p>
 <div class="rule" id="insight-activations-1"><div class="rule-label">Nugget</div><p>Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.</p></div>
 
 <p>So far, everything has been at 8K, where FSDP + EP 64 fits once the greedy
@@ -1634,15 +1632,21 @@ recomputes and offloads. What happens to the same layout when each sequence
 gets 8x longer? Here is its GPU memory at both contexts after the greedy:</p>
 <div class="figure"><div class="pr-explorer"><div class="pr-row ps-row" title="8K: the greedy&#x27;s pick. Outside PyTorch 11.9 GB, Margin 10.7 GB, Weights + working set 107 GB, Layer inputs 17.7 GB, Other activations 149 GB. Offloaded 107 GB per GPU; adds 0.86 s per update."><span class="pr-lab"><b>8K</b> the greedy's pick</span><span class="pr-bar ps-bar"><span style="width: 2.88%; background: #898781"></span><span style="width: 2.60%; background: #c9c7c1"></span><span style="width: 25.97%; background: #1f5fae"></span><span style="width: 4.28%; background: #b86e00"></span><span style="width: 36.17%; background: #eda100"></span><i class="ps-gpu" style="left: 72.02%"></i></span><span class="pr-val ">fits</span></div><div class="pr-row ps-row" title="64K: the best the greedy can do. Outside PyTorch 25.0 GB, Margin 10.7 GB, Weights + working set 222 GB, Layer inputs 141 GB, Other activations 1.29 GB. Offloaded 167 GB per GPU; adds 4.67 s per update."><span class="pr-lab"><b>64K</b> the best the greedy can do</span><span class="pr-bar ps-bar"><span style="width: 6.07%; background: #898781"></span><span style="width: 2.60%; background: #c9c7c1"></span><span style="width: 53.85%; background: #1f5fae"></span><span style="width: 34.25%; background: #b86e00"></span><span style="width: 0.31%; background: #eda100"></span><i class="ps-gpu" style="left: 72.02%"></i></span><span class="pr-val ps-over">103 GB over</span></div><div class="pr-legend"><span class="pr-leg"><span class="sw" style="background: #898781"></span>Outside PyTorch</span><span class="pr-leg"><span class="sw" style="background: #c9c7c1"></span>Margin</span><span class="pr-leg"><span class="sw" style="background: #1f5fae"></span>Weights + working set</span><span class="pr-leg"><span class="sw" style="background: #b86e00"></span>Layer inputs</span><span class="pr-leg"><span class="sw" style="background: #eda100"></span>Other activations</span><span class="pr-leg"><i class="ps-gpu-leg"></i>one GB300: 297 GB</span><span class="pr-note">FSDP + EP 64, offload up to 172 GB per GPU</span></div></div></div>
 
-<p>At 64K, nothing fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
-and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
-has 261 GB. The fixed part (weights, one layer's backward
-working set and DistMoE's activation buffer and scratch) already takes 222 GB
-of it, and the layer inputs that
-every recompute starts from are 141 GB on their own, 8x their 17.7 GB at
-8K. The greedy offloads until
-CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
-left. Is there another lever? Yes: context and tensor parallelism.</p>
+<p>At 64K, nothing fits. Here is the accounting for one GPU:</p>
+<ul>
+<li><strong>Space for activations: 39 GB.</strong> Of the 297 GB, 25 GB sit outside PyTorch
+  (CUDA and NCCL's buffers, 10 GB, and DistMoE's communication buffers, now
+  15 GB), and we keep 10.7 GB as the margin, which leaves PyTorch 261 GB. The
+  fixed part (weights, one layer's backward working set, DistMoE's activation
+  buffer and scratch) takes 222 GB of that.</li>
+<li><strong>Activations to fit: about 3 TB</strong> with nothing recomputed
+  (<a href="#sec-activations-1">Section 3.1</a>). The greedy recomputes and offloads until CPU memory is
+  full (167 of its 172 GB) and gets them down to 143 GB. Almost all of that,
+  141 GB, is the layer inputs every recompute starts from (8x their 17.7 GB at
+  8K), which the greedy does not move.</li>
+</ul>
+<p>So the best the greedy can do is 143 GB of activations for 39 GB of space,
+103 GB over. Is there another lever? Yes: context and tensor parallelism.</p>
 <h3 id="sec-activations-2-2">3.2.2 Shrinking Activations with Context and Tensor Parallelism</h3>
 
 <p>We saw earlier how TP shards the dense weights. Let's now look at what it does
@@ -3107,7 +3111,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 09:19 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 09:24 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
