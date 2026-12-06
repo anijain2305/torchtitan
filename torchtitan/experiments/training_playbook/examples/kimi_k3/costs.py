@@ -122,15 +122,15 @@ class KimiK3Costs:
     Args:
         params: The parameter inventory.
         cluster: The cluster file (peaks, HBM bandwidth).
-        dense_precision: The dense GEMMs: "bf16" (the post); "mxfp8" (the
+        dense_precision: The dense GEMMs: "bf16" (the first post); "mxfp8" (the
             attention projections, shared experts and layer-0 FFN, as in the
             GB300 recipes' dense MXFP8; the router and the LatentMoE
             projections stay bf16); "mxfp8_latent" (also the LatentMoE
             projections).
         climb_traces: Use the 512-GB300 climb's traces for the kernels that
-            changed since the post's measurements (attention residuals,
+            changed since the first post's measurements (attention residuals,
             MXFP8 quantization, KDA under CP >= 8). False reproduces the
-            post.
+            first post.
         triton_attnres: With ``climb_traces``, attention residuals run the
             fused Triton kernels of the climb's recipes (False: the post's
             kernels, as main's recipe ran them).
