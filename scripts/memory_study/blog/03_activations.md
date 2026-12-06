@@ -125,9 +125,7 @@ at a time. Each layer's stash splits into four regions a policy can move:
 
 Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
 input always stays on the GPU, since every recompute starts from it. It could
-be offloaded too: at 8K, where CPU memory has room left, that would free up to
-18 GB per microbatch, but at 64K CPU memory is already full. We leave it out
-to keep the search small. The greedy takes the move
+be offloaded too, but we at larger context length, the CPU host memory gets full sooner, so left it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:
 
@@ -140,14 +138,12 @@ fits. Three details matter:
 - **Offload has two budgets.** The copies must hide behind compute: the
   offloader copies layer *i* out while layer *i + 1* runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
-  172 GB per GPU, what a 4-GPU host leaves after its own use. A
+  172 GB per GPU, what a 4-GPU host leaves after its own use ([[setup.2]]). A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.
 - **A margin.** We keep 10.7 GB of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
   optimizer's scratch (below).
-
-> CAVEAT: The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. The margin is our room for it, rather than a model of its own.
 
 When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit. Moves

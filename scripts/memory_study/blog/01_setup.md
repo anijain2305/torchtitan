@@ -73,6 +73,12 @@ it ([[latency.2.1]]). Between NVL domains, traffic goes over InfiniBand: each
 GPU has two NICs of 50 GB/s per direction, 100 GB/s in total, about 9x less
 than NVLink's peak.
 
+Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
+its memory is where offloaded activations go ([[activations.2.1]]). A 4-GPU
+host, two Grace CPUs, has 825 GB of CPU memory. After 137 GB for the OS and
+our own processes, that leaves 172 GB per GPU, the host budget we use
+throughout.
+
 ## The Training Run
 
 - **Batch.** We set the global batch to 32M tokens per step, and study two

@@ -486,7 +486,7 @@ check the model: its memory fit, its step times, and its rankings
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">17 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">10 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">16 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">10 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -966,6 +966,11 @@ collectives get less, and how much depends on the message size, so we measure
 it (<a href="#sec-latency-2-1">Section 4.2.1</a>). Between NVL domains, traffic goes over InfiniBand: each
 GPU has two NICs of 50 GB/s per direction, 100 GB/s in total, about 9x less
 than NVLink's peak.</p>
+<p>Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
+its memory is where offloaded activations go (<a href="#sec-activations-2-1">Section 3.2.1</a>). A 4-GPU
+host, two Grace CPUs, has 825 GB of CPU memory. After 137 GB for the OS and
+our own processes, that leaves 172 GB per GPU, the host budget we use
+throughout.</p>
 <h2 id="sec-setup-3">1.3 The Training Run</h2>
 
 <ul>
@@ -1335,7 +1340,7 @@ at PP 16, about 24 GB.</p>
 <p>That wraps up the weights. We have a few candidates that fit in memory; next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
-<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">17 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">16 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>This section covers step 2 of the playbook, and completes the memory half of the
 performance model. Each config from <a href="#sec-weights">Section 2</a> leaves a budget for
@@ -1590,9 +1595,7 @@ at a time. Each layer's stash splits into four regions a policy can move:</p>
 </ul>
 <p>Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
 input always stays on the GPU, since every recompute starts from it. It could
-be offloaded too: at 8K, where CPU memory has room left, that would free up to
-18 GB per microbatch, but at 64K CPU memory is already full. We leave it out
-to keep the search small. The greedy takes the move
+be offloaded too, but we at larger context length, the CPU host memory gets full sooner, so left it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:</p>
 <ul>
@@ -1605,15 +1608,13 @@ fits. Three details matter:</p>
 <li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
   offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
   while it runs backward. The bytes must also fit in CPU memory. We allow
-  172 GB per GPU, what a 4-GPU host leaves after its own use. A
+  172 GB per GPU, what a 4-GPU host leaves after its own use (<a href="#sec-setup-2">Section 1.2</a>). A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.</li>
 <li><strong>A margin.</strong> We keep 10.7 GB of every GPU free: the memory model's
   largest error against measured peaks, which also leaves room for the
   optimizer's scratch (below).</li>
 </ul>
-<div class="caveat"><div class="caveat-label">Caveat</div><p>The optimizer needs scratch too. In eager mode, it reuses the memory the activations just freed. With CUDA graphs, the forward-backward graph's private memory pool keeps its peak reserved, and DistMuon (which cannot be captured into the same graph today) needs its Newton-Schulz scratch on top. Our full-scale runs ran out of memory there three times. The margin is our room for it, rather than a model of its own.</p></div>
-
 <p>When a move overshoots, the greedy buys back the moves whose undo saves the
 most time per byte, layer by layer, until the next one would not fit. Moves
 are a whole region of one layer, and under PP a region of an early layer is
@@ -3108,7 +3109,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 08:36 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 08:43 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
