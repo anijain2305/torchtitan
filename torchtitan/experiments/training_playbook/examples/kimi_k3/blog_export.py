@@ -15,6 +15,7 @@ so the post and the playbook share one memory model:
   seconds) for FSDP + EP 64 at each context, with and without offload, plus
   the no-remat and full-remat points.
 - ``fits``: the greedy's pick for each layout the post's fit tables show.
+- ``pp_ranks``: the greedy's decisions per PP rank at 8K.
 
 Run (writes the JSON next to the post's figures):
 
@@ -202,6 +203,48 @@ def buyback() -> dict:
             "first_fit": first, "moves": t["moves"]}  # fmt: skip
 
 
+def pp_ranks(args) -> dict:
+    """The greedy's decisions per PP rank for one 8K layout: peak before
+    (nothing recomputed or offloaded) and after, host bytes, added seconds,
+    and for each of the rank's chunks its layers, the microbatches alive at
+    the final peak, and the share of its activation bytes per token kept on
+    the GPU, offloaded and recomputed."""
+    pp, v = args
+    mem = _mem("8K", pp, v, 1, 1, 1)
+    rk = LG._ranking()
+    k = M.Coeffs()
+    traces = []
+    p, st = LG.plan_and_step(rk.costs, rk.model, LG.configs(mem), mem,
+                             LG.GreedyConfig(), traces=traces)  # fmt: skip
+    c = p.mem
+    ch = M.chunks(c)
+    q = pp * v
+    per = [M.chunk_bytes(c, ch[s], k) for s in range(q)]
+    ranks = []
+    for rank in range(pp):
+        t = traces[rank]
+        live = M.live_at_peak(pp, v, c.num_microbatches, rank,
+                              tuple(round(g) for g, _ in per))  # fmt: skip
+        chunks = []
+        for s in range(rank, q, pp):
+            cnt = Counter()
+            for i in ch[s]:
+                for r, b in LG._sizes(c, i, k).items():
+                    cnt[getattr(c.keep(i), r)] += b
+            tot = sum(cnt.values())
+            chunks.append({"layers": [ch[s][0], ch[s][-1]], "live": live.get(s, 0),
+                           **{w: cnt[w] / tot for w in ("gpu", "host", "recompute")}})  # fmt: skip
+        ranks.append({"fixed": t["fixed"], "before": t["fixed"] + t["moves"][0][0],
+                      "after": p.ranks[rank]["peak"], "host": p.ranks[rank]["host"],
+                      "added": t["moves"][-1][2], "chunks": chunks})  # fmt: skip
+    return {"pp": pp, "v": v, "budget": p.ranks[0]["budget"], "fits": p.fits,
+            "step": st["step"] if st else None, "ranks": ranks}  # fmt: skip
+
+
+# PP layouts of the per-rank decision table (8K).
+PP_RANKS = [(p, v) for p in (4, 8, 16) for v in (1, 2, 4) if (p, v) != (16, 4)]
+
+
 def frontier(ctx: str) -> dict:
     """FSDP + EP 64 without CP: the greedy's path with offload, without it
     (remat only), and the no-remat / full-remat end points."""
@@ -237,6 +280,7 @@ def main() -> int:
     with get_context("spawn").Pool(a.workers) as pool:
         fits = pool.map(fit_row, tasks, chunksize=1)
         fr = pool.map(frontier, list(CONTEXTS))
+        ranks = pool.map(pp_ranks, PP_RANKS, chunksize=1)
     data = {
         "contexts": {
             k: {"seq_len": s, "global_tokens": g} for k, (s, g) in CONTEXTS.items()
@@ -250,6 +294,7 @@ def main() -> int:
         "pp_inflight": pp_inflight("8K"),
         "no_blocks": no_blocks(),
         "buyback": buyback(),
+        "pp_ranks": ranks,
     }
     with open(a.out, "w") as f:
         json.dump(data, f, indent=1)
