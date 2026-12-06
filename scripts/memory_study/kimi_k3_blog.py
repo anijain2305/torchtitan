@@ -104,6 +104,11 @@ EXTRA_CSS = """
 .ps-gpu-leg { display: inline-block; width: 0; height: 12px; border-left: 1.5px dashed #0b0b0b; }
 .pr-val.ps-over { color: #c23b3a; }
 .ps-sep { width: 12px; }
+.bb-key { font-size: 12.5px; margin-top: 6px; color: var(--text-secondary); border-collapse: collapse; }
+.bb-key th { font-weight: 600; text-align: left; padding: 2px 14px 2px 0; border-bottom: 1px solid var(--border); }
+.bb-key td { padding: 1px 14px 1px 0; font-variant-numeric: tabular-nums; }
+.bb-key td:nth-child(n+5), .bb-key th:nth-child(n+5) { text-align: right; }
+.bb-foot { font-size: 12px; color: var(--text-secondary); margin-top: 8px; }
 @media (max-width: 640px) { .pr-row { grid-template-columns: 130px 1fr 70px; } .pr-note { margin-left: 0; } }
 .zs-head { display: flex; gap: 12px; align-items: baseline; min-height: 40px; }
 .zs-total { font-size: 18px; font-weight: 700; white-space: nowrap; }

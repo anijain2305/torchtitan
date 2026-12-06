@@ -154,14 +154,20 @@ footprint for free.
 
 > NUGGET: Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.
 
-> CAVEAT: "Free" is what the model says, and what we measured at 4K (+3.7% from offloading the attention projections) and at 1M (+6 to +8% from offloading MLA's core attention). On one GPU, offload costs 1-2% at 8K and 4K, steady from the second step. But on 512 GB300s, the 8K offload runs started at a third of the speed without offload and were still speeding up after 12 updates. Those runs, and one 1M run that also sped up slowly, were the ones that pinned the most CPU memory (about 200 GB per GPU, after the offloader rounds each buffer up to a power of two), close to the host's limit. Pinning memory the kernel first has to reclaim is 15x slower, which fits, though we have not proven it. Hence the 172 GB host budget, which the runs that did not slow down stayed under.
 
-Now look at FSDP + EP 64 at 64K. Nothing fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
+So far, everything has been at 8K, where FSDP + EP 64 fits once the greedy
+recomputes and offloads. What happens to the same layout when each sequence
+gets 8x longer? Here is its GPU memory at both contexts after the greedy:
+
+::: figure fsdp-context-bars
+
+At 64K, nothing fits. Outside PyTorch, the GPU holds CUDA and NCCL's buffers (10 GB),
 and DistMoE's communication buffers, now 15 GB, so after the margin PyTorch
 has 261 GB. The fixed part (weights, one layer's backward
 working set and DistMoE's activation buffer and scratch) already takes 222 GB
 of it, and the layer inputs that
-every recompute starts from are 141 GB on their own. The greedy offloads until
+every recompute starts from are 141 GB on their own, 8x their 17.7 GB at
+8K. The greedy offloads until
 CPU memory is full and stops at 143 GB of activations, nearly four times the 39 GB
 left. Is there another lever? Yes: context and tensor parallelism.
 

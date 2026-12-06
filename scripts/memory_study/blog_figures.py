@@ -1307,6 +1307,42 @@ def pp_schedule_explorer(ctx: str = "8K") -> str:
             "E: embedding, H: final norm + LM head</span></div></div>")
 
 
+def fsdp_context_bars() -> str:
+    """FSDP + EP 64 (no CP or TP) at 8K and at 64K after the greedy, one bar
+    per context against one GB300 (dashed line): memory outside PyTorch, the
+    margin, the fixed part (weights, one layer's backward working set,
+    DistMoE's buffers), the layer inputs every recompute starts from, and the
+    other activations the greedy could not recompute or offload. At 64K it
+    stops with CPU memory full (playbook fsdp_contexts)."""
+    d = _pb()
+    fc = d["fsdp_contexts"]
+    cols = (("Outside PyTorch", "#898781"), ("Margin", "#c9c7c1"), ("Weights + working set", "#1f5fae"),
+            ("Layer inputs", "#b86e00"), ("Other activations", "#eda100"))
+    rows_ = []
+    for ctx, lab in (("8K", "8K: the greedy's pick"), ("64K", "64K: the best the greedy can do")):
+        r = fc[ctx]
+        vals = (r["non_pytorch"], d["hbm_margin"], r["fixed"], r["inputs"], r["activations"] - r["inputs"])
+        rows_.append((ctx, lab, r, vals, sum(vals)))
+    scale = max(t for *_, t in rows_) * 1.03
+    gpu = 100 * d["usable_hbm"] / scale
+    out = []
+    for ctx, lab, r, vals, t in rows_:
+        segs = "".join(f'<span style="width: {100 * b / scale:.2f}%; background: {c}"></span>'
+                       for b, (_, c) in zip(vals, cols))
+        over = t - d["usable_hbm"]
+        tip = (f"{lab}. " + ", ".join(f"{n} {_dec(b)}" for b, (n, _) in zip(vals, cols))
+               + f". Offloaded {_dec(r['host'])} per GPU; adds {r['added']:.2f} s per update.")
+        out.append(f'<div class="pr-row ps-row" title="{html.escape(tip)}"><span class="pr-lab"><b>{ctx}</b> '
+                   f'{lab[len(ctx) + 2:]}</span><span class="pr-bar ps-bar">{segs}'
+                   f'<i class="ps-gpu" style="left: {gpu:.2f}%"></i></span>'
+                   f'<span class="pr-val {"ps-over" if over > 0 else ""}">'
+                   + (f"{_dec(over)} over" if over > 0 else "fits") + "</span></div>")
+    legend = "".join(f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>' for n, c in cols)
+    return (f'<div class="pr-explorer">{"".join(out)}<div class="pr-legend">{legend}'
+            f'<span class="pr-leg"><i class="ps-gpu-leg"></i>{GPU_LABEL}</span>'
+            f'<span class="pr-note">FSDP + EP 64, offload up to {_dec(d["host_budget"])} per GPU</span></div></div>')
+
+
 def pp_greedy_explorer() -> str:
     """Interactive: the greedy's decisions on every PP rank at 8K, for PP 4, 8
     and 16 under 1F1B and Interleaved 1F1B (buttons; playbook pp_ranks). Per
@@ -4162,75 +4198,109 @@ def _nice_step(span: float, n: int = 5) -> float:
 
 
 def buyback_pb() -> str:
-    """The greedy's buy-back on one rank (playbook memory model): 8K PP 16
-    v = 2, third rank, remat only, zoomed in around the budget. Grey: the last
-    freeing moves (the path starts at no remat, off to the right); the last one
-    overshoots the budget. Orange: buy-back moves, undoing earlier, smaller
-    moves while the rank still fits. Each move is labeled with the memory it
-    frees or takes back and the seconds it adds or saves."""
+    """The greedy's every move on one rank (playbook memory model): 8K PP 16
+    v = 2, third rank, remat only. x: memory for activations at the rank's
+    worst moment, y: seconds added per update. Grey: freeing moves from no
+    remat until the rank fits (the last one overshoots the budget); orange:
+    buy-back moves, undoing earlier moves while the rank still fits. Each
+    point carries its move number; the key below the chart says what each
+    move did (layer, region, where it went) and its memory and time change."""
     e = _pb()["buyback"]
     mv, f, budget = e["moves"], e["first_fit"], e["act_budget"]
     xs, ys = [m[0] for m in mv], [m[2] for m in mv]
-    W, H, l, r, t, b = 760, 380, 70, 30, 44, 80
+    W, H, l, r, t, b = 760, 400, 64, 24, 34, 58
     grey, orange = "#898781", "#eb6834"
-    k0 = max(0, f - 3)  # the last three freeing moves before the fit
-    xlo, xhi = min(xs[k0:]) * 0.8, xs[k0] * 1.12
-    ylo, yhi = min(ys[k0:]) * 0.8, max(ys) * 1.08
+    xlo, xhi = 100e9, _math.ceil(max(xs) / 50e9) * 50e9 + 10e9
+    ylo, yhi = 0.0, _math.ceil(max(ys) / 0.5) * 0.5
     X = lambda v: l + (W - l - r) * (v - xlo) / (xhi - xlo)
     Y = lambda v: H - b - (H - t - b) * (v - ylo) / (yhi - ylo)
-    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="the greedy\'s path on one pipeline '
-           'rank at 8K: the last freeing move overshoots the budget, buy-back undoes two smaller moves">']
-    step = _nice_step(xhi - xlo)
-    v = _math.ceil(xlo / step) * step
-    while v <= xhi:
+    out = [f'<svg viewBox="0 0 {W} {H}" width="100%" role="img" aria-label="the greedy\'s moves on one pipeline '
+           'rank at 8K: freeing moves until the rank fits, the last overshoots the budget, buy-back undoes two">']
+    v = xlo
+    while v <= xhi + 1:
         out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{t}" y2="{H - b}" stroke="{GRID}"/>')
-        out.append(_text(X(v), H - b + 16, _dec(v), 11, MUTED, "middle"))
-        v += step
-    ystep = _nice_step(yhi - ylo, 4)
-    v = _math.ceil(ylo / ystep) * ystep
-    while v <= yhi:
+        out.append(f'<line x1="{X(v):.1f}" x2="{X(v):.1f}" y1="{H - b}" y2="{H - b + 4}" stroke="{INK2}"/>')
+        out.append(_text(X(v), H - b + 17, _dec(v), 11, MUTED, "middle"))
+        v += 50e9
+    v = ylo
+    while v <= yhi + 1e-9:
         out.append(f'<line x1="{l}" x2="{W - r}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{GRID}"/>')
+        out.append(f'<line x1="{l - 4}" x2="{l}" y1="{Y(v):.1f}" y2="{Y(v):.1f}" stroke="{INK2}"/>')
         out.append(_text(l - 8, Y(v) + 4, f"{v:.1f} s", 11, MUTED, "end"))
-        v += ystep
-    out.append(_text(l + (W - l - r) / 2, H - b + 36, "memory for activations on this rank at its worst moment",
-                     11, MUTED, "middle"))
-    out.append(_text(l - 8, t - 14, "time added per update (recompute)", 11, MUTED, "start"))
+        v += 0.5
+    out.append(f'<line x1="{l}" x2="{W - r}" y1="{H - b}" y2="{H - b}" stroke="{INK2}"/>')
+    out.append(f'<line x1="{l}" x2="{l}" y1="{t}" y2="{H - b}" stroke="{INK2}"/>')
+    out.append(_text(l + (W - l - r) / 2, H - b + 38,
+                     "memory for activations on this rank at its worst moment", 12, INK2, "middle"))
+    out.append(_text(l, t - 14, "time added per update (recompute)", 12, INK2, "start"))
     gx = X(budget)
     out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{t}" y2="{H - b}" stroke="{INK}" stroke-width="1.5" '
                'stroke-dasharray="4 3"/>')
-    out.append(_text(gx + 5, H - b - 8, f"budget: {_dec(budget)}", 11, INK))
+    out.append(_text(gx + 6, t + 12, f"budget: {_dec(budget)}", 11, INK))
     pts = [(X(a), Y(s_)) for a, s_ in zip(xs, ys)]
-    out.append(f'<polyline fill="none" stroke="{grey}" stroke-width="2" points="'
-               + " ".join(f"{px:.1f},{py:.1f}" for px, py in pts[k0:f + 1]) + '"/>')
-    out.append(_text(pts[k0][0] + 30, pts[k0][1] + 22, f"from no remat ({_dec(xs[0])}, 0 s):", 11, MUTED, "end"))
-    out.append(_text(pts[k0][0] + 30, pts[k0][1] + 36, f"{k0} earlier moves", 11, MUTED, "end"))
-    for i in range(k0, f + 1):
-        out.append(f'<g><title>freeing move {i}: {ys[i]:.2f} s added, {_dec(xs[i])} for activations</title>'
-                   f'<circle cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="3.5" fill="{grey}"/></g>')
-    for i in range(k0 + 1, f + 1):  # label each freeing move at its midpoint (the last one under its start,
-        # since buy-back retraces the rest of it)
-        mx, my = (pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2
-        lx, ly_, anchor = (gx + 6, pts[i - 1][1] + 44, "start") if i == f else (mx + 6, my - 6, "start")
-        out.append(_text(lx, ly_, f"-{_dec(xs[i - 1] - xs[i])}, +{ys[i] - ys[i - 1]:.2f} s", 11, MUTED, anchor))
-    out.append(f'<polyline fill="none" stroke="{orange}" stroke-width="2.6" points="'
-               + " ".join(f"{px:.1f},{py + 0:.1f}" for px, py in pts[f:]) + '"/>')
-    for i in range(f + 1, len(pts)):
-        out.append(f'<g><title>buy-back move {i - f}: {ys[i]:.2f} s added, {_dec(xs[i])} for activations</title>'
-                   f'<circle cx="{pts[i][0]:.1f}" cy="{pts[i][1]:.1f}" r="5" fill="{orange}"/></g>')
-        mx, my = (pts[i - 1][0] + pts[i][0]) / 2, (pts[i - 1][1] + pts[i][1]) / 2
-        out.append(_text(mx - 4, my + 18, f"+{_dec(xs[i] - xs[i - 1])}, {ys[i] - ys[i - 1]:.2f} s", 11, orange,
-                         "end", weight=600))
-    out.append(_text(pts[f][0] - 8, pts[f][1] - 8, f"overshoots by {_dec(budget - xs[f])}", 11, INK2, "end"))
-    out.append(_text(max(pts[-1][0] + 10, gx + 6), pts[-1][1] - 30, f"final: {ys[-1]:.2f} s, {_dec(budget - xs[-1])} under",
-                     11, INK, weight=600))
-    ly = H - 14
-    out.append(f'<line x1="{l}" x2="{l + 18}" y1="{ly - 4}" y2="{ly - 4}" stroke="{grey}" stroke-width="3"/>')
-    out.append(_text(l + 24, ly, "freeing moves", 11, INK2))
-    out.append(f'<line x1="{l + 130}" x2="{l + 148}" y1="{ly - 4}" y2="{ly - 4}" stroke="{orange}" stroke-width="3"/>')
-    out.append(_text(l + 154, ly, f"buy-back moves: {ys[f]:.2f} s to {ys[-1]:.2f} s "
-                     f"({(ys[f] - ys[-1]) / ys[f]:.0%} less)", 11, INK2))
+    poly = lambda seg, col, w: (f'<polyline fill="none" stroke="{col}" stroke-width="{w}" points="'
+                                + " ".join(f"{px:.1f},{py:.1f}" for px, py in seg) + '"/>')
+    # the moves around the budget, zoomed in the empty top right
+    z0 = next(i for i, x in enumerate(xs) if x < budget + 40e9)
+    zx = (min(xs[z0:]) - 8e9, max(xs[z0:]) + 8e9)
+    zy = (min(ys[z0:]) - 0.08, max(ys[z0:]) + 0.1)
+    out.append(f'<rect x="{X(zx[0]):.1f}" y="{Y(zy[1]):.1f}" width="{X(zx[1]) - X(zx[0]):.1f}" '
+               f'height="{Y(zy[0]) - Y(zy[1]):.1f}" fill="none" stroke="{MUTED}" stroke-dasharray="2 2"/>')
+    out.append(poly(pts[:f + 1], grey, 2))
+    out.append(poly(pts[f:], orange, 2.6))
+    for i, (px, py) in enumerate(pts):
+        out.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{4 if i > f else 3}" fill="{orange if i > f else grey}"/>')
+        if i == 0:
+            out.append(_text(px - 6, py - 10, "no remat", 11, MUTED, "end"))
+        elif i < z0:
+            out.append(_text(px + 6, py - 7, str(i), 12, INK))
+    ix0, ix1, iy0, iy1 = 420, W - r - 6, t + 6, t + 186
+    XI = lambda v: ix0 + 30 + (ix1 - ix0 - 40) * (v - zx[0]) / (zx[1] - zx[0])
+    YI = lambda v: iy1 - 22 - (iy1 - iy0 - 34) * (v - zy[0]) / (zy[1] - zy[0])
+    out.append(f'<rect x="{ix0}" y="{iy0}" width="{ix1 - ix0}" height="{iy1 - iy0}" fill="#fff" '
+               f'stroke="{MUTED}" stroke-dasharray="2 2"/>')
+    out.append(f'<line x1="{X(zx[1]):.1f}" y1="{Y(zy[1]):.1f}" x2="{ix0}" y2="{iy0 + 40}" stroke="{MUTED}" '
+               'stroke-dasharray="2 2"/>')
+    out.append(_text(ix1 - 8, iy0 + 15, "zoomed in", 11, MUTED, "end"))
+    for v in (zx[0] + (zx[1] - zx[0]) * q for q in (0.15, 0.5, 0.85)):
+        out.append(_text(XI(v), iy1 - 7, _dec(v), 10, MUTED, "middle"))
+    bx = XI(budget)
+    out.append(f'<line x1="{bx:.1f}" x2="{bx:.1f}" y1="{iy0 + 20}" y2="{iy1 - 18}" stroke="{INK}" '
+               'stroke-width="1.5" stroke-dasharray="4 3"/>')
+    zp = [(XI(x), YI(y)) for x, y in zip(xs, ys)]
+    out.append(poly(zp[z0:f + 1], grey, 2))
+    out.append(poly(zp[f:], orange, 2.6))
+    for i in range(z0, len(zp)):
+        px, py = zp[i]
+        out.append(f'<g><title>move {i}: {_dec(xs[i])} for activations, {ys[i]:.2f} s added</title>'
+                   f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{5 if i > f else 3.5}" '
+                   f'fill="{orange if i > f else grey}"/></g>')
+        # freeing moves numbered above-right of the line, buy-back below-left (they retrace it)
+        if i <= f:
+            out.append(_text(px + 7, py - 7, f"{i}: overshoots by {_dec(budget - xs[f])}" if i == f else str(i),
+                             12, INK))
+        else:
+            out.append(_text(px - 8, py + 17, str(i), 12, orange, "end", weight=600))
+    out.append(_text(bx + 5, iy1 - 24, "budget", 10, INK))
     out.append("</svg>")
-    return "".join(out)
+    region = {"core": "core attention", "proj": "attention projections", "ffn": "feed-forward linears",
+              "moe": "DistMoE inputs"}
+    where = {"recompute": "recompute", "host": "offload", "gpu": "back on the GPU"}
+    key = ['<table class="bb-key"><tr><th>Move</th><th>Layer</th><th>Region</th><th>Goes to</th>'
+           '<th>Memory</th><th>Time</th></tr>']
+    for i in range(1, len(mv)):
+        lay, reg, _, to = mv[i][3]
+        kind = "MLA" if lay in MLA_LAYERS else "KDA"
+        dm, dt = xs[i] - xs[i - 1], ys[i] - ys[i - 1]
+        col = f' style="color: {orange}; font-weight: 600;"' if i > f else ""
+        key.append(f"<tr{col}><td>{i}</td><td>{lay} ({kind})</td><td>{region[reg]}</td><td>{where[to]}</td>"
+                   f'<td>{"+" if dm > 0 else "&minus;"}{_dec(abs(dm))}</td>'
+                   f'<td>{"+" if dt > 0 else "&minus;"}{abs(dt):.2f} s</td></tr>')
+    key.append("</table>")
+    foot = (f'<div class="bb-foot"><span style="color: {grey};">&#9679;</span> freeing moves, until the rank fits '
+            f'&nbsp; <span style="color: {orange};">&#9679;</span> buy-back moves: {ys[f]:.2f} s to {ys[-1]:.2f} s '
+            f"({(ys[f] - ys[-1]) / ys[f]:.0%} less), {_dec(budget - xs[-1])} under the budget</div>")
+    return "".join(out) + "".join(key) + foot
 
 
 _SHARE_COLORS = {"gpu": "#1baf7a", "host": "#2a78d6", "recompute": "#eb6834"}
@@ -4380,6 +4450,7 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
                 "pp-rank-explorer": pp_rank_explorer,
                 "pp-schedule-explorer": pp_schedule_explorer,
                 "pp-greedy-explorer": pp_greedy_explorer,
+                "fsdp-context-bars": fsdp_context_bars,
                 "fit-configs": by_context(lambda c: fit_configs_pb("fsdp", c), "64K"),
                 "fit-configs-pp": by_context(lambda c: fit_configs_pb("pp", c), "64K"),
                 "fit-configs-interleaved": by_context(lambda c: fit_configs_table("interleaved", c)),
