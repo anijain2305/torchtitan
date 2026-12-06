@@ -125,7 +125,8 @@ at a time. Each layer's stash splits into four regions a policy can move:
 
 Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
 input always stays on the GPU, since every recompute starts from it. It could
-be offloaded too, but we at larger context length, the CPU host memory gets full sooner, so left it out to keep the search small. The greedy algorithm takes the move
+be offloaded too, but at long context CPU memory fills up quickly, so we
+leave it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:
 
@@ -137,8 +138,8 @@ fits. Three details matter:
   rank.
 - **Offload has two budgets.** The copies must hide behind compute: the
   offloader copies layer *i* out while layer *i + 1* runs forward, and back
-  while it runs backward. The bytes must also fit in CPU memory. We allow
-  172 GB per GPU, what a 4-GPU host leaves after its own use ([[setup.2]]). A
+  while it runs backward. The bytes must also fit in CPU memory: the 172 GB
+  per GPU from [[setup.2]]. A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.
 - **A margin.** We keep 10.7 GB of every GPU free: the memory model's

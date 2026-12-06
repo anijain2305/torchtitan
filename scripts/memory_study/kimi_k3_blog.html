@@ -968,9 +968,9 @@ GPU has two NICs of 50 GB/s per direction, 100 GB/s in total, about 9x less
 than NVLink's peak.</p>
 <p>Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
 its memory is where offloaded activations go (<a href="#sec-activations-2-1">Section 3.2.1</a>). A 4-GPU
-host, two Grace CPUs, has 825 GB of CPU memory. After 137 GB for the OS and
-our own processes, that leaves 172 GB per GPU, the host budget we use
-throughout.</p>
+host, two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
+OS and our own processes, which leaves 172 GB per GPU to help fit the training
+footprint.</p>
 <h2 id="sec-setup-3">1.3 The Training Run</h2>
 
 <ul>
@@ -1595,7 +1595,8 @@ at a time. Each layer's stash splits into four regions a policy can move:</p>
 </ul>
 <p>Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
 input always stays on the GPU, since every recompute starts from it. It could
-be offloaded too, but we at larger context length, the CPU host memory gets full sooner, so left it out to keep the search small. The greedy algorithm takes the move
+be offloaded too, but at long context CPU memory fills up quickly, so we
+leave it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
 fits. Three details matter:</p>
 <ul>
@@ -1607,8 +1608,8 @@ fits. Three details matter:</p>
   rank.</li>
 <li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
   offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
-  while it runs backward. The bytes must also fit in CPU memory. We allow
-  172 GB per GPU, what a 4-GPU host leaves after its own use (<a href="#sec-setup-2">Section 1.2</a>). A
+  while it runs backward. The bytes must also fit in CPU memory: the 172 GB
+  per GPU from <a href="#sec-setup-2">Section 1.2</a>. A
   chunk's last layer is never offloaded, since its reload is needed right
   away, with nothing to hide behind.</li>
 <li><strong>A margin.</strong> We keep 10.7 GB of every GPU free: the memory model's
@@ -3109,7 +3110,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 08:43 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 09:01 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

@@ -75,9 +75,9 @@ than NVLink's peak.
 
 Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
 its memory is where offloaded activations go ([[activations.2.1]]). A 4-GPU
-host, two Grace CPUs, has 825 GB of CPU memory. After 137 GB for the OS and
-our own processes, that leaves 172 GB per GPU, the host budget we use
-throughout.
+host, two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
+OS and our own processes, which leaves 172 GB per GPU to help fit the training
+footprint.
 
 ## The Training Run
 
