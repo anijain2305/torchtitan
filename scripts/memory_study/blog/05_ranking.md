@@ -19,9 +19,8 @@ First, the winners:
   GPU): 3.6 s ahead of both FSDP 256 with CP 2 and the best PP config (PP 4,
   `v = 2`, with CP 16), which tie.
 
-A wider search over every layout we can enumerate (436 at 8K, 416 at 64K,
-TP up to 2) finds the same leaders. Let's look deeper into these rankings, and
-see whether what we learned explains them.
+Let's look deeper into these rankings, and see whether what we learned
+explains them.
 
 ## The FSDP Conundrum: Behind at 8K, Ahead at 64K
 

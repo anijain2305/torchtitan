@@ -2641,9 +2641,8 @@ Esc releases). The toggle at the top right switches to 64K.</p>
   GPU): 3.6 s ahead of both FSDP 256 with CP 2 and the best PP config (PP 4,
   <code>v = 2</code>, with CP 16), which tie.</li>
 </ul>
-<p>A wider search over every layout we can enumerate (436 at 8K, 416 at 64K,
-TP up to 2) finds the same leaders. Let's look deeper into these rankings, and
-see whether what we learned explains them.</p>
+<p>Let's look deeper into these rankings, and see whether what we learned
+explains them.</p>
 <h2 id="sec-ranking-1">5.1 The FSDP Conundrum: Behind at 8K, Ahead at 64K</h2>
 
 <p>At 8K, FSDP 512 with one sequence per microbatch takes 46.6 s, 12.5 s behind
@@ -3079,7 +3078,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 10:02 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 10:04 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
