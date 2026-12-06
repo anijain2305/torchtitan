@@ -135,7 +135,7 @@ The moves are coarse: each one is a whole region of one layer, so the last
 move can overshoot and free far more memory than needed. When that happens,
 the greedy undoes earlier moves, starting with the ones whose undo saves the
 most time per byte, layer by layer, until the next one would no longer fit.
-Here is what that looks like on the third PP 16 rank at 8K, with remat only
+Here is what that looks like on the third rank of PP 16 with `v = 2` at 8K, with remat only
 to keep the picture simple:
 
 ::: figure greedy-buyback
@@ -143,7 +143,7 @@ to keep the picture simple:
 Up to move 11, each move takes the region that frees the most memory per
 second of recompute. The rank starts at 512 GB of activations, and after 11
 moves it is down to 136 GB: under the 163 GB this config leaves for
-activations, but overshoot by 27 GB. So buy-back undoes two earlier
+activations, but overshooting it by 27 GB. So buy-back undoes two earlier
 moves, the feed-forward linears of layers 5 and 6, and the rank ends at 161 GB,
 2 GB under the budget, with 0.24 s less recompute.
 
@@ -314,20 +314,10 @@ projections (80-140 GB of CPU memory per GPU) and recompute the cheapest core
 attention. Each rank holds only its stage's weights, which leaves more room for
 activations: PP 8 with 1F1B adds only 0.05 s per update. Interleaving holds
 more microbatches in flight, so most interleaved picks add 1 to 2 s. The worst rank is often not rank 0: the last stage also holds the loss, and
-under interleaving rank 1 fills first. At 64K, PP needs CP 4 or more with EP 64.
+under interleaving rank 1 fills first. At 64K, PP needs CP to fit: PP 8 with 1F1B
+fits with CP 2, the rest need CP 4 or more.
 
 ::: figure fit-configs-pp
-
-As promised in [[weights.2.3]], the ZeRO-1 + EP + TP configs are not here.
-
-**How far to trust these numbers?** The memory model behind these tables is
-calibrated on 79 per-rank peaks from 23 runs on 512 GB300s, from 4K to 1M
-context: its mean error is 3.5 GB, its worst 12 GB. It calls 8 of 10 measured
-fit-or-out-of-memory outcomes right. The misses are the interleaved `v = 4`
-run above and a run that ran out of host memory (the model counts offloaded bytes, not the process's own CPU memory).
-For a config you are about to launch, a dry run is the better oracle:
-TorchTitan's fake process groups run one rank's real allocations on one GPU.
-Use the model to prune, and the dry run to decide.
 
 That brings us to the end of this section. We now have every config that fits
 in memory, each with the remat and offload setting its greedy path picked to

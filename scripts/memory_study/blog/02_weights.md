@@ -231,8 +231,8 @@ GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
 (discussed later).
 
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
-comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on its first
-stage. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
+comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on the rank
+that holds the most weights. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
 gradients alive for the whole step, for a total of 559 GB per GPU. Now look at
 the PP rows:
 

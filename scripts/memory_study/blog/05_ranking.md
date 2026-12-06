@@ -175,7 +175,7 @@ least 16 GPUs, with PP 1:
   CP 32) reached 233 tokens per second per GPU, against CP 32's 378.
 - **CP has a ceiling too.** Ulysses spreads MLA's 96 heads over the CP ranks,
   so TP x CP cannot pass 32 with Ulysses; gathering MLA's keys and values
-  instead ran out of memory at CP 128 ([[activations.2.2]]).
+  instead ran out of memory at CP 128.
 
 At 1M, the model's TP advantage from 64K is gone: each GPU holds 32K tokens
 either way, KDA's CP slowdown is already paid, and TP's communication around
@@ -198,7 +198,9 @@ repeated runs alike.
 So read the two winners with that in mind. At 8K, the leader is the layout
 those runs found fastest, PP 8 at `v = 2`, and the model is 7% optimistic for
 it. Our pick offloads 123 GB per GPU to the CPU, under the 172 GB host budget
-that the slow-starting offload runs exceeded ([[activations.2.1]]). At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
+([[setup.2]]); the 8K offload runs that pinned more than that (about 200 GB
+per GPU) started at a third of the speed and were still speeding up after 12
+updates. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
 groups (one rank's real allocations on one GPU) puts it about 10 GB over its
 budget with today's DistMoE build and CUDA graphs, so it needs more of its
 state on the host; the model still puts that variant at about 1,470 tokens per
