@@ -2538,6 +2538,14 @@ way):</p>
 
 <p>Interleaving shrinks the warmup and cooldown by <code>v</code>, and turns the hops from a
 cost every microbatch pays into one paid once.</p>
+<p><strong>One cost the ideal schedule misses.</strong> Real pipelines also lose time in every
+send and receive, beyond what the simulation predicts. We measured it on the
+cluster: in the trace of a 512-GB300 run (64K, PP 8, <code>v = 2</code>), the ranks spent
+2.8 s waiting on the pipeline against an ideal bubble of 2.3 s. That works out
+to about 3.9 ms per microbatch per chunk, and the model adds it to every PP
+step: 3.9 ms x <code>M</code> x <code>v</code>. So it grows with <code>v</code> while the bubble shrinks with
+it. At PP 8 with 64 microbatches, it is 0.25 s for plain 1F1B, 0.5 s at
+<code>v = 2</code> and 1.0 s at <code>v = 4</code>.</p>
 <h3 id="sec-latency-3-2">4.3.2 What a Hop Carries: Attention Residuals</h3>
 
 <p>In general, a hop carries the hidden state. Kimi K3 also has attention
@@ -2731,12 +2739,10 @@ But it is not free:</p>
 <ul>
 <li>The bubble shrinks with <code>v</code>, as <a href="#sec-latency-3-1">Section 4.3.1</a> predicts: about 3x at
   <code>v = 2</code> and 5x at <code>v = 4</code>.</li>
-<li><strong>Each chunk costs a fixed overhead</strong> (kernel launches and synchronization
-  per microbatch per chunk, measured on the cluster). It doubles with <code>v</code>, and
-  at <code>v = 4</code> it eats the smaller bubble: <code>v = 4</code> ends up 0.2 s behind <code>v = 2</code>,
-  within noise. That is what
-  512-GPU runs measured too: at 4K, <code>v = 4</code> ran as fast as <code>v = 2</code>, and at 64K
-  they were within 0.4%.</li>
+<li><strong>The per-chunk overhead grows with <code>v</code></strong> (<a href="#sec-latency-3-1">Section 4.3.1</a>). At <code>v = 4</code> it
+  eats the smaller bubble, so <code>v = 4</code> ends up 0.2 s behind <code>v = 2</code>, within
+  noise. Our 512-GPU runs agree: at 4K, <code>v = 4</code> ran as fast as <code>v = 2</code>, and at
+  64K the two were within 0.4%.</li>
 <li>The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.</li>
 <li>The cost is memory: interleaving holds more microbatches in flight
@@ -3078,7 +3084,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 10:04 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 10:07 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

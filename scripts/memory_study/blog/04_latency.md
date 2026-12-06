@@ -432,6 +432,15 @@ way):
 Interleaving shrinks the warmup and cooldown by `v`, and turns the hops from a
 cost every microbatch pays into one paid once.
 
+**One cost the ideal schedule misses.** Real pipelines also lose time in every
+send and receive, beyond what the simulation predicts. We measured it on the
+cluster: in the trace of a 512-GB300 run (64K, PP 8, `v = 2`), the ranks spent
+2.8 s waiting on the pipeline against an ideal bubble of 2.3 s. That works out
+to about 3.9 ms per microbatch per chunk, and the model adds it to every PP
+step: 3.9 ms x `M` x `v`. So it grows with `v` while the bubble shrinks with
+it. At PP 8 with 64 microbatches, it is 0.25 s for plain 1F1B, 0.5 s at
+`v = 2` and 1.0 s at `v = 4`.
+
 ### What a Hop Carries: Attention Residuals
 
 In general, a hop carries the hidden state. Kimi K3 also has attention

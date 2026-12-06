@@ -85,12 +85,10 @@ But it is not free:
 
 - The bubble shrinks with `v`, as [[latency.3.1]] predicts: about 3x at
   `v = 2` and 5x at `v = 4`.
-- **Each chunk costs a fixed overhead** (kernel launches and synchronization
-  per microbatch per chunk, measured on the cluster). It doubles with `v`, and
-  at `v = 4` it eats the smaller bubble: `v = 4` ends up 0.2 s behind `v = 2`,
-  within noise. That is what
-  512-GPU runs measured too: at 4K, `v = 4` ran as fast as `v = 2`, and at 64K
-  they were within 0.4%.
+- **The per-chunk overhead grows with `v`** ([[latency.3.1]]). At `v = 4` it
+  eats the smaller bubble, so `v = 4` ends up 0.2 s behind `v = 2`, within
+  noise. Our 512-GPU runs agree: at 4K, `v = 4` ran as fast as `v = 2`, and at
+  64K the two were within 0.4%.
 - The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.
 - The cost is memory: interleaving holds more microbatches in flight
