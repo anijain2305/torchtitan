@@ -152,36 +152,13 @@ ranking mostly agrees, with one twist at 64K:
   communication (about 1 s stays exposed or slows the compute), and CP pays
   instead with the slower KDA kernel.
 
-### At 1M Context, CP Does the Work
+So is TP the answer for long context? Not once the sequence has to be split
+anyway. Under PP at 64K, every config splits it over 8 or 16 GPUs, and giving
+part of that split to TP (CP 8 x TP 2) is slower than leaving it all to CP
+(CP 16). TP's degree is also capped by the heads and the NVL domain, so the
+longer the sequence, the more of the split falls to CP. Nugget time:
 
-So is TP the answer for long context? Let's push the context to 1M, the
-longest our full-scale runs reached, at the same 32M tokens per update. That
-is only 32 sequences for 512 GPUs, so every sequence has to be split over at
-least 16 GPUs, with PP 1:
-
-::: figure tp-cp-1m
-
-- **TP alone cannot get there.** TP 8 alone leaves 64 data-parallel ranks for
-  32 sequences, and it would need 695 GB per GPU anyway: the fixed part alone
-  (weights, working set, DistMoE's buffers) is 345 GB at TP 8, before the
-  layer inputs of a 128K-token slice. TP's degree is capped by the heads and
-  the NVL domain, so the sequence has to be split by CP.
-- **At an equal split, CP is ahead.** With TP x CP = 32, every layout holds
-  the same 32K tokens per GPU, and the model puts CP 32 ahead: by 0.7% over
-  TP 2 x CP 16, and by 3-4% over TP 4 and TP 8. Measured on 512 GB300s, CP 32
-  beat TP 2 x CP 16 by 1.6% (378 against 372 tokens per second per GPU).
-- **Higher TP adds blockers the model does not price.** At TP 4, MXFP8's
-  32 x 32 blocks no longer divide KDA's `beta` projection, so it stays bf16. A run in Megatron's layout (TP 4, PP 4,
-  CP 32) reached 233 tokens per second per GPU, against CP 32's 378.
-- **CP has a ceiling too.** Ulysses spreads MLA's 96 heads over the CP ranks,
-  so TP x CP cannot pass 32 with Ulysses; gathering MLA's keys and values
-  instead ran out of memory at CP 128.
-
-At 1M, the model's TP advantage from 64K is gone: each GPU holds 32K tokens
-either way, KDA's CP slowdown is already paid, and TP's communication around
-every dense layer is pure cost. Nugget time:
-
-> NUGGET: TP cannot carry a long sequence on its own: its degree is capped by the heads and the NVL domain, so past a few hundred thousand tokens CP has to do the splitting. Once CP does, extra TP buys nothing: at 1M, CP 32 beat TP 2 x CP 16 by 1.6% on 512 GB300s.
+> NUGGET: TP wins where FSDP's communication holds a config back, because it shrinks what FSDP moves. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.
 
 ## How Far to Trust the Ranking: Iterate on the Model
 
