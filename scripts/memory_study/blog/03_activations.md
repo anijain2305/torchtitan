@@ -269,10 +269,7 @@ of its activations stay on the GPU, go to CPU memory, or are recomputed:
 its slowest stage, and a policy per rank makes the ranks do different amounts
 of work: at PP 8 with `v = 2`, rank 1 adds 1.4 s per update in recompute and
 exposed copies, rank 7 only 0.3 s. The other ranks wait for rank 1, and the
-waiting shows up as a larger bubble. Here it costs about 0.4 s per update,
-around 1%, and the step model counts it, so the ranking in [[ranking]] pays
-for it. But it grows with the gap between the first and last ranks, and the
-greedy cannot close that gap on its own. There are ways to fix it; this post
+waiting shows up as a larger bubble. There are ways to fix it; this post
 is long enough already, so we only mention two:
 
 1. **V-shaped schedules** ([Qi et al., 2024](https://arxiv.org/abs/2405.15362)).
@@ -282,11 +279,13 @@ is long enough already, so we only mention two:
    peak. PyTorch's pipelining already has such schedules (ZBV, DualPipeV).
 2. **Moving activations between ranks.** The last ranks have memory to spare
    (at PP 4 with 1F1B, rank 3 fits with nothing recomputed), so the first
-   ranks could stash some of their activations there, as BPipe does. The
-   copies go over InfiniBand between stages, and the framework has to support
-   it.
+   ranks could stash some of their activations there. The copies go over
+   InfiniBand between stages, and the framework has to support it.
 
-There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.
+To be honest, I am a little disappointed that I could not go deeper into
+pipeline parallelism and these other schedules. There is a fascinating world
+of pipeline schedules out there, each with its own tradeoffs, and I hope to
+learn it someday.
 
 ## What Parallelism Configs Fit
 

@@ -1723,10 +1723,7 @@ of its activations stay on the GPU, go to CPU memory, or are recomputed:</p>
 its slowest stage, and a policy per rank makes the ranks do different amounts
 of work: at PP 8 with <code>v = 2</code>, rank 1 adds 1.4 s per update in recompute and
 exposed copies, rank 7 only 0.3 s. The other ranks wait for rank 1, and the
-waiting shows up as a larger bubble. Here it costs about 0.4 s per update,
-around 1%, and the step model counts it, so the ranking in <a href="#sec-ranking">Section 5</a> pays
-for it. But it grows with the gap between the first and last ranks, and the
-greedy cannot close that gap on its own. There are ways to fix it; this post
+waiting shows up as a larger bubble. There are ways to fix it; this post
 is long enough already, so we only mention two:</p>
 <ol>
 <li><strong>V-shaped schedules</strong> (<a href="https://arxiv.org/abs/2405.15362">Qi et al., 2024</a>).
@@ -1736,11 +1733,13 @@ is long enough already, so we only mention two:</p>
    peak. PyTorch's pipelining already has such schedules (ZBV, DualPipeV).</li>
 <li><strong>Moving activations between ranks.</strong> The last ranks have memory to spare
    (at PP 4 with 1F1B, rank 3 fits with nothing recomputed), so the first
-   ranks could stash some of their activations there, as BPipe does. The
-   copies go over InfiniBand between stages, and the framework has to support
-   it.</li>
+   ranks could stash some of their activations there. The copies go over
+   InfiniBand between stages, and the framework has to support it.</li>
 </ol>
-<p>There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.</p>
+<p>To be honest, I am a little disappointed that I could not go deeper into
+pipeline parallelism and these other schedules. There is a fascinating world
+of pipeline schedules out there, each with its own tradeoffs, and I hope to
+learn it someday.</p>
 <h2 id="sec-activations-3">3.3 What Parallelism Configs Fit</h2>
 
 <p>With all the pieces in place, here is the greedy's pick for every config, from
@@ -3083,7 +3082,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 09:50 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 09:53 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
