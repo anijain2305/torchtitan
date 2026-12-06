@@ -128,30 +128,15 @@ input always stays on the GPU, since every recompute starts from it. It could
 be offloaded too, but at long context CPU memory fills up quickly, so we
 leave it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
-fits. Three details matter:
+fits. It works within two budgets: offload can use the 172 GB of CPU memory
+per GPU from [[setup.2]], and we keep 10.7 GB of every GPU free as a margin.
 
-- **The peak is a moment.** With PP, a layer's activations count once for
-  every microbatch alive on its rank at the rank's worst moment, and that
-  count differs from layer to layer. So the same move frees different amounts
-  of memory on different layers; [[activations.2.3]] works through an example.
-  The greedy checks every moment of the schedule and takes the worst, rank by
-  rank.
-- **Offload has two budgets.** The copies must hide behind compute: the
-  offloader copies layer *i* out while layer *i + 1* runs forward, and back
-  while it runs backward. The bytes must also fit in CPU memory: the 172 GB
-  per GPU from [[setup.2]]. A
-  chunk's last layer is never offloaded, since its reload is needed right
-  away, with nothing to hide behind.
-- **A margin.** We keep 10.7 GB of every GPU free: the memory model's
-  largest error against measured peaks, which also leaves room for the
-  optimizer's scratch (below).
-
-When a move overshoots, the greedy buys back the moves whose undo saves the
-most time per byte, layer by layer, until the next one would not fit. Moves
-are a whole region of one layer, and under PP a region of an early layer is
-alive for several microbatches at the peak, so a single move can free a lot.
-Here is the third PP 16 rank at 8K, with remat only to keep the picture
-simple:
+The moves are coarse: each one is a whole region of one layer, so the last
+move can overshoot and free far more memory than needed. When that happens,
+the greedy undoes earlier moves, starting with the ones whose undo saves the
+most time per byte, layer by layer, until the next one would no longer fit.
+Here is what that looks like on the third PP 16 rank at 8K, with remat only
+to keep the picture simple:
 
 ::: figure greedy-buyback
 

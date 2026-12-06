@@ -1598,30 +1598,14 @@ input always stays on the GPU, since every recompute starts from it. It could
 be offloaded too, but at long context CPU memory fills up quickly, so we
 leave it out to keep the search small. The greedy algorithm takes the move
 that adds the least time per byte it frees, and repeats until the config
-fits. Three details matter:</p>
-<ul>
-<li><strong>The peak is a moment.</strong> With PP, a layer's activations count once for
-  every microbatch alive on its rank at the rank's worst moment, and that
-  count differs from layer to layer. So the same move frees different amounts
-  of memory on different layers; <a href="#sec-activations-2-3">Section 3.2.3</a> works through an example.
-  The greedy checks every moment of the schedule and takes the worst, rank by
-  rank.</li>
-<li><strong>Offload has two budgets.</strong> The copies must hide behind compute: the
-  offloader copies layer <em>i</em> out while layer <em>i + 1</em> runs forward, and back
-  while it runs backward. The bytes must also fit in CPU memory: the 172 GB
-  per GPU from <a href="#sec-setup-2">Section 1.2</a>. A
-  chunk's last layer is never offloaded, since its reload is needed right
-  away, with nothing to hide behind.</li>
-<li><strong>A margin.</strong> We keep 10.7 GB of every GPU free: the memory model's
-  largest error against measured peaks, which also leaves room for the
-  optimizer's scratch (below).</li>
-</ul>
-<p>When a move overshoots, the greedy buys back the moves whose undo saves the
-most time per byte, layer by layer, until the next one would not fit. Moves
-are a whole region of one layer, and under PP a region of an early layer is
-alive for several microbatches at the peak, so a single move can free a lot.
-Here is the third PP 16 rank at 8K, with remat only to keep the picture
-simple:</p>
+fits. It works within two budgets: offload can use the 172 GB of CPU memory
+per GPU from <a href="#sec-setup-2">Section 1.2</a>, and we keep 10.7 GB of every GPU free as a margin.</p>
+<p>The moves are coarse: each one is a whole region of one layer, so the last
+move can overshoot and free far more memory than needed. When that happens,
+the greedy undoes earlier moves, starting with the ones whose undo saves the
+most time per byte, layer by layer, until the next one would no longer fit.
+Here is what that looks like on the third PP 16 rank at 8K, with remat only
+to keep the picture simple:</p>
 <div class="figure"><svg viewBox="0 0 760 380" width="100%" role="img" aria-label="the greedy's path on one pipeline rank at 8K: the last freeing move overshoots the budget, buy-back undoes two smaller moves"><line x1="167.9" x2="167.9" y1="44" y2="300" stroke="#e1e0d9"/><text x="167.92942363512935" y="316" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">125 GB</text><line x1="320.5" x2="320.5" y1="44" y2="300" stroke="#e1e0d9"/><text x="320.47751492537867" y="316" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">150 GB</text><line x1="473.0" x2="473.0" y1="44" y2="300" stroke="#e1e0d9"/><text x="473.025606215628" y="316" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">175 GB</text><line x1="625.6" x2="625.6" y1="44" y2="300" stroke="#e1e0d9"/><text x="625.5736975058774" y="316" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">200 GB</text><line x1="70" x2="730" y1="271.0" y2="271.0" stroke="#e1e0d9"/><text x="62" y="274.99383913553766" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1.5 s</text><line x1="70" x2="730" y1="153.4" y2="153.4" stroke="#e1e0d9"/><text x="62" y="157.44792697070991" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.0 s</text><text x="400.0" y="336" font-size="11" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">memory for activations on this rank at its worst moment</text><text x="62" y="30" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">time added per update (recompute)</text><line x1="399.4" x2="399.4" y1="44" y2="300" stroke="#0b0b0b" stroke-width="1.5" stroke-dasharray="4 3"/><text x="404.3968453690281" y="292" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">budget: 163 GB</text><polyline fill="none" stroke="#898781" stroke-width="2" points="588.1,219.1 512.6,191.3 437.2,163.6 236.2,86.9"/><text x="618.0559607697016" y="241.09210609249487" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">from no remat (512 GB, 0 s):</text><text x="618.0559607697016" y="255.09210609249487" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8 earlier moves</text><g><title>freeing move 8: 1.72 s added, 194 GB for activations</title><circle cx="588.1" cy="219.1" r="3.5" fill="#898781"/></g><g><title>freeing move 9: 1.84 s added, 181 GB for activations</title><circle cx="512.6" cy="191.3" r="3.5" fill="#898781"/></g><g><title>freeing move 10: 1.96 s added, 169 GB for activations</title><circle cx="437.2" cy="163.6" r="3.5" fill="#898781"/></g><g><title>freeing move 11: 2.28 s added, 136 GB for activations</title><circle cx="236.2" cy="86.9" r="3.5" fill="#898781"/></g><text x="556.3333024969339" y="199.21289837370733" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">-12.4 GB, +0.12 s</text><text x="480.8879859513985" y="171.4544829361323" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">-12.4 GB, +0.12 s</text><text x="405.3968453690281" y="207.5752752173448" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">-32.9 GB, +0.33 s</text><polyline fill="none" stroke="#eb6834" stroke-width="2.6" points="236.2,86.9 311.6,114.7 387.1,142.5"/><g><title>buy-back move 1: 2.16 s added, 149 GB for activations</title><circle cx="311.6" cy="114.7" r="5" fill="#eb6834"/></g><text x="269.92541647679695" y="118.81487998767798" font-size="11" fill="#eb6834" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+12.4 GB, -0.12 s</text><g><title>buy-back move 2: 2.05 s added, 161 GB for activations</title><circle cx="387.1" cy="142.5" r="5" fill="#eb6834"/></g><text x="345.3707330223324" y="146.57329542525298" font-size="11" fill="#eb6834" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">+12.4 GB, -0.12 s</text><text x="228.2027582040292" y="78.9356722688905" font-size="11" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">overshoots by 26.7 GB</text><text x="405.3968453690281" y="112.45250314404052" font-size="11" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">final: 2.05 s, 2.02 GB under</text><line x1="70" x2="88" y1="362" y2="362" stroke="#898781" stroke-width="3"/><text x="94" y="366" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">freeing moves</text><line x1="200" x2="218" y1="362" y2="362" stroke="#eb6834" stroke-width="3"/><text x="224" y="366" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">buy-back moves: 2.28 s to 2.05 s (10% less)</text></svg></div>
 
 <p>The last freeing move recomputes a region worth 33 GB at the peak and lands
@@ -3110,7 +3094,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 09:01 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 09:05 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
