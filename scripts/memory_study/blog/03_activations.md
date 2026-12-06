@@ -231,12 +231,10 @@ roughly the same as without PP.
 ranks start more microbatches before their first backward, so more
 activations are alive at once.
 
-How many? We count them from PyTorch's own schedule order, with TorchTitan's
-default layer split. Here is each rank's memory at its worst moment at 8K: its
-weights from [[weights.2.4]], DistMoE's scratch, and the activations of every
-microbatch alive on it, with DistMoE recomputing and nothing else recomputed
-or offloaded. Switch the PP degree and the schedule, and hover over a rank for
-its numbers:
+Let's look at each rank's peak memory at 8K under the two schedules, before
+the greedy recomputes or offloads anything (DistMoE still recomputes its
+intermediates). Switch the PP degree and the schedule, and hover over a rank
+for its numbers:
 
 ::: figure pp-schedule-explorer
 
