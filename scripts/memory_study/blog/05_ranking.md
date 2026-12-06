@@ -79,7 +79,7 @@ But it is not free:
 
 | PP 8 at 8K | Step | Bubble | Hops | Per-chunk overhead |
 |---|---|---|---|---|
-| 1F1B (chain) | 35.7 s | 3.2 s | 0.5 s | 0.2 s |
+| 1F1B (chain) | 35.7 s | 3.2 s | 0.5 s | 0.25 s |
 | Interleaved, `v = 2` (cache) | 34.1 s | 1.1 s | 0.3 s | 0.5 s |
 | Interleaved, `v = 4` (cache) | 34.2 s | 0.6 s | 0.5 s | 1.0 s |
 
