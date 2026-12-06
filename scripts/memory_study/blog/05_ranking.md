@@ -84,11 +84,6 @@ bubble:
 
 - The bubble shrinks with `v`, as [[latency.3.1]] predicts: 3x at `v = 2` and
   6x at `v = 4`. That is why `v = 4` comes out 0.3 s ahead of `v = 2`.
-- **Our 512-GPU runs did not see that gain:** at 4K, `v = 4` ran as fast as
-  `v = 2`, at 64K the two were within 0.4%, and at 8K `v = 4` ran out of memory
-  where `v = 2` fit. Each extra chunk brings costs the model leaves out (its
-  own CUDA graphs and their memory, and its own sends and receives), so read
-  `v = 4`'s lead as optimistic.
 - The hops barely matter. With 100 GB/s NICs a hop is short, so even plain
   1F1B, which exposes its hops, loses little to them.
 - The cost is memory: interleaving holds more microbatches in flight
@@ -144,21 +139,26 @@ ranking mostly agrees, with one twist at 64K:
 | 64K, PP 4 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 47.5 s | 46.9 s | CP, by 0.6 s |
 
 - **Without PP, TP wins.** FSDP gathers every layer every microbatch, and TP
-  shrinks what it gathers, while CP only multiplies the microbatches. At 64K
-  there is a second reason: KDA runs 2x slower per token under CP, and TP 2
-  speeds it up 1.8x ([[latency.1.2]]). That is 2.7 s of the 3.6 s.
+  shrinks what it gathers, while CP only multiplies the microbatches. TP also
+  shards the dense weights, so each GPU has more memory left for activations
+  and recomputes less: at 64K, 6.2 s per update against CP 2's 7.0 s. And at
+  64K there is one more reason: KDA runs 2x slower per token under CP, while
+  TP 2 speeds it up 1.8x ([[latency.1.2]]).
 - **Under PP, they are within about a second.** ZeRO-1 moves the weights once
   per step, so TP's smaller weights save little. Async TP hides most of TP's
   communication (about 1 s stays exposed or slows the compute), and CP pays
   instead with the slower KDA kernel.
 
-So is TP the answer for long context? Not once the sequence has to be split
-anyway. Under PP at 64K, every config splits it over 8 or 16 GPUs, and giving
-part of that split to TP (CP 8 x TP 2) is slower than leaving it all to CP
-(CP 16). TP's degree is also capped by the heads and the NVL domain, so the
-longer the sequence, the more of the split falls to CP. Nugget time:
+This does not make TP the answer for long context, though. Once the sequence
+has to be split anyway, as under PP at 64K where every config splits it 8 or
+16 ways, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.
+TP communicates around every dense layer, and that traffic grows with the
+context (about 1 s per update here, exposed or slowing the compute), while CP
+communicates only around attention, and in KDA just a small recurrent state.
+TP's degree is also capped by the attention heads and the NVL domain, so the
+longer the sequence, the more of the split has to come from CP.
 
-> NUGGET: TP wins where FSDP's communication holds a config back, because it shrinks what FSDP moves. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.
+> NUGGET: TP wins where FSDP's communication holds a config back: it shrinks what FSDP moves, and the memory it frees means less remat. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better, because it communicates only around attention while TP communicates around every dense layer.
 
 ## How Far to Trust the Ranking: Iterate on the Model
 
