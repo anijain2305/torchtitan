@@ -238,17 +238,25 @@ for its numbers:
 
 ::: figure pp-schedule-explorer
 
-Under 1F1B, the first rank holds about one microbatch's worth of activations,
-as expected. Interleaving with `v = 2` raises that to 1.3 to 1.45x, and
-`v = 4` gives part of it back (1.1 to 1.2x), because smaller chunks release
-their microbatches sooner. Two things are easy to miss. The fullest rank is
-not always rank 0: at PP 8 and 16 under interleaving it is rank 1, since rank 0
-gives one slot of its first chunk to the embedding. And the gap between ranks
-is large. At PP 8 with 1F1B, rank 0 is 168 GB over one GB300 while the last
-three ranks fit with nothing recomputed; with `v = 2`, rank 1 is 313 GB over
-and rank 7 only 33 GB. The measured peaks of a PP 8 run at 8K show the same
-slope, from 261 GB on stage 0 to 177 GB on stage 7, which is why the greedy
-picks a policy per rank.
+Let's start with 1F1B at PP 4. Rank 0 holds the first stage, so its
+microbatches are the last to finish their backward and release their
+activations. At its peak it holds 4 microbatches of its quarter of the
+layers, about one microbatch's worth through the whole model, and it is 224 GB
+over one GB300. Rank 1 holds the second stage; its backward comes sooner, so
+it holds less, and so on down to rank 3, the only one that fits. A higher PP
+degree shrinks every rank's weights, but the first ranks still hold about one
+microbatch's worth of activations, so they still set the peak.
+
+Now switch to Interleaved 1F1B with `v = 2`. It shrinks the bubble, but it
+keeps more microbatches alive, and rank 0 jumps to 346 GB over. The first
+ranks still set the peak. (At PP 8 and 16 the fullest is rank 1: rank 0 gives
+one slot of its first chunk to the embedding.) With `v = 4`, rank 0 gets part
+of it back, 277 GB over: its chunks are smaller and spread across the model,
+so each releases its microbatches sooner.
+
+So every rank has a different activation footprint to fit, and, as we saw in
+[[weights.2.4]], a slightly different weight footprint too. That is why the
+greedy runs on each rank separately.
 
 **What this means for the greedy.** Recomputing a region costs the same time
 in every layer: it is redone once per microbatch, 64 times per update at PP 8.
