@@ -258,26 +258,11 @@ So every rank has a different activation footprint to fit, and, as we saw in
 [[weights.2.4]], a slightly different weight footprint too. That is why the
 greedy runs on each rank separately.
 
-The chunks within a rank differ too. Take rank 0 at PP 8 with `v = 2`: at
-its worst moment, 15 microbatches have gone through its first chunk (layers
-0-4) and are waiting for their backward, but only 8 have gone through its
-second (layers 47-52), which started later and finish sooner. Recomputing a
-region costs the same time in either chunk, but in layer 2 it frees 15
-copies and in layer 50 only 8, so the greedy recomputes the early chunk first.
-
 Here is what the greedy decides on every rank. For each chunk, the table
-shows how many microbatches are alive at the rank's worst moment and how the
-chunk's activations are split between kept on the GPU, offloaded and
-recomputed; for each rank, its peak before and after, and the time it adds:
+shows how many microbatches are alive at the rank's worst moment, and how much
+of its activations stay on the GPU, go to CPU memory, or are recomputed:
 
 ::: figure pp-greedy-explorer
-
-At PP 8 with `v = 2`, every rank starts far over the budget, from 663 GB on
-rank 1 to 351 GB on rank 7, and ends just under it. Rank 0 recomputes 59% of
-its first chunk's activations but 43% of its second, the 15-versus-8 effect
-above. Down the pipeline the counts fall, and so does the work: ranks 6 and 7
-keep their last chunk entirely, and offload less, from 123 GB of host memory
-per GPU on rank 1 to 37 GB on rank 7.
 
 **Different ranks, different work.** A policy per rank means each rank
 recomputes a different amount: rank 1 adds 1.4 s per update in recompute and
