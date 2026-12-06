@@ -264,20 +264,27 @@ of its activations stay on the GPU, go to CPU memory, or are recomputed:
 
 ::: figure pp-greedy-explorer
 
-**Different ranks, different work.** A policy per rank means each rank
-recomputes a different amount: rank 1 adds 1.4 s per update in recompute and
-exposed copies, rank 7 only 0.3 s. But a pipeline runs at the pace of its
-slowest rank: the others wait for it, and the waiting shows up as a larger
-bubble. The step model captures this, since every stage's time includes its
-own recompute, so the ranking in [[ranking]] pays for the imbalance. The
-greedy cannot remove it by itself: ranks share neither HBM nor host memory,
-so each rank minimizing its own time already gives the smallest time on the
-slowest rank, and the imbalance comes from the early ranks holding more
-microbatches. Here it costs about 0.4 s per update, around 1%. Schedules that
-even out the microbatches in flight, like V-shaped ones where rank 0 also
-runs the last chunk, are the natural fix; we did not model them.
 
-> CAVEAT: On 512 GB300s at 8K, `v = 4` ran out of memory where `v = 2` fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.
+**Stage imbalance.** There is a catch, though. A pipeline runs at the pace of
+its slowest stage, and a policy per rank makes the ranks do different amounts
+of work: at PP 8 with `v = 2`, rank 1 adds 1.4 s per update in recompute and
+exposed copies, rank 7 only 0.3 s. The other ranks wait for rank 1, and the
+waiting shows up as a larger bubble. Here it costs about 0.4 s per update,
+around 1%, and the step model counts it, so the ranking in [[ranking]] pays
+for it. But it grows with the gap between the first and last ranks, and the
+greedy cannot close that gap on its own. There are ways to fix it; this post
+is long enough already, so we only mention two:
+
+1. **V-shaped schedules** ([Qi et al., 2024](https://arxiv.org/abs/2405.15362)).
+   Like Interleaved 1F1B, each rank holds several chunks, but they are
+   assigned so that every rank holds about the same activations: rank 0 runs
+   both the first and the last chunk, so the first rank no longer sets the
+   peak. PyTorch's pipelining already has such schedules (ZBV, DualPipeV).
+2. **Moving activations between ranks.** The last ranks have memory to spare
+   (at PP 4 with 1F1B, rank 3 fits with nothing recomputed), so the first
+   ranks could stash some of their activations there, as BPipe does. The
+   copies go over InfiniBand between stages, and the framework has to support
+   it.
 
 There is a fascinating world of pipeline schedules out there, and I hope to learn it someday and extend this study to more of them. For now, this post is complex enough, so we stick with these two.
 
