@@ -147,7 +147,7 @@ and 13), and the rank ends 2 GB under the budget with 10% less recompute
 time. Notice also the order of the moves: layers 5-7, the rank's first chunk,
 go first, because more of their microbatches are alive at the peak, so the
 same region frees more there (65.8 GB for layer 5's core attention, 39.0 GB
-for layer 53's). Ordering moves by time per byte is still a heuristic, not an
+for layer 53's; [[activations.2.3]] explains why). Ordering moves by time per byte is still a heuristic, not an
 optimum, but buy-back removes its most obvious waste.
 
 A general insight that was new to me from this experiment: offloading is very
