@@ -140,10 +140,14 @@ to keep the picture simple:
 
 ::: figure greedy-buyback
 
-The last freeing move recomputes a region worth 33 GB at the peak and lands
-27 GB under the budget. Buy-back then undoes the two smaller moves before it,
-which fit back in, and the rank ends 2 GB under the budget with 10% less
-recompute time. Ordering moves by time per byte is still a heuristic, not an
+Move 11, recomputing layer 7's core attention, frees 33 GB and lands 27 GB
+under the budget. Buy-back then undoes the two smaller moves before it, 9 and
+10 (the feed-forward linears of layers 5 and 6, which fit back in as moves 12
+and 13), and the rank ends 2 GB under the budget with 10% less recompute
+time. Notice also the order of the moves: layers 5-7, the rank's first chunk,
+go first, because more of their microbatches are alive at the peak, so the
+same region frees more there (65.8 GB for layer 5's core attention, 39.0 GB
+for layer 53's). Ordering moves by time per byte is still a heuristic, not an
 optimum, but buy-back removes its most obvious waste.
 
 A general insight that was new to me from this experiment: offloading is very
