@@ -140,20 +140,19 @@ to keep the picture simple:
 
 ::: figure greedy-buyback
 
-Move 11, recomputing layer 7's core attention, frees 33 GB and lands 27 GB
-under the budget. Buy-back then undoes the two smaller moves before it, 9 and
-10 (the feed-forward linears of layers 5 and 6, which fit back in as moves 12
-and 13), and the rank ends 2 GB under the budget with 10% less recompute
-time. Notice also the order of the moves: layers 5-7, the rank's first chunk,
-go first, because more of their microbatches are alive at the peak, so the
-same region frees more there (65.8 GB for layer 5's core attention, 39.0 GB
-for layer 53's; [[activations.2.3]] explains why). Ordering moves by time per byte is still a heuristic, not an
-optimum, but buy-back removes its most obvious waste.
+Up to move 11, each move takes the region that frees the most memory per
+second of recompute. The rank starts at 512 GB of activations, and after 11
+moves it is down to 136 GB: under the 163 GB this config leaves for
+activations, but by 27 GB, more than it needed. So buy-back undoes two earlier
+moves, the feed-forward linears of layers 5 and 6, and the rank ends at 161 GB,
+2 GB under the budget, with 0.24 s less recompute.
 
-A general insight that was new to me from this experiment: offloading is very
-powerful. For FSDP + EP 64 at 8K, the greedy's pick adds 0.86 s per update
-with offload (107 GB in CPU memory), against 1.45 s with remat only. If you are
-not using the C2C link for anything else, it removes a good part of the memory
+The figure uses remat only to keep the picture simple. Allowing offload
+changes it a lot, and this was the insight that was new to me: the same rank
+then fits in 10 moves, adds 1.37 s per update instead of 2.05 s, and puts
+99 GB in CPU memory. FSDP + EP 64 at 8K shows the same: 0.86 s with offload
+(107 GB in CPU memory), against 1.45 s with remat only. If you are not using
+the C2C link for anything else, offloading removes a good part of the memory
 footprint for free.
 
 > NUGGET: Offloading is free as long as it hides behind compute and fits in CPU memory, and that free budget is best spent on the bytes most expensive to recompute.
