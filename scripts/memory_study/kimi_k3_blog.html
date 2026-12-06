@@ -1714,21 +1714,12 @@ so each releases its microbatches sooner.</p>
 <p>So every rank has a different activation footprint to fit, and, as we saw in
 <a href="#sec-weights-2-4">Section 2.2.4</a>, a slightly different weight footprint too. That is why the
 greedy runs on each rank separately.</p>
-<p><strong>What this means for the greedy.</strong> Recomputing a region costs the same time
-in every layer: it is redone once per microbatch, 64 times per update at PP 8.
-But the memory it frees depends on how many copies of that region are alive at
-the rank's worst moment. Take rank 0 at PP 8 with <code>v = 2</code>. At its worst
-moment, 15 microbatches have gone through its first chunk (layers 0-4) and
-are waiting for their backward, but only 8 have gone through its second chunk
-(layers 47-52), because those started later and their backward comes sooner.
-So recomputing a region of layer 2 frees 15 copies of it, and the same region
-of layer 50 frees only 8, for the same recompute time. Per byte freed, the
-early chunk is almost twice as cheap, and the greedy recomputes there first.
-Under 1F1B, every layer of a rank has the same count (8 on rank 0, down to 1 on
-rank 7), so the difference is only between ranks. The worst moment can also
-move: once the first chunk's regions are gone, the peak may shift to a moment
-where the second chunk holds more. That is why the greedy re-checks every
-moment after each move.</p>
+<p>The chunks within a rank differ too. Take rank 0 at PP 8 with <code>v = 2</code>: at
+its worst moment, 15 microbatches have gone through its first chunk (layers
+0-4) and are waiting for their backward, but only 8 have gone through its
+second (layers 47-52), which started later and finish sooner. Recomputing a
+region costs the same time in either chunk, but in layer 2 it frees 15
+copies and in layer 50 only 8, so the greedy recomputes the early chunk first.</p>
 <p>Here is what the greedy decides on every rank. For each chunk, the table
 shows how many microbatches are alive at the rank's worst moment and how the
 chunk's activations are split between kept on the GPU, offloaded and
