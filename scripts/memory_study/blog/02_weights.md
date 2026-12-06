@@ -248,18 +248,18 @@ Time for a nugget:
 
 > NUGGET: PP makes ZeRO-1 affordable. The persistent shards stay at 1/512, but everything ZeRO-1 keeps unsharded for the whole step, the compute weights and the gradients, shrinks to one stage's worth. That is how PP avoids FSDP's per-microbatch communication, and why TorchTitan's FSDP defaults to ZeRO-1 under PP.
 
-The table shows the rank with the most weights, but not every rank holds the
-same, and which layers a rank holds depends on the pipeline schedule. Of the
-many PP schedules, this study keeps two:
+The table above shows the rank with the most weights, but not every rank holds
+the same. Which layers land on which rank depends on the pipeline schedule. We
+look at two schedules; here is a short description, and [[latency.3.1]] shows
+them in more detail:
 
 - **1F1B.** Each rank holds one contiguous chunk of the layers. Ranks sit idle
-  while the pipeline fills at the start of a step and drains at the end: the
-  pipeline bubble.
+  while the pipeline fills at the start of a step and drains at the end; this
+  idle time is the pipeline bubble.
 - **Interleaved 1F1B.** To shrink the bubble, the model is cut into `v` times
   more, smaller chunks, assigned to the ranks round robin. With PP 8 and
   `v = 2`, rank 0 runs the embedding and layers 0-4, then layers 47-52; rank 1
-  runs layers 5-10 and 53-58, and so on. The bubble shrinks by about `v` (we
-  come back to this with the step time in [[ranking]]).
+  runs layers 5-10 and 53-58, and so on. The bubble shrinks by about `v`.
 
 Here is where each layer lands with TorchTitan's default split (the embedding
 takes one layer's slot on the first chunk, and the norm and LM head take two on
