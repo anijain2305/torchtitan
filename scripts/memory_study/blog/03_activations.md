@@ -117,7 +117,7 @@ every rank has its own budget. We search it greedily, one layer and one region
 at a time. Each layer's stash splits into four regions a policy can move:
 
 - **core attention**, the attention kernel's saved state (with Ulysses CP, its
-  all-to-all buffers too, [[activations.2.2]]);
+  all-to-all buffers too, which it stashes for backward);
 - **the attention projections**;
 - **the feed-forward linears** (shared experts, router, DistMoE's projections);
 - **DistMoE's saved inputs**, which can only be offloaded, since DistMoE
@@ -186,16 +186,6 @@ pass only its small recurrent state between ranks. So CP also cuts the
 activation memory by its degree, inputs included, but it leaves the weights
 untouched.
 
-Two details for the memory model. Ulysses stashes its all-to-all buffers for
-backward, and they are big: at 1M context they were 4.5x the attention
-kernel's own stash, so we count them with core attention. Its all-to-all also
-runs on NCCL, so it pays NCCL's buffers for every peer (see EP in [[weights.2.2]]): about
-13 GB of every GPU at CP 32. And Ulysses has a
-ceiling: it spreads MLA's heads over the CP ranks, so its degree cannot go past
-the head count. The alternative, gathering MLA's keys and values from every
-rank, materializes the whole context's keys and values on every GPU; at 1M
-context and CP 128 that ran out of memory.
-
 I admit this is a very short explanation of CP and TP. Here, the one takeaway
 is that both cut the activations by about their degree. For the details, read
 the [Ultra-Scale
@@ -207,8 +197,9 @@ faster. The answer: it depends.
 
 - **What favors TP.** If FSDP's communication holds your config back, and EP
   has made the dense weights a big part of what FSDP moves (the flip we saw in
-  [[weights.2.2]]), TP shrinks every all-gather and reduce-scatter to its shard, and the memory it
-  frees can buy back some remat.
+  [[weights.2.2]]), TP shrinks every all-gather and reduce-scatter to its
+  shard. It also gives memory back, and as we saw with the greedy, more room
+  for activations means less remat and a faster step.
 - **What it costs.** TP splits every GEMM, which runs less efficiently when
   split too far, and it communicates around every dense layer. CP communicates
   only around attention, and in the KDA layers just a small recurrent state.

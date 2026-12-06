@@ -1593,7 +1593,7 @@ every rank has its own budget. We search it greedily, one layer and one region
 at a time. Each layer's stash splits into four regions a policy can move:</p>
 <ul>
 <li><strong>core attention</strong>, the attention kernel's saved state (with Ulysses CP, its
-  all-to-all buffers too, <a href="#sec-activations-2-2">Section 3.2.2</a>);</li>
+  all-to-all buffers too, which it stashes for backward);</li>
 <li><strong>the attention projections</strong>;</li>
 <li><strong>the feed-forward linears</strong> (shared experts, router, DistMoE's projections);</li>
 <li><strong>DistMoE's saved inputs</strong>, which can only be offloaded, since DistMoE
@@ -1653,15 +1653,6 @@ ring of all-gathers for dense attention. We use Ulysses for MLA, and for KDA we
 pass only its small recurrent state between ranks. So CP also cuts the
 activation memory by its degree, inputs included, but it leaves the weights
 untouched.</p>
-<p>Two details for the memory model. Ulysses stashes its all-to-all buffers for
-backward, and they are big: at 1M context they were 4.5x the attention
-kernel's own stash, so we count them with core attention. Its all-to-all also
-runs on NCCL, so it pays NCCL's buffers for every peer (see EP in <a href="#sec-weights-2-2">Section 2.2.2</a>): about
-13 GB of every GPU at CP 32. And Ulysses has a
-ceiling: it spreads MLA's heads over the CP ranks, so its degree cannot go past
-the head count. The alternative, gathering MLA's keys and values from every
-rank, materializes the whole context's keys and values on every GPU; at 1M
-context and CP 128 that ran out of memory.</p>
 <p>I admit this is a very short explanation of CP and TP. Here, the one takeaway
 is that both cut the activations by about their degree. For the details, read
 the <a href="https://huggingface.co/spaces/nanotron/ultrascale-playbook">Ultra-Scale
@@ -1672,8 +1663,9 @@ faster. The answer: it depends.</p>
 <ul>
 <li><strong>What favors TP.</strong> If FSDP's communication holds your config back, and EP
   has made the dense weights a big part of what FSDP moves (the flip we saw in
-  <a href="#sec-weights-2-2">Section 2.2.2</a>), TP shrinks every all-gather and reduce-scatter to its shard, and the memory it
-  frees can buy back some remat.</li>
+  <a href="#sec-weights-2-2">Section 2.2.2</a>), TP shrinks every all-gather and reduce-scatter to its
+  shard. It also gives memory back, and as we saw with the greedy, more room
+  for activations means less remat and a faster step.</li>
 <li><strong>What it costs.</strong> TP splits every GEMM, which runs less efficiently when
   split too far, and it communicates around every dense layer. CP communicates
   only around attention, and in the KDA layers just a small recurrent state.</li>
@@ -3102,7 +3094,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 09:27 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 09:31 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
