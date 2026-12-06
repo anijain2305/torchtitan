@@ -168,8 +168,7 @@ def no_blocks() -> list[dict]:
     rk = LG._ranking()
     costs1 = KimiK3Costs(rk.fit.params, rk.cluster, dense_precision="mxfp8",
                          climb_traces=True, attn_res_block=1)  # fmt: skip
-    model1 = StepModel(costs1, rk.fit.params, rk.cluster,
-                       chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
+    model1 = StepModel(costs1, rk.fit.params, rk.cluster)  # as LG._ranking
     out = []
     for pp, v in NO_BLOCKS:
         mem = _mem("8K", pp, v, 1, 1, 1)

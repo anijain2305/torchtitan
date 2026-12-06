@@ -438,8 +438,9 @@ def _ranking():
         rk = KimiK3Ranking("gb300")
         rk.costs = KimiK3Costs(rk.fit.params, rk.cluster, dense_precision="mxfp8",
                                climb_traces=True)  # fmt: skip
-        rk.model = StepModel(rk.costs, rk.fit.params, rk.cluster,
-                             chunk_overhead_s=rk.cluster.pp_chunk_overhead_s)  # fmt: skip
+        # The post's ranking leaves out the measured per-chunk PP overhead
+        # (cluster pp_chunk_overhead_s): the ideal schedule only.
+        rk.model = StepModel(rk.costs, rk.fit.params, rk.cluster)
         _RK = rk
     return _RK
 
