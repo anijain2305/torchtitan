@@ -1209,23 +1209,26 @@ def pp_rank_parts(P: int, v: int = 1) -> list[dict]:
 
 
 def pp_rank_explorer() -> str:
-    """Interactive: each PP rank's layers (TorchTitan's default split, one
-    chunk per rank) and weight footprint against one GB300, one horizontal bar
-    per rank, for PP 4, 8 and 16 (buttons). The row label names the rank's
-    layers (E: embedding, H: final norm + LM head); the bar splits master
-    weights, gradients, optimizer state, compute weights and CUDA + NCCL, the
-    hatched rest is left for activations. Hover a row for its numbers and its
-    KDA / MLA layer counts. The page script switches the panels."""
+    """Interactive: each PP rank's layers (TorchTitan's default split) and
+    weight footprint against one GB300, one horizontal bar per rank, for PP 4,
+    8 and 16 under 1F1B (one chunk per rank) and Interleaved 1F1B (v = 2, 4
+    chunks per rank, round robin) (buttons; PP 16 has no v = 4). The row label
+    lists the rank's chunks (E: embedding, H: final norm + LM head); the bar
+    splits master weights, gradients, optimizer state, compute weights and
+    CUDA + NCCL, the hatched rest is left for activations. Hover a row for its
+    numbers and its KDA / MLA layer counts. The page script switches the
+    panels."""
     names = [("master", "Master weights", "#1f5fae"), ("grads", "Gradients", "#4b8fdf"),
              ("optim", "Optimizer state", "#9cc3ef"), ("comp", "Compute weights", "#eb6834"),
              ("nccl", "CUDA + NCCL", "#898781")]
+    combos = [(P, v) for P in (4, 8, 16) for v in (1, 2, 4) if (P, v) != (16, 4)]
     panels = []
-    for P in (4, 8, 16):
+    for P, v in combos:
         rows = []
-        for rk in pp_rank_parts(P):
+        chunks = pp_chunks(P, v)
+        for rk in pp_rank_parts(P, v):
             nums = [int(u) for u in rk["units"] if u not in ("E", "H")]
-            what = ("E + " if "E" in rk["units"] else "") + f"layers {nums[0]}-{nums[-1]}" \
-                + (" + H" if "H" in rk["units"] else "")
+            what = _chunk_label(chunks[rk["rank"]])
             mla = sum(i in MLA_LAYERS for i in nums)
             left = GPU_BYTES - rk["total"]
             segs = "".join(f'<span style="width: {100 * rk["parts"][k] / GPU_BYTES:.2f}%; background: {c}"></span>'
@@ -1234,19 +1237,22 @@ def pp_rank_explorer() -> str:
                    + (", layer 0 dense" if 0 in nums else "") + "). "
                    + ", ".join(f"{n} {_dec(rk['parts'][k])}" for k, n, _ in names)
                    + f". Weights {_dec(rk['total'])}, {_dec(left)} left for activations.")
-            rows.append(f'<div class="pr-row" title="{html.escape(tip)}"><span class="pr-lab"><b>Rank {rk["rank"]}</b> '
+            rows.append(f'<div class="pr-row ps-row" title="{html.escape(tip)}"><span class="pr-lab"><b>Rank {rk["rank"]}</b> '
                         f'{what}</span><span class="pr-bar">{segs}<span class="pr-left" '
                         f'style="width: {100 * left / GPU_BYTES:.2f}%"></span></span>'
                         f'<span class="pr-val">{_dec(left)} left</span></div>')
-        panels.append(f'<div class="pr-panel" data-pp="{P}"{"" if P == 8 else " hidden"}>{"".join(rows)}</div>')
-    btns = "".join(f'<button class="pr-btn{" on" if P == 8 else ""}" data-pp="{P}">PP {P}</button>'
-                   for P in (4, 8, 16))
+        panels.append(f'<div class="pr-panel" data-pp="{P}" data-v="{v}"{"" if (P, v) == (8, 1) else " hidden"}>'
+                      + "".join(rows) + "</div>")
+    btn = lambda key, val, lab, on: f'<button class="pr-btn{" on" if on else ""}" data-{key}="{val}">{lab}</button>'
+    pp_btns = "".join(btn("pp", P, f"PP {P}", P == 8) for P in (4, 8, 16))
+    v_btns = "".join(btn("v", v, lab, v == 1) for v, lab in ((1, "1F1B"), (2, "Interleaved, v = 2"),
+                                                               (4, "Interleaved, v = 4")))
     legend = ("".join(f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>'
                       for _, n, c in names)
               + '<span class="pr-leg"><span class="sw pr-left"></span>Left for activations</span>')
-    return (f'<div class="pr-explorer"><div class="pr-controls"><span>ZeRO-1 + PP, EP = the stage:</span>{btns}'
-            f'<span class="pr-note">E: embedding, H: final norm + LM head; bar width: {GPU_LABEL}</span></div>'
-            + "".join(panels) + f'<div class="pr-legend">{legend}</div></div>')
+    return (f'<div class="pr-explorer"><div class="pr-controls">{pp_btns}<span class="ps-sep"></span>{v_btns}</div>'
+            + "".join(panels) + f'<div class="pr-legend">{legend}<span class="pr-note">ZeRO-1 + PP, EP = the stage; '
+            f"E: embedding, H: final norm + LM head; bar width: {GPU_LABEL}</span></div></div>")
 
 
 def pp_schedule_explorer(ctx: str = "8K") -> str:
@@ -1299,6 +1305,61 @@ def pp_schedule_explorer(ctx: str = "8K") -> str:
             + f'<div class="pr-legend">{legend}<span class="pr-leg"><i class="ps-gpu-leg"></i>{GPU_LABEL}</span>'
             f'<span class="pr-note">{ctx}, our DistMoE setting, nothing else recomputed or offloaded; '
             "E: embedding, H: final norm + LM head</span></div></div>")
+
+
+def pp_greedy_explorer() -> str:
+    """Interactive: the greedy's decisions on every PP rank at 8K, for PP 4, 8
+    and 16 under 1F1B and Interleaved 1F1B (buttons; playbook pp_ranks). Per
+    rank: its peak with nothing recomputed or offloaded (DistMoE recomputing)
+    and after the greedy, against the budget; host memory per GPU; the seconds
+    per update it adds (recompute + exposed copies). Per chunk: its layers,
+    the microbatches alive at the rank's worst moment, and the split of its
+    activation bytes between kept on the GPU, offloaded and recomputed."""
+    d = _pb()
+    combos = {(r["pp"], r["v"]): r for r in d["pp_ranks"]}
+    head = ["Rank", "Layers", "In flight", "Activations: GPU / host / recompute", "Peak: before &rarr; after",
+            "Host per GPU", "Added per update"]
+    panels = []
+    for (P, v), lay in combos.items():
+        out = ['<table class="dtable fit-compact"><tr>' + "".join(f"<th>{x}</th>" for x in head) + "</tr>"]
+        worst = max(r["added"] for r in lay["ranks"])
+        for i, rk in enumerate(lay["ranks"]):
+            n = len(rk["chunks"])
+            for j, c in enumerate(rk["chunks"]):
+                lo, hi = c["layers"]
+                cells = []
+                if j == 0:
+                    rs = f' rowspan="{n}"' if n > 1 else ""
+                    cells.append(f"<td{rs}><b>{i}</b></td>")
+                segs = "".join(f'<span style="display: inline-block; height: 9px; width: {70 * c[w]:.1f}px; '
+                               f'background: {col};"></span>' for w, col in _SHARE_COLORS.items() if c[w])
+                txt = " / ".join(f"{c[w]:.0%}" for w in _SHARE_COLORS)
+                cells += [f'<td style="text-align: center;">{lo}-{hi}</td>', f"<td>{c['live']}</td>",
+                          f'<td style="white-space: nowrap;">{segs} <span class="muted" '
+                          f'style="font-size: 12px;">{txt}</span></td>']
+                if j == 0:
+                    style = ' style="font-weight: 600;"' if rk["added"] == worst else ""
+                    cells += [f"<td{rs}>{_dec(rk['before'])} &rarr; {_dec(rk['after'])}</td>",
+                              f"<td{rs}>{_dec(rk['host'])}</td>",
+                              f"<td{rs}{style}>{rk['added']:.2f} s</td>"]
+                out.append("<tr>" + "".join(cells) + "</tr>")
+        cap = (f"Budget per rank {_dec(lay['budget'])} (one GB300 less memory outside PyTorch and the "
+               f"{_dec(d['hbm_margin'])} margin); host budget {_dec(d['host_budget'])} per GPU. "
+               + (f"Step {lay['step']:.1f} s. " if lay["step"] else "Does not fit. ")
+               + "Bold: the rank that adds the most time.")
+        out.append(f"<caption>{cap}</caption></table>")
+        panels.append(f'<div class="pr-panel" data-pp="{P}" data-v="{v}"{"" if (P, v) == (8, 2) else " hidden"}>'
+                      + "".join(out) + "</div>")
+    btn = lambda key, val, lab, on: f'<button class="pr-btn{" on" if on else ""}" data-{key}="{val}">{lab}</button>'
+    pp_btns = "".join(btn("pp", P, f"PP {P}", P == 8) for P in (4, 8, 16))
+    v_btns = "".join(btn("v", v, lab, v == 2) for v, lab in ((1, "1F1B"), (2, "Interleaved, v = 2"),
+                                                               (4, "Interleaved, v = 4")))
+    return (f'<div class="pr-explorer"><div class="pr-controls">{pp_btns}<span class="ps-sep"></span>{v_btns}'
+            '<span class="pr-note">8K, the greedy per rank</span></div>' + "".join(panels)
+            + '<div class="pr-legend">' + "".join(
+                f'<span class="pr-leg"><span class="sw" style="background: {c}"></span>{n}</span>'
+                for n, c in zip(("Kept on the GPU", "Offloaded", "Recomputed"), _SHARE_COLORS.values()))
+            + "</div></div>")
 
 
 def pp_weight_table() -> str:
@@ -4318,6 +4379,7 @@ FIGURES.update({"memory-weights": memory_weights_bf16, "memory-by-kind": by_cont
                 "pp-weight-table": pp_weight_table,
                 "pp-rank-explorer": pp_rank_explorer,
                 "pp-schedule-explorer": pp_schedule_explorer,
+                "pp-greedy-explorer": pp_greedy_explorer,
                 "fit-configs": by_context(lambda c: fit_configs_pb("fsdp", c), "64K"),
                 "fit-configs-pp": by_context(lambda c: fit_configs_pb("pp", c), "64K"),
                 "fit-configs-interleaved": by_context(lambda c: fit_configs_table("interleaved", c)),

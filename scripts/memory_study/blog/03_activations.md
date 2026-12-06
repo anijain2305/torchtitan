@@ -242,27 +242,21 @@ As a reminder, we brought in PP because it makes ZeRO-1 affordable, which
 saves FSDP's per-microbatch communication. The question now is how it affects
 the activation footprint. It depends on the pipeline schedule.
 
-Of the many PP schedules, this study keeps two, 1F1B and Interleaved 1F1B, and
-for each we care about its bubble and its activation footprint.
+[[weights.2.4]] introduced the two schedules this study keeps, 1F1B and
+Interleaved 1F1B, and showed that interleaving barely changes a rank's
+weights. Their activations are another story.
 
 **1F1B.** Each stage holds 1/P of the layers, but up to P microbatches are
 alive on the first stage, so it holds about one whole sequence's activations,
-roughly the same as without PP. But 1F1B suffers from pipeline bubbles: ranks
-sit idle while the pipeline fills at the start of a step and drains at the end,
-and with uneven stages, even the steady state has bubbles.
+roughly the same as without PP.
 
-**Interleaved 1F1B.** To shrink 1F1B's bubble, Interleaved 1F1B cuts the
-model into `v` times more, smaller chunks and assigns them to the ranks round
-robin. With PP 8 and `v = 2`, rank 0 runs the embedding and layers 0-4, then
-layers 47-52; rank 1 runs layers 5-10 and 53-58, and so on. Each rank stores the same weights, just in `v`
-pieces, and the bubble shrinks by about `v` (we come back to this with the step
-time). The price is memory: to keep every rank busy, the first ranks start more
-microbatches before their first backward, so more activations are alive at
-once.
+**Interleaved 1F1B.** To keep every rank busy with `v` chunks each, the first
+ranks start more microbatches before their first backward, so more
+activations are alive at once.
 
 How many? We count them from PyTorch's own schedule order, with TorchTitan's
 default layer split. Here is each rank's memory at its worst moment at 8K: its
-weights from [[weights.2.2]], DistMoE's scratch, and the activations of every
+weights from [[weights.2.4]], DistMoE's scratch, and the activations of every
 microbatch alive on it, with DistMoE recomputing and nothing else recomputed
 or offloaded. Switch the PP degree and the schedule, and hover over a rank for
 its numbers:
@@ -297,17 +291,32 @@ move: once the first chunk's regions are gone, the peak may shift to a moment
 where the second chunk holds more. That is why the greedy re-checks every
 moment after each move.
 
+Here is what the greedy decides on every rank. For each chunk, the table
+shows how many microbatches are alive at the rank's worst moment and how the
+chunk's activations are split between kept on the GPU, offloaded and
+recomputed; for each rank, its peak before and after, and the time it adds:
+
+::: figure pp-greedy-explorer
+
+At PP 8 with `v = 2`, every rank starts far over the budget, from 663 GB on
+rank 1 to 351 GB on rank 7, and ends just under it. Rank 0 recomputes 59% of
+its first chunk's activations but 43% of its second, the 15-versus-8 effect
+above. Down the pipeline the counts fall, and so does the work: ranks 6 and 7
+keep their last chunk entirely, and offload less, from 123 GB of host memory
+per GPU on rank 1 to 37 GB on rank 7.
+
 **Different ranks, different work.** A policy per rank means each rank
-recomputes a different amount. In our PP 8, `v = 2` pick, rank 1 adds 1.4 s
-per update in recompute and exposed copies, rank 7 only 0.3 s. But a pipeline
-runs at the pace of its slowest rank: the others wait for it, and the waiting
-shows up as a larger bubble. The step model captures this, since every stage's
-time includes its own recompute, so the ranking in [[ranking]] pays for the
-imbalance. The greedy itself does not try to balance: it only minimizes each
-rank's own added time. A better plan would shift work instead of adding it,
-for example by giving the first ranks fewer layers (TorchTitan lets you set the
-split by hand), which lowers both their memory and their compute. We did not
-search over layer splits.
+recomputes a different amount: rank 1 adds 1.4 s per update in recompute and
+exposed copies, rank 7 only 0.3 s. But a pipeline runs at the pace of its
+slowest rank: the others wait for it, and the waiting shows up as a larger
+bubble. The step model captures this, since every stage's time includes its
+own recompute, so the ranking in [[ranking]] pays for the imbalance. The
+greedy cannot remove it by itself: ranks share neither HBM nor host memory,
+so each rank minimizing its own time already gives the smallest time on the
+slowest rank, and the imbalance comes from the early ranks holding more
+microbatches. Here it costs about 0.4 s per update, around 1%. Schedules that
+even out the microbatches in flight, like V-shaped ones where rank 0 also
+runs the last chunk, are the natural fix; we did not model them.
 
 > CAVEAT: On 512 GB300s at 8K, `v = 4` ran out of memory where `v = 2` fit, which this count does not predict. Each chunk brings its own CUDA graphs, and the most likely culprit is their memory pools, which the model leaves out.
 

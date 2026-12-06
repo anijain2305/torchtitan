@@ -249,16 +249,31 @@ Time for a nugget:
 > NUGGET: PP makes ZeRO-1 affordable. The persistent shards stay at 1/512, but everything ZeRO-1 keeps unsharded for the whole step, the compute weights and the gradients, shrinks to one stage's worth. That is how PP avoids FSDP's per-microbatch communication, and why TorchTitan's FSDP defaults to ZeRO-1 under PP.
 
 The table shows the rank with the most weights, but not every rank holds the
-same. Here is where each layer lands with TorchTitan's default split (the
-embedding takes one layer's slot on the first rank, and the norm and LM head
-take two on the last), and what each rank keeps. Hover over a rank for its
-numbers, and switch between PP degrees:
+same, and which layers a rank holds depends on the pipeline schedule. Of the
+many PP schedules, this study keeps two:
+
+- **1F1B.** Each rank holds one contiguous chunk of the layers. Ranks sit idle
+  while the pipeline fills at the start of a step and drains at the end: the
+  pipeline bubble.
+- **Interleaved 1F1B.** To shrink the bubble, the model is cut into `v` times
+  more, smaller chunks, assigned to the ranks round robin. With PP 8 and
+  `v = 2`, rank 0 runs the embedding and layers 0-4, then layers 47-52; rank 1
+  runs layers 5-10 and 53-58, and so on. The bubble shrinks by about `v` (we
+  come back to this with the step time in [[ranking]]).
+
+Here is where each layer lands with TorchTitan's default split (the embedding
+takes one layer's slot on the first chunk, and the norm and LM head take two on
+the last), and what each rank keeps. Hover over a rank for its numbers, and
+switch the PP degree and the schedule:
 
 ::: figure pp-rank-explorer
 
-So the ranks do not have the same room for activations: at PP 8, the last rank
-has about 12 GB more than the others, and at PP 16, about 24 GB. We will use
-that room in [[activations]].
+Interleaving moves layers around but barely changes the weights: each rank
+still holds about 1/P of the layers, just in `v` pieces, and at PP 8 no rank
+moves by more than about 3 GB. What it does change is the activations, as we will
+see in [[activations.2.3]]. And the ranks do not have the same room for
+activations: at PP 8, the last rank has about 12 GB more than the others, and
+at PP 16, about 24 GB.
 
 That wraps up the weights. We have a few candidates that fit in memory; next,
 [[activations]] fits the activations in the budget each one leaves.
