@@ -3,6 +3,12 @@
 This post is the result of many people teaching me the right way to approach a
 problem like this one. A big thank you to:
 
+- **Shuhua Yu**, for the [scaling study of Kimi K3 on 512
+  GB200s](https://shuhuayu.github.io/studies/kimi-k3.html) that came before
+  this one. Shuhua also did the hard job of actually running the pretraining
+  on 512 GPUs at many different context lengths, and fought through many
+  subtle issues that this roofline silently benefits from. Those runs also
+  exposed flaws in this roofline model. Great thanks to him!
 - **Tianyu Liu**, for spending three hours with me on the post and finding big
   holes in both my understanding and the post.
 - **Sanket Purandare**, for motivating the TorchTitan team to focus on
@@ -15,10 +21,5 @@ problem like this one. A big thank you to:
 - **Chien-Chin Huang**, for using this study to model the open-weight Muse
   Spark model, and for finding the opportunities for remat and offload that
   were missing from the recipe.
-- **Shuhua Yu**, for the [scaling study of Kimi K3 on 512
-  GB200s](https://shuhuayu.github.io/studies/kimi-k3.html) that came before
-  this one: some of the inspiration for this post came from it, it prompted me
-  to learn about rooflines, and its performance data helped validate the
-  approach.
 - **The entire TorchTitan team**, for listening to me ramble for an hour and a
   half, and for the invaluable input that improved this post.

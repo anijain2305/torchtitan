@@ -2941,6 +2941,12 @@ on 4 GPUs, so it only suits communicators off the critical path.</p></details>
 <p>This post is the result of many people teaching me the right way to approach a
 problem like this one. A big thank you to:</p>
 <ul>
+<li><strong>Shuhua Yu</strong>, for the <a href="https://shuhuayu.github.io/studies/kimi-k3.html">scaling study of Kimi K3 on 512
+  GB200s</a> that came before
+  this one. Shuhua also did the hard job of actually running the pretraining
+  on 512 GPUs at many different context lengths, and fought through many
+  subtle issues that this roofline silently benefits from. Those runs also
+  exposed flaws in this roofline model. Great thanks to him!</li>
 <li><strong>Tianyu Liu</strong>, for spending three hours with me on the post and finding big
   holes in both my understanding and the post.</li>
 <li><strong>Sanket Purandare</strong>, for motivating the TorchTitan team to focus on
@@ -2953,16 +2959,11 @@ problem like this one. A big thank you to:</p>
 <li><strong>Chien-Chin Huang</strong>, for using this study to model the open-weight Muse
   Spark model, and for finding the opportunities for remat and offload that
   were missing from the recipe.</li>
-<li><strong>Shuhua Yu</strong>, for the <a href="https://shuhuayu.github.io/studies/kimi-k3.html">scaling study of Kimi K3 on 512
-  GB200s</a> that came before
-  this one: some of the inspiration for this post came from it, it prompted me
-  to learn about rooflines, and its performance data helped validate the
-  approach.</li>
 <li><strong>The entire TorchTitan team</strong>, for listening to me ramble for an hour and a
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-07 10:11 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 10:13 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
