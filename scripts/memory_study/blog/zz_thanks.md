@@ -21,5 +21,5 @@ problem like this one. A big thank you to:
 - **Chien-Chin Huang**, for using this study to model the open-weight Muse
   Spark model, and for finding the opportunities for remat and offload that
   were missing from the recipe.
-- **The entire TorchTitan team**, for listening to me ramble for an hour and a
+- **The entire [TorchTitan team](https://x.com/pytorch_titan)**, for listening to me ramble for an hour and a
   half, and for the invaluable input that improved this post.
