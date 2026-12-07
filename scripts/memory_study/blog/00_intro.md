@@ -22,6 +22,10 @@ I am writing this with two goals in mind:
 performance modeling, so you may find inefficiencies. Your feedback is very
 welcome: please [open an issue](https://github.com/anijain2305/anijain2305.github.io/issues).*
 
+*An AI disclaimer: the figures and interactive visuals were generated with
+Claude Opus 5.5. All of the text was written by me first, and then polished
+with Claude.*
+
 Everyone knows the prerequisite reads for distributed training, the two
 classics: the [Ultra-Scale
 Playbook](https://huggingface.co/spaces/nanotron/ultrascale-playbook) and [How
