@@ -69,8 +69,8 @@ ZeRO comes in three stages, each sharding one more thing:
 
 - **ZeRO-1** shards the master weights and the optimizer state.
 - **ZeRO-2** also shards the gradients.
-- **ZeRO-3** also shards the *compute weights*, the copy the matmuls run on and
-  part of the *working set* (more on that below). This is what PyTorch's [FSDP](https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html) does by default, as
+- **ZeRO-3** also shards the *compute weights*, the unsharded weights the
+  matmuls run on, and part of the *working set* (more on that below). This is what PyTorch's [FSDP](https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html) does by default, as
   long as you are not using pipeline parallelism (under PP it uses ZeRO-1, as we will see later). So I
   use "ZeRO-3" and "FSDP" interchangeably.
 
@@ -95,7 +95,7 @@ one byte per parameter. Keep an eye on the working set; it matters a lot in a pe
 model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.
 
 Note that communication costs memory of its own. Each NCCL communicator
-allocates buffers for its ring and tree algorithms; on our cluster we measured
+allocates buffers for its ring and tree algorithms. On our cluster we measured
 1.07 GB per communicator. A config uses several (FSDP, EP, CP, PP, the
 optimizer's groups), 8 in our experiments. With CUDA's own context, we round
 this overhead up to 10 GB per GPU (the table's CUDA + NCCL column), to stay a
@@ -119,12 +119,11 @@ weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
 get very close, 387 GB, but that is still over the 297 GB of one GPU.
 
 Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
-would the ZeRO-3 row look like? The persistent state halves, sure. But what
-about the working set? Does it budge? No. Each GPU still holds two
-whole layers in flight, however many GPUs share the shards. Time for our first
-nugget:
+would the ZeRO-3 row look like? The persistent state halves. But what about
+the working set? Does it change? No. Each GPU still holds two whole layers in
+flight, however many GPUs share the shards. This brings us to our first nugget:
 
-> NUGGET: FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.
+> NUGGET: FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than one GPU holds.
 
 So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
@@ -141,23 +140,24 @@ take part in EP. They stay FSDP-sharded over all 512 GPUs.
 
 So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU **gathers** for a
-layer, its working set: only its group's 14 experts, instead of all 896. The
-working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-total down to 95.3 GB per GPU, well under one GPU.
+layer, its working set. Instead of all 896 experts, each GPU now gathers only
+its group's 14. The working set shrinks 27x, from 302 GB to just 11.0 GB,
+bringing the total down to 95.3 GB per GPU, well under one GPU.
 
 ::: figure zero-ep-table
 
 EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
-On NCCL they would cost memory too: NCCL keeps buffers for every peer of an
-all-to-all, about 26 GB per GPU at EP 64. DistMoE writes straight into its
-peers' symmetric memory and avoids them ([[methodology.3]] has the measurements).
+On NCCL they would cost memory too. NCCL keeps buffers for every peer of an
+all-to-all, and we measured about 26 GB per GPU at EP 64. DistMoE writes
+straight into its peers' symmetric memory and avoids them ([[methodology.3]] has the measurements).
+
+So with FSDP and EP together, each GPU's share of the weights finally fits.
 
 **Wait, why pair EP with FSDP and not with TP?** My colleague Tianyu asked me
-this question at this point in my walkthrough. If you are
-stumped like I was, look at how EP changes the makeup of the working set.
-Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
+this question, and I did not have a good answer. To answer it, let's look at
+how EP changes the makeup of the working set. Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
 1/64 of them, while the dense layers stay the same, so their share grows to 58%:
 
 ::: figure working-set-flip
@@ -175,49 +175,51 @@ and explore TP.
 
 **How does TP sharding work?** EP was carved out of the FSDP axis. TP instead
 gets an axis of its own, because it splits the model in a different way.
-Conceptually, though, its weight sharding is much like EP's: TP first splits
+Conceptually, though, its weight sharding is similar to EP's: TP first splits
 the dense weights, and each TP shard is then FSDP-sharded over the FSDP axis.
 With TP 2, the mesh is 256 (FSDP) x 2 (TP), and a TP-sharded parameter is still
 split 2 x 256 = 512 ways, so the persistent state per GPU does not move.
 
 The interesting question is how TP works inside the MoE layers. TorchTitan has
-no expert TP. Instead, **the TP ranks become EP ranks**: EP is carved out of the
+no expert TP. Instead, the TP ranks become EP ranks. EP is carved out of the
 FSDP and TP axes together. With EP 64 and TP 2, each group of 14 experts is
-still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts; it only
+still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts. It only
 shrinks the dense part.
 
-
-**What TP buys.** For memory under FSDP + EP, not much: the dense part of the
+**What TP buys.** For memory under FSDP + EP, not much. The dense part of the
 working set is already small. TP has more to go after under ZeRO-1, which we
 discarded earlier. So let's bring ZeRO-1 back and pair it with EP instead of
 FSDP. With EP 64, the experts' gradients drop to 170 GB while the dense ones
 stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.
+But is TP really feasible here?
 
 ::: figure ep-tp-table
 
-- **EP 64: too little room.** The boxed parts are what TP cannot touch (CUDA
-  and NCCL's buffers included). They add up to 272 GB, leaving 25 GB of the
-  GPU's 297 GB, and even at TP 8 the dense part needs 61 GB.
-- **EP 128: too slow.** The part TP cannot touch drops to 166 GB, which leaves
-  plenty of room. But an EP group of 128 spans two NVL domains, so half of
-  DistMoE's traffic would cross InfiniBand ([[latency.2.1]]). TorchTitan also
-  cannot run ZeRO-1 without PP today.
+- **EP 64: too little room.** The boxed parts are what TP cannot touch. They
+  add up to 272 GB, leaving only 25 GB for the dense part and the activations.
+  Even at TP 8, the dense part alone needs 61 GB.
+- **EP 128: too slow.** Here, the part TP cannot touch drops to 166 GB, which
+  leaves plenty of room. But an EP group of 128 spans two NVL domains, so half
+  of DistMoE's traffic would cross InfiniBand ([[latency.2.1]]).
 
-So we skip ranking these configs. Does that make TP useless? No. In this model
-TP does not pay off for the weights: under ZeRO-1 there is no room for it, and
-FSDP is what shrinks the weight footprint. But TP also splits each sequence,
-which shrinks the activation footprint. Once FSDP has made the weights small,
+So we drop these ZeRO-1 + EP + TP configs from here on. This subsection is
+just a thought exercise to show where TP can shrink the weights: the dense
+part, once EP has shrunk the experts.
+
+Does that make TP useless? No. In this model, TP does not pay off for the
+weights, but it also splits each sequence, which shrinks the activation
+footprint. Once FSDP has made the weights small,
 that is where TP earns its place, as we will see in [[activations.2.2]].
 
 ### Shrinking the weights with PP
 
 Before we turn to activations, let's look at pipeline parallelism (PP). PP is
-known to be complex, because the training system is no longer SPMD: you have to
+known to be complex, because the training system is no longer SPMD. We have to
 send data between pipeline stages, balance the stages, pick a pipeline schedule,
 and more. So why take on all that complexity when an FSDP config already fits in
 memory? The reason is FSDP's communication. FSDP gathers and reduce-scatters
 every layer for every microbatch. If there is not enough compute to hide it,
-that communication is exposed; and even when it is hidden, it slows down the
+that communication is exposed. And even when it is hidden, it slows down the
 compute it overlaps with (as we will measure later). If that is the case in your
 pretraining run, PP becomes an attractive option.
 
@@ -225,8 +227,7 @@ pretraining run, PP becomes an attractive option.
 of GPUs, within which it is SPMD. With PP 8, for example, each stage holds 12 of
 the 93 layers on 64 GPUs. Everything we have seen so far then happens *inside* a
 stage: ZeRO-1 shards the stage's master weights and optimizer state over its
-GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
-(discussed later).
+GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP.
 
 The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from [[weights.2.3]] with ZeRO-1 + PP on the rank
@@ -273,7 +274,7 @@ see in [[activations.2.3]]. And the ranks do not have the same room for
 activations: at PP 8, the last rank has about 12 GB more than the others, and
 at PP 16, about 24 GB.
 
-That wraps up the weights. We have a few candidates that fit in memory; next,
+That wraps up the weights. We have a few candidates that fit in memory. Next,
 [[activations]] fits the activations in the budget each one leaves.
 
 

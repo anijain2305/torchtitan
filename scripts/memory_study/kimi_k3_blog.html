@@ -1161,8 +1161,8 @@ persistent state across those 512 copies is <a href="https://arxiv.org/abs/1910.
 <ul>
 <li><strong>ZeRO-1</strong> shards the master weights and the optimizer state.</li>
 <li><strong>ZeRO-2</strong> also shards the gradients.</li>
-<li><strong>ZeRO-3</strong> also shards the <em>compute weights</em>, the copy the matmuls run on and
-  part of the <em>working set</em> (more on that below). This is what PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP</a> does by default, as
+<li><strong>ZeRO-3</strong> also shards the <em>compute weights</em>, the unsharded weights the
+  matmuls run on, and part of the <em>working set</em> (more on that below). This is what PyTorch's <a href="https://docs.pytorch.org/tutorials/intermediate/FSDP_tutorial.html">FSDP</a> does by default, as
   long as you are not using pipeline parallelism (under PP it uses ZeRO-1, as we will see later). So I
   use "ZeRO-3" and "FSDP" interchangeably.</li>
 </ul>
@@ -1183,7 +1183,7 @@ weights take 1 byte per parameter, which is why it is close to 2.79 TB, about
 one byte per parameter. Keep an eye on the working set; it matters a lot in a performance
 model. Overall, ZeRO-1 takes us from 33.4 TB per GPU to 14.0 TB.</p>
 <p>Note that communication costs memory of its own. Each NCCL communicator
-allocates buffers for its ring and tree algorithms; on our cluster we measured
+allocates buffers for its ring and tree algorithms. On our cluster we measured
 1.07 GB per communicator. A config uses several (FSDP, EP, CP, PP, the
 optimizer's groups), 8 in our experiments. With CUDA's own context, we round
 this overhead up to 10 GB per GPU (the table's CUDA + NCCL column), to stay a
@@ -1202,11 +1202,10 @@ weights while the current layer computes, so it holds two layers' worth of
 weights. In MXFP8 that is 60.5 GB, about a quarter of the fp32 gradients. We
 get very close, 387 GB, but that is still over the 297 GB of one GPU.</p>
 <p>Now for something interesting. Suppose we had 1,024 GPUs instead of 512. What
-would the ZeRO-3 row look like? The persistent state halves, sure. But what
-about the working set? Does it budge? No. Each GPU still holds two
-whole layers in flight, however many GPUs share the shards. Time for our first
-nugget:</p>
-<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than a GPU holds, before counting a single activation.</p></div>
+would the ZeRO-3 row look like? The persistent state halves. But what about
+the working set? Does it change? No. Each GPU still holds two whole layers in
+flight, however many GPUs share the shards. This brings us to our first nugget:</p>
+<div class="rule" id="insight-weights-1"><div class="rule-label">Nugget</div><p>FSDP's working set sets a floor that more GPUs cannot lower. With infinitely many GPUs the persistent state per GPU goes to zero, but Kimi K3 would still need 302 GB per GPU for the two layers in flight (242 GB of gradients plus 60.5 GB of compute weights), more than one GPU holds.</p></div>
 
 <p>So FSDP is not enough. We need to shrink the working set itself. Almost all of
 it is experts, and I like to think the people who first scaled MoE models hit
@@ -1220,21 +1219,21 @@ FSDP-sharded over the remaining 512 / 64 = 8 GPUs. The dense layers do not
 take part in EP. They stay FSDP-sharded over all 512 GPUs.</p>
 <p>So for the persistent state, nothing changes compared to FSDP (ZeRO-3): each
 GPU still holds a 1/512 shard. What changes is what each GPU <strong>gathers</strong> for a
-layer, its working set: only its group's 14 experts, instead of all 896. The
-working set shrinks dramatically, from 302 GB to just 11.0 GB, bringing the
-total down to 95.3 GB per GPU, well under one GPU.</p>
+layer, its working set. Instead of all 896 experts, each GPU now gathers only
+its group's 14. The working set shrinks 27x, from 302 GB to just 11.0 GB,
+bringing the total down to 95.3 GB per GPU, well under one GPU.</p>
 <div class="figure"><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th colspan="2" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Outside PyTorch</th><th rowspan="2" style="border-left: 2px solid #898781;">Total</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights (MXFP8)</th><th style="text-align: center !important;">Gradients (fp32)</th><th style="border-left: 2px solid #898781;text-align: center !important;">CUDA + NCCL</th></tr><tr style="opacity: 0.4;"><td>No sharding</td><td style="border-left: 2px solid #898781;">11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td style="border-left: 2px solid #898781;">-</td><td>-</td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>33.4 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-1</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>11.1 TB<span class="sub">unsharded</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>-</td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>14.0 TB</b></td></tr><tr style="opacity: 0.4;"><td>ZeRO-2</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;">2.79 TB<span class="sub">whole model</span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;"><b>3.11 TB</b></td></tr><tr><td>ZeRO-3 / FSDP</td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">60.5 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td>242 GB<span class="sub">2 layers, <b>896 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>387 GB</b></td></tr><tr style="box-shadow: inset 4px 0 0 #2a78d6;"><td><b>FSDP + EP 64</b><span class="sub" style="color: #2a78d6; font-weight: 600;">new: expert parallelism</span></td><td style="border-left: 2px solid #898781;">24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td>24.8 GB<span class="sub">1/512</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);">2.21 GB<span class="sub"><b>27x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="background: rgba(0, 131, 0, 0.12);">8.77 GB<span class="sub"><b>28x smaller</b>, 2 layers, <b>14 experts</b></span></td><td style="border-left: 2px solid #898781;">10.0 GB<span class="sub">8 communicators</span></td><td style="border-left: 2px solid #898781;background: rgba(0, 131, 0, 0.12);"><b>95.3 GB</b></td></tr></table></div>
 
 <p>EP's cost is its all-to-alls, which sit on the critical path. They can be so
 expensive that serious training runs use custom kernels like DistMoE
 (introduced later) to overlap them with the routed experts' own compute.
-On NCCL they would cost memory too: NCCL keeps buffers for every peer of an
-all-to-all, about 26 GB per GPU at EP 64. DistMoE writes straight into its
-peers' symmetric memory and avoids them (<a href="#sec-methodology-3">Appendix A.3</a> has the measurements).</p>
+On NCCL they would cost memory too. NCCL keeps buffers for every peer of an
+all-to-all, and we measured about 26 GB per GPU at EP 64. DistMoE writes
+straight into its peers' symmetric memory and avoids them (<a href="#sec-methodology-3">Appendix A.3</a> has the measurements).</p>
+<p>So with FSDP and EP together, each GPU's share of the weights finally fits.</p>
 <p><strong>Wait, why pair EP with FSDP and not with TP?</strong> My colleague Tianyu asked me
-this question at this point in my walkthrough. If you are
-stumped like I was, look at how EP changes the makeup of the working set.
-Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
+this question, and I did not have a good answer. To answer it, let's look at
+how EP changes the makeup of the working set. Without EP, the routed experts are 98% of it. With EP, each GPU gathers only
 1/64 of them, while the dense layers stay the same, so their share grows to 58%:</p>
 <div class="figure"><svg viewBox="0 0 760 320" width="100%" role="img" aria-label="working set per GPU: routed experts vs dense layers, FSDP 512 without and with EP 64, log2 axis"><line x1="70" x2="590" y1="270.0" y2="270.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="274.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2 GB</text><line x1="70" x2="590" y1="240.0" y2="240.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="244.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4 GB</text><line x1="70" x2="590" y1="210.0" y2="210.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="214.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8 GB</text><line x1="70" x2="590" y1="180.0" y2="180.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="184.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16 GB</text><line x1="70" x2="590" y1="150.0" y2="150.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="154.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">32 GB</text><line x1="70" x2="590" y1="120.0" y2="120.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="124.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64 GB</text><line x1="70" x2="590" y1="90.0" y2="90.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="94.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">128 GB</text><line x1="70" x2="590" y1="60.0" y2="60.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="64.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">256 GB</text><line x1="70" x2="590" y1="30.0" y2="30.0" stroke="#e1e0d9" stroke-width="1"/><text x="62" y="34.0" font-size="11" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">512 GB</text><text x="62" y="16" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">working set per GPU, log2 axis</text><line x1="330" x2="330" y1="30" y2="270" stroke="#e1e0d9" stroke-width="1.4"/><text x="330" y="296" font-size="12" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">FSDP 512</text><line x1="560" x2="560" y1="30" y2="270" stroke="#e1e0d9" stroke-width="1.4"/><text x="560" y="296" font-size="12" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">FSDP 512 + EP 64</text><circle cx="542.4" cy="220.0" r="13" fill="none" stroke="#52514e" stroke-width="1" stroke-dasharray="2 2"/><text x="542.4457366910617" y="199.97712582905243" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">the flip</text><g><title>Routed experts: 296 GB -> 4.63 GB</title><line x1="330" x2="560" y1="53.7" y2="233.7" stroke="#2a78d6" stroke-width="2.5"/><circle cx="330" cy="53.7" r="5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/><circle cx="560" cy="233.7" r="5" fill="#2a78d6" stroke="#fcfcfb" stroke-width="2"/></g><text x="318" y="57.715244940395365" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Routed experts 296 GB (98%)</text><text x="572" y="243.7152449403954" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.63 GB (42%)</text><g><title>Dense layers: 6.35 GB -> 6.35 GB</title><line x1="330" x2="560" y1="220.0" y2="220.0" stroke="#eb6834" stroke-width="2.5"/><circle cx="330" cy="220.0" r="5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/><circle cx="560" cy="220.0" r="5" fill="#eb6834" stroke="#fcfcfb" stroke-width="2"/></g><text x="318" y="223.97712582905243" font-size="12" fill="#0b0b0b" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">Dense layers 6.35 GB (2%)</text><text x="572" y="219.97712582905243" font-size="12" fill="#0b0b0b" text-anchor="start" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">6.35 GB (58%)</text><text x="572" y="255.7152449403954" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">64x smaller</text><text x="572" y="201.97712582905243" font-size="11" fill="#898781" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">unchanged</text></svg></div>
 
@@ -1249,53 +1248,54 @@ and explore TP.</p>
 
 <p><strong>How does TP sharding work?</strong> EP was carved out of the FSDP axis. TP instead
 gets an axis of its own, because it splits the model in a different way.
-Conceptually, though, its weight sharding is much like EP's: TP first splits
+Conceptually, though, its weight sharding is similar to EP's: TP first splits
 the dense weights, and each TP shard is then FSDP-sharded over the FSDP axis.
 With TP 2, the mesh is 256 (FSDP) x 2 (TP), and a TP-sharded parameter is still
 split 2 x 256 = 512 ways, so the persistent state per GPU does not move.</p>
 <p>The interesting question is how TP works inside the MoE layers. TorchTitan has
-no expert TP. Instead, <strong>the TP ranks become EP ranks</strong>: EP is carved out of the
+no expert TP. Instead, the TP ranks become EP ranks. EP is carved out of the
 FSDP and TP axes together. With EP 64 and TP 2, each group of 14 experts is
-still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts; it only
+still FSDP-sharded over 8 GPUs. So TP changes nothing for the experts. It only
 shrinks the dense part.</p>
-<p><strong>What TP buys.</strong> For memory under FSDP + EP, not much: the dense part of the
+<p><strong>What TP buys.</strong> For memory under FSDP + EP, not much. The dense part of the
 working set is already small. TP has more to go after under ZeRO-1, which we
 discarded earlier. So let's bring ZeRO-1 back and pair it with EP instead of
 FSDP. With EP 64, the experts' gradients drop to 170 GB while the dense ones
-stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.</p>
+stay at 227 GB, so the dense part is now the larger one, and TP's to shrink.
+But is TP really feasible here?</p>
 <div class="figure"><div class="tpfix-wrap"><svg class="tpfix-lines" aria-hidden="true"></svg><table class="dtable"><tr><th rowspan="2">Per GPU</th><th colspan="3" style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Persistent state</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Working set</th><th style="border-left: 2px solid #898781;background: rgba(137, 135, 129, 0.10);text-align: center !important;">Outside PyTorch</th><th rowspan="2" style="border-left: 2px solid #898781;">Total</th><th rowspan="2" style="border-left: 2px solid #898781;">Left for activations</th></tr><tr><th style="border-left: 2px solid #898781;text-align: center !important;">Master weights</th><th style="text-align: center !important;">Gradients</th><th style="text-align: center !important;">Optimizer state</th><th style="border-left: 2px solid #898781;text-align: center !important;">Compute weights</th><th style="border-left: 2px solid #898781;text-align: center !important;">CUDA + NCCL</th></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 64</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td>397 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep64">experts 170 GB (1/64)</span></span></td><td><span class="tpfix" data-g="ep64">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">102 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep64">experts 42.6 GB (1/64)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep64">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>559 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 262 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep64">TP cannot shrink: <b>272 GB</b>, leaving 24.7 GB: too little room: even TP 8 needs 61.3 GB</span></td><td colspan="2"></td></tr><tr><td colspan="8" style="background: rgba(137, 135, 129, 0.10); font-weight: 600;">ZeRO-1 + EP 128</td></tr><tr><td>no TP</td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td>312 GB<span class="sub">dense 227 GB (whole)<br><span class="tpfix" data-g="ep128">experts 85.1 GB (1/128)</span></span></td><td><span class="tpfix" data-g="ep128">24.8 GB<span class="sub">1/512</span></span></td><td style="border-left: 2px solid #898781;">81.1 GB<span class="sub">dense 59.8 GB (whole)<br><span class="tpfix" data-g="ep128">experts 21.3 GB (1/128)</span></span></td><td style="border-left: 2px solid #898781;"><span class="tpfix" data-g="ep128">10.0 GB</span></td><td style="border-left: 2px solid #898781;"><b>453 GB</b></td><td style="border-left: 2px solid #898781;background: rgba(227, 73, 72, 0.15);">over by 156 GB</td></tr><tr class="tpfix-row"><td></td><td colspan="5" style="text-align: center;"><span class="tpfix-sum" data-g="ep128">TP cannot shrink: <b>166 GB</b>, leaving 131 GB: room for TP, but EP 128 spans two NVL domains: too slow</span></td><td colspan="2"></td></tr></table></div></div>
 
 <ul>
-<li><strong>EP 64: too little room.</strong> The boxed parts are what TP cannot touch (CUDA
-  and NCCL's buffers included). They add up to 272 GB, leaving 25 GB of the
-  GPU's 297 GB, and even at TP 8 the dense part needs 61 GB.</li>
-<li><strong>EP 128: too slow.</strong> The part TP cannot touch drops to 166 GB, which leaves
-  plenty of room. But an EP group of 128 spans two NVL domains, so half of
-  DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>). TorchTitan also
-  cannot run ZeRO-1 without PP today.</li>
+<li><strong>EP 64: too little room.</strong> The boxed parts are what TP cannot touch. They
+  add up to 272 GB, leaving only 25 GB for the dense part and the activations.
+  Even at TP 8, the dense part alone needs 61 GB.</li>
+<li><strong>EP 128: too slow.</strong> Here, the part TP cannot touch drops to 166 GB, which
+  leaves plenty of room. But an EP group of 128 spans two NVL domains, so half
+  of DistMoE's traffic would cross InfiniBand (<a href="#sec-latency-2-1">Section 4.2.1</a>).</li>
 </ul>
-<p>So we skip ranking these configs. Does that make TP useless? No. In this model
-TP does not pay off for the weights: under ZeRO-1 there is no room for it, and
-FSDP is what shrinks the weight footprint. But TP also splits each sequence,
-which shrinks the activation footprint. Once FSDP has made the weights small,
+<p>So we drop these ZeRO-1 + EP + TP configs from here on. This subsection is
+just a thought exercise to show where TP can shrink the weights: the dense
+part, once EP has shrunk the experts.</p>
+<p>Does that make TP useless? No. In this model, TP does not pay off for the
+weights, but it also splits each sequence, which shrinks the activation
+footprint. Once FSDP has made the weights small,
 that is where TP earns its place, as we will see in <a href="#sec-activations-2-2">Section 3.2.2</a>.</p>
 <h3 id="sec-weights-2-4">2.2.4 Shrinking the Weights with PP</h3>
 
 <p>Before we turn to activations, let's look at pipeline parallelism (PP). PP is
-known to be complex, because the training system is no longer SPMD: you have to
+known to be complex, because the training system is no longer SPMD. We have to
 send data between pipeline stages, balance the stages, pick a pipeline schedule,
 and more. So why take on all that complexity when an FSDP config already fits in
 memory? The reason is FSDP's communication. FSDP gathers and reduce-scatters
 every layer for every microbatch. If there is not enough compute to hide it,
-that communication is exposed; and even when it is hidden, it slows down the
+that communication is exposed. And even when it is hidden, it slows down the
 compute it overlaps with (as we will measure later). If that is the case in your
 pretraining run, PP becomes an attractive option.</p>
 <p><strong>How PP shards.</strong> PP splits the layers into stages, and each stage owns a group
 of GPUs, within which it is SPMD. With PP 8, for example, each stage holds 12 of
 the 93 layers on 64 GPUs. Everything we have seen so far then happens <em>inside</em> a
 stage: ZeRO-1 shards the stage's master weights and optimizer state over its
-GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP
-(discussed later).</p>
+GPUs, EP spreads the stage's experts over them, and the same goes for TP and CP.</p>
 <p>The interesting part is that PP makes ZeRO-1 affordable. Let's see how, by
 comparing ZeRO-1 + EP 64 from <a href="#sec-weights-2-3">Section 2.2.3</a> with ZeRO-1 + PP on the rank
 that holds the most weights. ZeRO-1 + EP 64 keeps 102 GB of compute weights and 397 GB of unsharded
@@ -1338,7 +1338,7 @@ moves by more than about 3 GB. What it does change is the activations, as we wil
 see in <a href="#sec-activations-2-3">Section 3.2.3</a>. And the ranks do not have the same room for
 activations: at PP 8, the last rank has about 12 GB more than the others, and
 at PP 16, about 24 GB.</p>
-<p>That wraps up the weights. We have a few candidates that fit in memory; next,
+<p>That wraps up the weights. We have a few candidates that fit in memory. Next,
 <a href="#sec-activations">Section 3</a> fits the activations in the budget each one leaves.</p>
 <hr class="section-sep">
 <h1 id="sec-activations">3. Fitting the Activations</h1><div class="sec-meta">13 min read &middot; <a href="#toc">&#8593; Contents</a></div>
@@ -3045,7 +3045,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 17:55 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-06 23:37 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
