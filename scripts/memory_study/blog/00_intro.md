@@ -47,14 +47,14 @@ For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
 expert parallelism.
 
-I also want to give a loud shout-out to Shuhua Yu, who did the hard job of
+I also want to give a loud shout-out to [Shuhua Yu](https://x.com/shuhuayu_), who did the hard job of
 actually pretraining Kimi K3 on 512 GB300s and babysitting many different
 parallelism configs. Along the way, he found and fixed many subtle issues that
 this post and its performance model silently benefit from. I also used the
 results of his runs to validate and refine parts of the performance model. A
 huge thanks for his work.
 
-Another shout-out goes to Edward Yang's excellent [walkthrough of
+Another shout-out goes to [Edward Yang](https://x.com/ezyang)'s excellent [walkthrough of
 DeepSeek-V3](https://deepseek-v3.ezyang.com/index.html) and its roofline. It was
 a large part of what inspired this study. Go read it if you have not already!
 
