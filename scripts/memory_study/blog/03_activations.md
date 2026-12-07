@@ -41,7 +41,7 @@ Besides the intermediates, DistMoE keeps four more things:
 - **Its inputs**, because that is what DistMoE recomputes from. These are
   ordinary saved tensors (DistMoE stashes them with `save_for_backward`), so
   they can be offloaded like any other activation. The activation buffer and
-  the scratch below are preallocated, so they cannot.
+  the scratch below are preallocated, so they cannot be offloaded.
 - **Its output.** DistMoE manages its own recompute, so when the rest of a
   layer is rematerialized in backward (full remat, next section), DistMoE is
   not run again. The ops after it need its output to carry on the recompute,
@@ -61,14 +61,14 @@ Let's look at the total activations at the two ends of the dial:
   stashes, nothing is recomputed. 683 GB.
 - **All recompute** (the smallest buffer, today's default): every MoE layer
   recomputes, our counterpart to full remat for the routed experts, at the cost
-  of a slightly longer backward. 368 GB.
+  of a longer backward. 368 GB.
 
 ::: figure activations-distmoe
 
 Even stashing everything, DistMoE stashes less than PyTorch's 746 GB, scratch
 included; recomputing everything, the intermediates are gone entirely. The
-buffer size in between is a knob one can tune. We did not: we keep every MoE
-layer recomputing, and [[activations.2.1]] explains why.
+buffer size in between is a knob one can tune. We keep every MoE layer
+recomputing, though, and [[activations.2.1]] explains why.
 
 > NOTE: The meta point here is that a performance model must account for the implementation details of the components that dominate it. DistMoE changes both the memory footprint and the latency of the MoE layers, the most expensive and most dynamic part of the model. Leave it out early on, and your roofline can be way off.
 
@@ -116,11 +116,11 @@ This is a large search space: every layer has its own choices, and with PP
 every rank has its own budget. We search it greedily, one layer and one region
 at a time. Each layer's stash splits into four regions a policy can move:
 
-- **core attention**, the attention kernel's saved state (with Ulysses CP, its
-  all-to-all buffers too, which it stashes for backward);
-- **the attention projections**;
-- **the feed-forward linears** (shared experts, router, DistMoE's projections);
-- **DistMoE's saved inputs**, which can only be offloaded, since DistMoE
+- Core attention: the attention kernel's saved state (with Ulysses CP, its
+  all-to-all buffers too, which it stashes for backward).
+- The attention projections.
+- The feed-forward linears: shared experts, router, and DistMoE's projections.
+- DistMoE's saved inputs, which can only be offloaded, since DistMoE
   recomputes from them.
 
 Each region can stay on the GPU, go to CPU memory, or be recomputed. A layer's
@@ -131,12 +131,15 @@ that adds the least time per byte it frees, and repeats until the config
 fits. It works within two budgets: offload can use the 172 GB of CPU memory
 per GPU from [[setup.2]], and we keep 10.7 GB of every GPU free as a margin.
 
-The moves are coarse: each one is a whole region of one layer, so the last
-move can overshoot and free far more memory than needed. When that happens,
-the greedy undoes earlier moves, starting with the ones whose undo saves the
-most time per byte, layer by layer, until the next one would no longer fit.
-Here is what that looks like on the third rank of PP 16 with `v = 2` at 8K, with remat only
-to keep the picture simple:
+*I did not spend much time tuning this greedy algorithm, so there is likely
+room to improve it.*
+
+The greedy's moves are coarse. Each one is a whole region of one layer, so the
+last move can overshoot and free far more memory than needed. When that
+happens, the greedy undoes earlier moves, starting with the ones whose undo
+saves the most time per byte, layer by layer, until the next one would no
+longer fit. Here is what that looks like on the third rank of PP 16 with
+`v = 2` at 8K, with remat only to keep the picture simple:
 
 ::: figure greedy-buyback
 
@@ -166,7 +169,8 @@ At 64K, nothing fits. After the weights and everything else, this config
 leaves just 39 GB for activations, and the activations start at about 3 TB.
 The greedy recomputes and offloads all it can, until CPU memory is full, and
 gets them down to 143 GB, still almost four times the space. Most of what
-remains, 141 GB, is the layer inputs that every recompute starts from. Is there
+remains, 141 GB, is the layer inputs that every recompute starts from, and
+with CPU memory already full, they cannot be offloaded either. Is there
 another lever? Yes: context and tensor parallelism.
 
 ### Shrinking activations with Context and Tensor Parallelism
