@@ -122,25 +122,22 @@ bottlenecks.
 ## How Far to Trust the Ranking: Iterate on the Model
 
 We have now worked out, from first principles, which configs to run and why.
-But in the end it is a performance model, and it can guess wrong. As a check,
-it replays 30 runs of Kimi K3 on 512 GB300s, from 4K to 1M context, each with
-its own layout, batch and remat or offload setting. Its step times are 23%
-optimistic to 7% pessimistic, 7% optimistic in the median. Within a context,
-it orders the runs exactly at 8K and 16K and nearly at 1M. At 64K it does not:
-three runs measured within 0.4% of each other, and the model spreads them by
-4%, in reverse order. Gaps under about 5% are noise, for the model and for
-repeated runs alike.
+But in the end it is a performance model, and it can guess wrong. To check it, I replayed Shuhua's 30 runs of
+Kimi K3 on 512 GB300s, from 4K to 1M context, each with its own parallelism
+config. The model's step times
+are 23% optimistic to 7% pessimistic, 7% optimistic in the median. Within a
+context, it orders the runs exactly at 8K and 16K and nearly at 1M. At 64K it
+does not: three runs measured within 0.4% of each other, and the model spreads
+them by 4%, in a different order. Gaps under about 5% are noise, for the model
+and for repeated runs alike.
 
 So read the two winners with that in mind. At 8K, the model's leader, PP 8 at
 `v = 4`, is only 0.3 s ahead of `v = 2`, well within that noise, and the runs
 found `v = 2` fastest (and `v = 4` out of memory at 8K), so `v = 2` is the one
-to run. Its pick offloads 123 GB per GPU to the CPU, under the 172 GB host budget
-([[setup.2]]); the 8K offload runs that pinned more than that (about 200 GB
-per GPU) started at a third of the speed and were still speeding up after 12
-updates. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
+to run. At 64K, FSDP 256 with TP 2 was never run. A dry run with fake process
 groups (one rank's real allocations on one GPU) puts it about 10 GB over its
 budget with today's DistMoE build and CUDA graphs, so it needs more of its
-state on the host; the model still puts that variant at about 1,470 tokens per
+state on the host. The model still puts that variant at about 1,470 tokens per
 second per GPU, ahead of the rest.
 
 Before committing to a hero run, take the top five configs, run them
