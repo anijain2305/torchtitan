@@ -2773,20 +2773,22 @@ right trade-offs.</p>
 
 <p>If you have reached this section, I hope this was helpful. I learnt a lot by
 working from first principles. The TorchTitan team is now planning to formalize
-this playbook in the repo, so that we can run this kind of study for every new model and
-give reasonable parallelism configs early.</p>
+this playbook in the repo, so that we can run this kind of study for every new
+model and give reasonable parallelism configs early.</p>
 <p>The goals of this post are mixed: personal learning (those nuggets), and a
-playbook that uses a performance model to find fast parallelism configs. But I think the main
-takeaway is simple: build a performance model like this yourself, once. The
+playbook that uses a performance model to find fast parallelism configs. But I
+think the main takeaway is simple: build a performance model like this yourself, once. The
 playbook carries over, but the model you have to build for your own setup. If I
 convince one of you to do that, I will call this post a success.</p>
-<p>This is also my first attempt at building such a performance model, so I am sure
+<p>This is also my first attempt at building such a performance model, so I am
+sure
 a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
 let me know.</p>
-<p>And do read up on the <a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake PG</a>.
-It is the central piece of this playbook, and it lets you do a lot on
-a single GPU instead of waiting for a cluster.</p>
+<p>Finally, you can read this post as one long advertisement for the
+<a href="https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging">fake PG</a>.
+It is the central piece of this playbook, and it lets you do a lot on a single
+GPU instead of waiting for a cluster.</p>
 <hr class="section-sep">
 <details class="appendix"><summary><h1 id="sec-methodology">Appendix A: Methodology</h1></summary><div class="sec-meta">6 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -2960,7 +2962,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-07 10:09 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 10:11 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
