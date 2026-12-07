@@ -455,7 +455,13 @@ my learning, so that I can now reason about parallelism with more confidence.
 For example, working from first principles, it became evident that FSDP alone
 cannot fit Kimi K3 even with infinitely many GPUs, and that led me straight to
 expert parallelism.</p>
-<p>I also want to give a shout-out to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
+<p>I also want to give a loud shout-out to Shuhua Yu, who did the hard job of
+actually pretraining Kimi K3 on 512 GB300s and babysitting many different
+parallelism configs. Along the way, he found and fixed many subtle issues that
+this post and its performance model silently benefit from. I also used the
+results of his runs to validate and refine parts of the performance model. A
+huge thanks for his work.</p>
+<p>Another shout-out goes to Edward Yang's excellent <a href="https://deepseek-v3.ezyang.com/index.html">walkthrough of
 DeepSeek-V3</a> and its roofline. It was
 a large part of what inspired this study. Go read it if you have not already!</p>
 <h2>The Playbook in Four Steps</h2>
@@ -485,7 +491,7 @@ configs.</p>
 <li><strong>Rank the configs</strong> by their predicted step time (<a href="#sec-ranking">Section 5</a>).</li>
 </ol>
 <p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-5">Section 5.5</a>).
-This started as a paper study. Since then, my colleague Shuhua ran 30 configs of Kimi
+This started as a paper study. Since then, Shuhua has run 30 configs of Kimi
 K3 on 512 GB300s, from 4K to 1M context, and we use those runs throughout to
 check the model: its memory fit, its step times, and its rankings
 (<a href="#sec-ranking-5">Section 5.5</a>).</p>
@@ -2963,7 +2969,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-07 10:13 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 11:10 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
