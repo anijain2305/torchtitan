@@ -177,11 +177,9 @@ them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.
 
-*Note that the PP 8 column is derived: it scales the per-layer times measured
-at the same shapes.*
-
-This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
-communication, so let's bring that in.
+This wraps up the compute model: measure the kernels with the fake PG, and
+check the memory-bound ones against a roofline. It leaves out communication,
+so let's bring that in.
 
 ## Communication Latency Model
 
@@ -278,9 +276,9 @@ measured it over a range of sizes and read it at each collective's size.
 recurrent state passed between ranks. We take the bytes each moves over the
 measured NVLink bandwidth at that size.
 
-**PP** sends each hop from one GPU to one GPU, through one NIC: 90% of its line
-rate in our measurements, at any number of NVL domains. [[latency.3]] covers
-what a hop carries.
+**PP** sends each hop from one GPU to one GPU, through one NIC, and we
+measured it at 90% of the NIC's line rate. [[latency.3]] covers what a hop
+carries.
 
 **EP** needs a little more work, because of how DistMoE works. DistMoE overlaps
 compute and communication at a fine grain inside a persistent kernel: it moves
@@ -312,12 +310,8 @@ At 8K with FSDP 512 + EP 64:
   dispatch's bytes (the combine stays bf16): about 3.4 s.
 
 An EP group larger than an NVL domain sends part of its dispatch and combine
-over InfiniBand, where it gets slow. An EP group of 128 GPUs spans two NVL
-domains, so half of each GPU's rows cross InfiniBand: tens of seconds per step at 8K.
-This is not a ring, so the earlier nugget does not apply: each GPU's rows to
-the other domain leave through its own NIC only, and InfiniBand is the
-bottleneck. So PP 4, whose stages have 128 GPUs, keeps EP at 64, inside one
-NVL domain.
+over InfiniBand, where it gets slow. So at PP 4, whose stages have 128 GPUs,
+we keep EP at 64.
 
 That covers how we estimate each collective's time on its own.
 
@@ -379,7 +373,7 @@ linears (`AsyncTensorParallelTransform`), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
 run in sequence with attention.
 
-> NUGGET: Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.
+> NUGGET: Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x in our measurements.
 
 ## Pipelines: Hops and Schedules
 
@@ -461,14 +455,15 @@ each parallelism has a different window to hide in:
 
 | Parallelism | Communication | Link | Hides behind |
 |---|---|---|---|
-| FSDP | all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward) | NVLink within a PP stage; without PP it spans both NVLink and InfiniBand | the neighbouring layer's compute (one layer ahead) |
-| EP | token dispatch and combine, per MoE layer and pass | NVLink (EP 64 fits in one NVL domain) | nothing separate: DistMoE moves the tokens inside its own kernels ([[latency.2.1]]) |
-| TP | all-gather before column-parallel linears, reduce-scatter after row-parallel ones | NVLink | with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it |
-| CP | MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks | NVLink | nothing today: attention waits for its all-to-all, and the next op for the one after it |
-| PP | activations and the AttnRes block stack between stages | InfiniBand (stages sit in different NVL domains) | nothing: on the critical path |
+| FSDP | all-gather of each layer's weights (forward, backward), reduce-scatter of its gradients (backward) | NVLink within a PP stage; NVLink and InfiniBand without PP | the adjacent layer's compute (one layer ahead) |
+| EP | token dispatch and combine, per MoE layer | NVLink (EP 64 fits in one NVL domain) | the routed experts, inside DistMoE's kernels ([[latency.2.1]]) |
+| TP | all-gather before the sharded linears, reduce-scatter after | NVLink | their GEMMs (async TP), except the gather before the attention projections |
+| CP | MLA: Ulysses all-to-alls; KDA: recurrent state | NVLink | nothing: attention waits for them |
+| PP | hidden state and AttnRes blocks between stages | InfiniBand | other chunks' work when interleaved; exposed under 1F1B ([[latency.3]]) |
 
 Our step model uses this table to work out how much of each collective is
-exposed, and the overlap penalties of [[latency.2.2]]. Then:
+exposed, and charges the overlap penalties of [[latency.2.2]] on the rest.
+Then:
 
 - **Without PP** (FSDP 512 + EP 64), the step is one microbatch's time through
   all 93 layers, times the number of microbatches.

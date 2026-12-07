@@ -492,7 +492,7 @@ check the model: its memory fit, its step times, and its rankings
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">19 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -2093,7 +2093,7 @@ moe[MLA] gpu:20 host:3"><td>CP 8 x TP 2, v = 2<span class="sub">DP 4 &middot; CP
 in memory, each with the remat and offload setting its greedy path picked to
 trade memory for speed. The <a href="#sec-ranking">Section 5</a> puts them in order.</p>
 <hr class="section-sep">
-<h1 id="sec-latency">4. The Latency Model</h1><div class="sec-meta">19 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-latency">4. The Latency Model</h1><div class="sec-meta">18 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>Memory told us which parallelism configs fit. Now we build the second half of
 the performance model (step 3 of the playbook): a latency model that estimates
@@ -2287,10 +2287,9 @@ each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.</p>
-<p><em>Note that the PP 8 column is derived: it scales the per-layer times measured
-at the same shapes.</em></p>
-<p>This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
-communication, so let's bring that in.</p>
+<p>This wraps up the compute model: measure the kernels with the fake PG, and
+check the memory-bound ones against a roofline. It leaves out communication,
+so let's bring that in.</p>
 <h2 id="sec-latency-2">4.2 Communication Latency Model</h2>
 
 <p>We model communication in two parts: how long each collective takes on its
@@ -2387,9 +2386,9 @@ measured it over a range of sizes and read it at each collective's size.</p>
 <p><strong>CP</strong>'s collectives also stay inside an NVL domain: MLA's all-to-alls and KDA's
 recurrent state passed between ranks. We take the bytes each moves over the
 measured NVLink bandwidth at that size.</p>
-<p><strong>PP</strong> sends each hop from one GPU to one GPU, through one NIC: 90% of its line
-rate in our measurements, at any number of NVL domains. <a href="#sec-latency-3">Section 4.3</a> covers
-what a hop carries.</p>
+<p><strong>PP</strong> sends each hop from one GPU to one GPU, through one NIC, and we
+measured it at 90% of the NIC's line rate. <a href="#sec-latency-3">Section 4.3</a> covers what a hop
+carries.</p>
 <p><strong>EP</strong> needs a little more work, because of how DistMoE works. DistMoE overlaps
 compute and communication at a fine grain inside a persistent kernel: it moves
 tokens with loads and stores into the other GPUs' memory, not with an NCCL
@@ -2420,12 +2419,8 @@ EP's dispatch and combine in three steps:</p>
   dispatch's bytes (the combine stays bf16): about 3.4 s.</li>
 </ul>
 <p>An EP group larger than an NVL domain sends part of its dispatch and combine
-over InfiniBand, where it gets slow. An EP group of 128 GPUs spans two NVL
-domains, so half of each GPU's rows cross InfiniBand: tens of seconds per step at 8K.
-This is not a ring, so the earlier nugget does not apply: each GPU's rows to
-the other domain leave through its own NIC only, and InfiniBand is the
-bottleneck. So PP 4, whose stages have 128 GPUs, keeps EP at 64, inside one
-NVL domain.</p>
+over InfiniBand, where it gets slow. So at PP 4, whose stages have 128 GPUs,
+we keep EP at 64.</p>
 <p>That covers how we estimate each collective's time on its own.</p>
 <h3 id="sec-latency-2-2">4.2.2 Overlap Is Not Free</h3>
 
@@ -2487,7 +2482,7 @@ down about 1.1x (memory-bound work barely at all; we charge 1.1x on all of it):<
 linears (<code>AsyncTensorParallelTransform</code>), which overlap three of TP's four
 collectives per layer with their GEMMs, and CP exposed, since Ulysses' all-to-alls
 run in sequence with attention.</p>
-<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x.</p></div>
+<div class="rule" id="insight-latency-3"><div class="rule-label">Nugget</div><p>Hiding a collective is not free. While it overlaps compute, both run slower: the compute by up to 1.3x, the collective by 1.4-2.2x in our measurements.</p></div>
 
 <h2 id="sec-latency-3">4.3 Pipelines: Hops and Schedules</h2>
 
@@ -2569,38 +2564,39 @@ each parallelism has a different window to hide in:</p>
 <tbody>
 <tr>
 <td>FSDP</td>
-<td>all-gather of each layer's weights (forward, backward); reduce-scatter of its gradients (backward)</td>
-<td>NVLink within a PP stage; without PP it spans both NVLink and InfiniBand</td>
-<td>the neighbouring layer's compute (one layer ahead)</td>
+<td>all-gather of each layer's weights (forward, backward), reduce-scatter of its gradients (backward)</td>
+<td>NVLink within a PP stage; NVLink and InfiniBand without PP</td>
+<td>the adjacent layer's compute (one layer ahead)</td>
 </tr>
 <tr>
 <td>EP</td>
-<td>token dispatch and combine, per MoE layer and pass</td>
+<td>token dispatch and combine, per MoE layer</td>
 <td>NVLink (EP 64 fits in one NVL domain)</td>
-<td>nothing separate: DistMoE moves the tokens inside its own kernels (<a href="#sec-latency-2-1">Section 4.2.1</a>)</td>
+<td>the routed experts, inside DistMoE's kernels (<a href="#sec-latency-2-1">Section 4.2.1</a>)</td>
 </tr>
 <tr>
 <td>TP</td>
-<td>all-gather before column-parallel linears, reduce-scatter after row-parallel ones</td>
+<td>all-gather before the sharded linears, reduce-scatter after</td>
 <td>NVLink</td>
-<td>with TorchTitan's async TP linears, the GEMMs of the projections it converts (in Kimi K3, the attention output projection and the shared expert); the gather before the attention projections stays exposed, and backward gathers it again instead of keeping it</td>
+<td>their GEMMs (async TP), except the gather before the attention projections</td>
 </tr>
 <tr>
 <td>CP</td>
-<td>MLA: all-to-alls around attention (Ulysses); KDA: recurrent state between ranks</td>
+<td>MLA: Ulysses all-to-alls; KDA: recurrent state</td>
 <td>NVLink</td>
-<td>nothing today: attention waits for its all-to-all, and the next op for the one after it</td>
+<td>nothing: attention waits for them</td>
 </tr>
 <tr>
 <td>PP</td>
-<td>activations and the AttnRes block stack between stages</td>
-<td>InfiniBand (stages sit in different NVL domains)</td>
-<td>nothing: on the critical path</td>
+<td>hidden state and AttnRes blocks between stages</td>
+<td>InfiniBand</td>
+<td>other chunks' work when interleaved; exposed under 1F1B (<a href="#sec-latency-3">Section 4.3</a>)</td>
 </tr>
 </tbody>
 </table>
 <p>Our step model uses this table to work out how much of each collective is
-exposed, and the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</a>. Then:</p>
+exposed, and charges the overlap penalties of <a href="#sec-latency-2-2">Section 4.2.2</a> on the rest.
+Then:</p>
 <ul>
 <li><strong>Without PP</strong> (FSDP 512 + EP 64), the step is one microbatch's time through
   all 93 layers, times the number of microbatches.</li>
@@ -2624,12 +2620,11 @@ Esc releases). The toggle at the top right switches to 64K.</p>
 <p>First, the winners:</p>
 <ul>
 <li><strong>At 8K, interleaved PP 8 leads</strong>: <code>v = 4</code> at 33.2 s (1,972 tokens per
-  second per GPU), with <code>v = 2</code> 0.3 s behind, then PP 4 at <code>v = 4</code> and <code>v = 2</code>
-  (34.0 s and 34.3 s). FSDP 512 with two sequences per microbatch is 3.0 s
+  second per GPU), with <code>v = 2</code> 0.3 s behind. PP 4 follows closely behind. FSDP 512 with two sequences per microbatch is 3.0 s
   behind (36.2 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.</li>
 <li><strong>At 64K, FSDP 256 with TP 2 wins</strong> (43.8 s, 1,495 tokens per second per
-  GPU): 3.1 s ahead of the best PP config (PP 4, <code>v = 2</code>, with CP 16) and
+  GPU): 3.1 s ahead of the best PP config and
   3.6 s ahead of FSDP 256 with CP 2.</li>
 </ul>
 <p>Let's look deeper into these rankings, and see whether what we learned
@@ -2651,14 +2646,11 @@ the leader, and even with two sequences per microbatch it is 3.0 s behind
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.</li>
 </ul>
-<p>At 64K, FSDP wins because <strong>the step is just two microbatches</strong>: FSDP gathers
+<p>At 64K, FSDP wins because <strong>the step is just two microbatches</strong> (it has TP=2). FSDP gathers
 each layer twice per step, and the long sequence gives it plenty of compute to
 hide behind. What is left is 0.7 s of weight prep and 1.1 s of overlap
 slowdown. PP, on the other hand, now needs CP to fit (<a href="#sec-activations-3">Section 3.3</a>), and
-the best PP configs use CP 8 or 16, which costs more than FSDP's overheads:
-KDA runs 2x slower per token under CP (<a href="#sec-latency-1-2">Section 4.1.2</a>), which adds 4 to 6 s
-of compute, and the bubble and CP's exposed communication add 1.5 to 3.5 s
-on top.</p>
+the best PP configs use CP 8 or 16, which costs more than FSDP's overheads. Additionally, PP has to pay its bubble overhead.</p>
 <h2 id="sec-ranking-2">5.2 Why PP 8 Wins</h2>
 
 <p><strong>PP 8 vs PP 16.</strong> At the same split and schedule, PP 16 is slower every time:
@@ -3041,7 +3033,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-07 08:10 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 08:28 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
