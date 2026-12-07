@@ -2,11 +2,8 @@
 
 Memory told us which parallelism configs fit. Now we build the second half of
 the performance model (step 3 of the playbook): a latency model that estimates
-their step times. It comes in parts: a compute model, assuming no
-communication ([[latency.1]]); a communication model, for how long each
-collective takes and how much it slows down the compute it overlaps
-([[latency.2]]); the pipeline's hops and schedules ([[latency.3]]); and how they
-combine into one step time per config ([[latency.4]]).
+their step times. The model is built in four parts. First, a compute model, assuming no
+communication ([[latency.1]]). Then, a communication model to estimate collectives runtime and their slowdown when overlapped with compute. Then we model pipeline related overheads, like hops and bubbles. And finally, we put the three together to estimate the step time.
 
 ## Compute Latency Model
 
@@ -15,7 +12,7 @@ The famous roofline plot of arithmetic intensity against FLOPS is a powerful
 way to tell whether a kernel is memory- or compute-bound, and how fast it could
 be. But our goal is different. We do not plan to change the DistMoE kernels or
 our GEMM kernels. In fact, many operations in our model will not be scrutinized
-for performance at all: we treat them as frozen, because they already went
+for performance at all. We treat them as frozen, because they already went
 through serious performance work (which likely used those famous plots). Our
 goal is a first-order ranking of the parallelism configs that fit.
 
@@ -25,18 +22,17 @@ We use a roofline-type analysis only for the memory-bound operations, which can
 be new in your model and may not have good kernels yet. Here the roofline is a
 quick check of each kernel's efficiency: a memory-bound operator that reaches
 only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
-to max out the bandwidth in this effort; anything above about 60% counts as
+to max out the bandwidth in this effort. Anything above about 60% counts as
 good enough.
 
 Once each operator performs well enough, the main tool is the fake PG. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
-and from them estimate the time of a layer, and so of the whole step, all from
-fake PG runs on a single GPU. All measurements run on one GB300
+and from them estimate the time of a layer, and so of the whole step. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.
 
 If the frozen-kernel assumption is wrong, we would not know the real performance ceiling, and could
-pick the wrong config. But in practice these models are retuned as the model
+pick the wrong config. But in practice these performance models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.
 
@@ -45,8 +41,7 @@ kernels.
 Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
 bandwidth they use. Most of them are the usual suspects, but two stand out:
 
-- **The attention residuals**, new in Kimi K3. Written in plain PyTorch, their
-  mix reached only 2% of the bandwidth.
+- **The attention residuals**, new in Kimi K3. Written in plain PyTorch, they reached only 2% of the bandwidth.
 - **FSDP's copy-in and copy-out**, the ops right before and after FSDP's
   all-gathers and reduce-scatters: copying the gathered weights out of the
   communication buffer, and the gradients into it. These are FSDP's costs, not
@@ -61,7 +56,7 @@ time.*
 
 The attention residuals' 2% was exactly the kind of red flag this roofline
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
-Triton kernel: it reaches 34% in the step, 17x faster. For most other local
+Triton kernel. It reached 34% bandwidth utilization. For most other local
 regions, `torch.compile` was enough.
 
 > CAVEAT: These memory-bound kernels likely have room to improve, and the model takes them as they are: speed them up, and the step can run faster than the model predicts. That is **deliberate**: the goal here is to rank the parallelism configs that fit in memory, not to optimize compute.
@@ -71,15 +66,15 @@ compute-bound ones.
 
 ### Compute-bound Ops at Each Config's Shapes
 
-We assume the compute ops are well optimized and measure them with the fake PG. So instead of tuning them, let's build intuition for how
+We assume the compute ops are well optimized and measure them with the fake PG. Let's build intuition for how
 parallelism changes each one.
 
 **Dense GEMMs.** A linear's forward GEMM is `(M x K) @ (K x N)`, where `M` is the
 tokens (rows), `K` the input width and `N` the output width. The rows are a
 microbatch's tokens on one GPU, set by the microbatch size and the sequence
 length. For example, with FSDP 512 + EP 64 at 8K, a microbatch is one 8K
-sequence, so `M` is 8,192. A larger microbatch makes `M` larger; CP shrinks it
-by its degree (64K with CP 16 gives 4,096). TP does not touch `M`. It shrinks `N`
+sequence, so `M` is 8,192. A larger microbatch makes `M` larger. CP shrinks it
+by its degree. TP does not touch `M`, it shrinks `N`
 for column-parallel linears and `K` for row-parallel ones.
 
 Most of the dense work is in wide weights like the q projection (`K` = 7,168,
@@ -101,7 +96,7 @@ stay bf16), so here is how both perform in MXFP8 as `M` varies:
 The model counts MXFP8's quantization kernels (activations, gradients and
 weights to 8 bits) separately, with the memory-bound ops.
 
-So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.
+So the majority of the dense GEMMs (the wide projections take most of the dense gemms time) are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.
 
 **DistMoE's experts.** We want the same study for DistMoE's grouped GEMMs. The
 question is what plays the role of `M` here, and it is not the token count.
@@ -125,16 +120,20 @@ Let's look at DistMoE's efficiency for both EPs. The x-axis is tokens per rank
 
 ::: figure rows-per-expert-chart
 
-- **At 8K, EP 64 beats EP 32**, by 3 points at 2K local tokens, shrinking to
+- **At 8K sequence length (the solid lines), EP 64 beats EP 32**, by 3 points at 2K local tokens, shrinking to
   under half a point at 8K local tokens. Efficiency plateaus at roughly 4,700
   rows per expert.
-- **At 64K, CP sets the rows.** With CP 16, each GPU holds 4K tokens of a
+- **At 64K sequence length (the dashed lines), CP sets the rows.** With CP 16, each GPU holds 4K tokens of a
   sequence, which at EP 64 is about 4,700 rows per expert: right at the knee.
   CP 8 doubles that, and TP 2 without CP (32K tokens per GPU) is far above it.
   (The dashed lines are steps measured at 32K, where the same local tokens
   come from half as many microbatches.)
 
+
+
 > NUGGET: Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.
+
+So for the most part, DistMoE compute is also well optimized. We can expect to see a small perf drop (3%) for 8K context length at 2K microbatch size. But apart from that, the difference is small.
 
 **Attention.** And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 43-45% of bf16
 peak at 8K and 53-54% at 64K, whatever the TP or CP split (with Ulysses CP,
@@ -151,7 +150,7 @@ difference decides the 64K ranking ([[ranking]]).
 ### The Optimizer Step
 
 Kimi K3 uses DistMuon. Muon orthogonalizes whole weight matrices, but
-fortunately the routed experts (98% of the weights) need no communication: a
+fortunately the routed experts (98% of the weights) need no communication. A
 GPU's shard of them is two whole experts, which it orthogonalizes in place. The
 dense weights need only about 0.2 GB each way per GPU. So the optimizer is
 almost all compute, about the same per GPU in every config. Measured in
@@ -172,17 +171,14 @@ numbers add up. **This does not include any communication**.
 | Optimizer | 0.8 s | 0.5 s |
 | **Total** | **34.2 s** | **30.8 s** |
 
-The PP 8 column is derived: it scales the per-layer times measured at the same
-shapes. As a check, a real PP 8 run on
-the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B,
-16M tokens) measured 23.9 s per step, against the model's 24.2 s for the same
-setup.
-
 The main difference is FSDP's weight work. For every microbatch, FSDP copies
 each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.
+
+*Note that the PP 8 column is derived: it scales the per-layer times measured
+at the same shapes.*
 
 This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
 communication, so let's bring that in.

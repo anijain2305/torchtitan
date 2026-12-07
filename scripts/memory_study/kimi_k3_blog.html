@@ -2097,11 +2097,8 @@ trade memory for speed. The <a href="#sec-ranking">Section 5</a> puts them in or
 
 <p>Memory told us which parallelism configs fit. Now we build the second half of
 the performance model (step 3 of the playbook): a latency model that estimates
-their step times. It comes in parts: a compute model, assuming no
-communication (<a href="#sec-latency-1">Section 4.1</a>); a communication model, for how long each
-collective takes and how much it slows down the compute it overlaps
-(<a href="#sec-latency-2">Section 4.2</a>); the pipeline's hops and schedules (<a href="#sec-latency-3">Section 4.3</a>); and how they
-combine into one step time per config (<a href="#sec-latency-4">Section 4.4</a>).</p>
+their step times. The model is built in four parts. First, a compute model, assuming no
+communication (<a href="#sec-latency-1">Section 4.1</a>). Then, a communication model to estimate collectives runtime and their slowdown when overlapped with compute. Then we model pipeline related overheads, like hops and bubbles. And finally, we put the three together to estimate the step time.</p>
 <h2 id="sec-latency-1">4.1 Compute Latency Model</h2>
 
 <p>My approach here is slightly different from a conventional roofline analysis.
@@ -2109,7 +2106,7 @@ The famous roofline plot of arithmetic intensity against FLOPS is a powerful
 way to tell whether a kernel is memory- or compute-bound, and how fast it could
 be. But our goal is different. We do not plan to change the DistMoE kernels or
 our GEMM kernels. In fact, many operations in our model will not be scrutinized
-for performance at all: we treat them as frozen, because they already went
+for performance at all. We treat them as frozen, because they already went
 through serious performance work (which likely used those famous plots). Our
 goal is a first-order ranking of the parallelism configs that fit.</p>
 <p>So we take a simple approach. For compute-bound operators, we assume they have
@@ -2118,16 +2115,15 @@ We use a roofline-type analysis only for the memory-bound operations, which can
 be new in your model and may not have good kernels yet. Here the roofline is a
 quick check of each kernel's efficiency: a memory-bound operator that reaches
 only 20% of HBM bandwidth is a red flag, worth a better kernel. We do not try
-to max out the bandwidth in this effort; anything above about 60% counts as
+to max out the bandwidth in this effort. Anything above about 60% counts as
 good enough.</p>
 <p>Once each operator performs well enough, the main tool is the fake PG. A transformer layer is a sequence of operators. For each parallelism
 config we know every operator's shapes, so we measure each one at those shapes,
-and from them estimate the time of a layer, and so of the whole step, all from
-fake PG runs on a single GPU. All measurements run on one GB300
+and from them estimate the time of a layer, and so of the whole step. All measurements run on one GB300
 (2.5 PFLOPS bf16, 5 PFLOPS FP8), with kernels timed as CUDA-graph replays:
 kernel time, no CPU launch overhead.</p>
 <p>If the frozen-kernel assumption is wrong, we would not know the real performance ceiling, and could
-pick the wrong config. But in practice these models are retuned as the model
+pick the wrong config. But in practice these performance models are retuned as the model
 and the infrastructure evolve, so the ranking describes a snapshot of today's
 kernels.</p>
 <h3 id="sec-latency-1-1">4.1.1 Memory Bandwidth Bound Ops</h3>
@@ -2135,8 +2131,7 @@ kernels.</p>
 <p>Let's look at Kimi K3's memory-bandwidth-bound kernels, and how much of the
 bandwidth they use. Most of them are the usual suspects, but two stand out:</p>
 <ul>
-<li><strong>The attention residuals</strong>, new in Kimi K3. Written in plain PyTorch, their
-  mix reached only 2% of the bandwidth.</li>
+<li><strong>The attention residuals</strong>, new in Kimi K3. Written in plain PyTorch, they reached only 2% of the bandwidth.</li>
 <li><strong>FSDP's copy-in and copy-out</strong>, the ops right before and after FSDP's
   all-gathers and reduce-scatters: copying the gathered weights out of the
   communication buffer, and the gradients into it. These are FSDP's costs, not
@@ -2157,7 +2152,7 @@ traces of our 512-GPU runs at 64K, which the model adds to the memory-bound
 time.</em></p>
 <p>The attention residuals' 2% was exactly the kind of red flag this roofline
 check is for. The naive PyTorch code used the bandwidth poorly, so we wrote a
-Triton kernel: it reaches 34% in the step, 17x faster. For most other local
+Triton kernel. It reached 34% bandwidth utilization. For most other local
 regions, <code>torch.compile</code> was enough.</p>
 <div class="caveat"><div class="caveat-label">Caveat</div><p>These memory-bound kernels likely have room to improve, and the model takes them as they are: speed them up, and the step can run faster than the model predicts. That is <strong>deliberate</strong>: the goal here is to rank the parallelism configs that fit in memory, not to optimize compute.</p></div>
 
@@ -2165,14 +2160,14 @@ regions, <code>torch.compile</code> was enough.</p>
 compute-bound ones.</p>
 <h3 id="sec-latency-1-2">4.1.2 Compute-bound Ops at Each Config&#x27;s Shapes</h3>
 
-<p>We assume the compute ops are well optimized and measure them with the fake PG. So instead of tuning them, let's build intuition for how
+<p>We assume the compute ops are well optimized and measure them with the fake PG. Let's build intuition for how
 parallelism changes each one.</p>
 <p><strong>Dense GEMMs.</strong> A linear's forward GEMM is <code>(M x K) @ (K x N)</code>, where <code>M</code> is the
 tokens (rows), <code>K</code> the input width and <code>N</code> the output width. The rows are a
 microbatch's tokens on one GPU, set by the microbatch size and the sequence
 length. For example, with FSDP 512 + EP 64 at 8K, a microbatch is one 8K
-sequence, so <code>M</code> is 8,192. A larger microbatch makes <code>M</code> larger; CP shrinks it
-by its degree (64K with CP 16 gives 4,096). TP does not touch <code>M</code>. It shrinks <code>N</code>
+sequence, so <code>M</code> is 8,192. A larger microbatch makes <code>M</code> larger. CP shrinks it
+by its degree. TP does not touch <code>M</code>, it shrinks <code>N</code>
 for column-parallel linears and <code>K</code> for row-parallel ones.</p>
 <p>Most of the dense work is in wide weights like the q projection (<code>K</code> = 7,168,
 <code>N</code> = 12,288). The narrowest is MLA's <code>wkv_b</code> (<code>K</code> = 512). Our dense linears
@@ -2192,7 +2187,7 @@ stay bf16), so here is how both perform in MXFP8 as <code>M</code> varies:</p>
 </ul>
 <p>The model counts MXFP8's quantization kernels (activations, gradients and
 weights to 8 bits) separately, with the memory-bound ops.</p>
-<p>So our dense GEMMs are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.</p>
+<p>So the majority of the dense GEMMs (the wide projections take most of the dense gemms time) are well optimized for the parallelism configs we are interested in. Let's look at the MoE next.</p>
 <p><strong>DistMoE's experts.</strong> We want the same study for DistMoE's grouped GEMMs. The
 question is what plays the role of <code>M</code> here, and it is not the token count.
 Each MoE layer gets the local tokens (the dense GEMMs' <code>M</code>), and every token goes
@@ -2211,10 +2206,10 @@ with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.</p>
 <div class="figure"><svg viewBox="0 0 700 368" width="100%" role="img" aria-label="DistMoE efficiency against local tokens, EP 64 and EP 32, 8K and 32K"><line x1="128" x2="666" y1="209.1" y2="209.1" stroke="#e1e0d9"/><text x="122" y="213.1428571428571" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40%</text><line x1="128" x2="666" y1="147.4" y2="147.4" stroke="#e1e0d9"/><text x="122" y="151.42857142857144" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">44%</text><line x1="128" x2="666" y1="85.7" y2="85.7" stroke="#e1e0d9"/><text x="122" y="89.71428571428578" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48%</text><line x1="128" x2="666" y1="24.0" y2="24.0" stroke="#e1e0d9"/><text x="122" y="28.0" font-size="10" fill="#898781" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">52%</text><line x1="128" x2="666" y1="240" y2="240" stroke="#52514e" stroke-width="1.2"/><line x1="168.6" x2="168.6" y1="240" y2="244" stroke="#52514e"/><text x="168.6452119163062" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2K</text><line x1="319.9" x2="319.9" y1="240" y2="244" stroke="#52514e"/><text x="319.92206666107916" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4K</text><line x1="471.2" x2="471.2" y1="240" y2="244" stroke="#52514e"/><text x="471.1989214058521" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">8K</text><line x1="622.5" x2="622.5" y1="240" y2="244" stroke="#52514e"/><text x="622.475776150625" y="256" font-size="11" fill="#52514e" text-anchor="middle" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">16K</text><text x="397.0" y="272" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">local tokens per microbatch on a GPU (rows per rank), log2 axis</text><text x="122" y="294" font-size="10" fill="#52514e" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">rows/expert, EP 64</text><text x="168.6452119163062" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.3K</text><text x="319.92206666107916" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.7K</text><text x="471.1989214058521" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9.4K</text><text x="622.475776150625" y="294" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">18.7K</text><text x="122" y="310" font-size="10" fill="#52514e" text-anchor="end" font-weight="600" font-family="system-ui, -apple-system, Segoe UI, sans-serif">rows/expert, EP 32</text><text x="168.6452119163062" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">1.2K</text><text x="319.92206666107916" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">2.3K</text><text x="471.1989214058521" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">4.7K</text><text x="622.475776150625" y="310" font-size="10" fill="#898781" text-anchor="middle" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">9.4K</text><polyline fill="none" stroke="#2a78d6" stroke-width="2" points="168.6,204.9 319.9,139.6 471.2,105.3"/><g><title>EP 32, 8K: 2,048 local tokens, 1,170 rows per expert, 40.3% of peak</title><circle cx="168.6" cy="204.9" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="158.6452119163062" y="216.8610974047997" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">40%</text><g><title>EP 32, 8K: 4,096 local tokens, 2,341 rows per expert, 44.5% of peak</title><circle cx="319.9" cy="139.6" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="309.92206666107916" y="151.57028222522138" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">45%</text><g><title>EP 32, 8K: 8,192 local tokens, 4,681 rows per expert, 46.7% of peak</title><circle cx="471.2" cy="105.3" r="5" fill="#2a78d6" stroke="#2a78d6" stroke-width="2"/></g><text x="461.1989214058521" y="117.29414525244798" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-dasharray="6 4" points="471.2,80.3 622.5,77.4"/><g><title>EP 32, 32K: 8,192 local tokens, 4,681 rows per expert, 48.4% of peak</title><circle cx="471.2" cy="80.3" r="5" fill="#f9f9f7" stroke="#2a78d6" stroke-width="2"/></g><text x="481.1989214058521" y="92.28999445253069" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">48%</text><g><title>EP 32, 32K: 16,384 local tokens, 9,362 rows per expert, 48.5% of peak</title><circle cx="622.5" cy="77.4" r="5" fill="#f9f9f7" stroke="#2a78d6" stroke-width="2"/></g><text x="632.475776150625" y="89.41506101758588" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><polyline fill="none" stroke="#eb6834" stroke-width="2" points="168.6,155.2 319.9,96.2 471.2,97.3"/><g><title>EP 64, 8K: 2,048 local tokens, 2,341 rows per expert, 43.5% of peak</title><circle cx="168.6" cy="155.2" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="158.6452119163062" y="151.19210475735065" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">43%</text><g><title>EP 64, 8K: 4,096 local tokens, 4,681 rows per expert, 47.3% of peak</title><circle cx="319.9" cy="96.2" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="309.92206666107916" y="92.23128794706864" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><g><title>EP 64, 8K: 8,192 local tokens, 9,362 rows per expert, 47.2% of peak</title><circle cx="471.2" cy="97.3" r="5" fill="#eb6834" stroke="#eb6834" stroke-width="2"/></g><text x="461.1989214058521" y="93.32608701075048" font-size="10" fill="#52514e" text-anchor="end" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">47%</text><polyline fill="none" stroke="#eb6834" stroke-width="2" stroke-dasharray="6 4" points="471.2,67.6 622.5,75.7"/><g><title>EP 64, 32K: 8,192 local tokens, 9,362 rows per expert, 49.2% of peak</title><circle cx="471.2" cy="67.6" r="5" fill="#f9f9f7" stroke="#eb6834" stroke-width="2"/></g><text x="481.1989214058521" y="63.55538486896671" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><g><title>EP 64, 32K: 16,384 local tokens, 18,725 rows per expert, 48.6% of peak</title><circle cx="622.5" cy="75.7" r="5" fill="#f9f9f7" stroke="#eb6834" stroke-width="2"/></g><text x="632.475776150625" y="71.73524091729959" font-size="10" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">49%</text><line x1="68" x2="90" y1="358" y2="358" stroke="#eb6834" stroke-width="2"/><text x="96" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 64, 8K</text><line x1="188" x2="210" y1="358" y2="358" stroke="#eb6834" stroke-width="2" stroke-dasharray="6 4"/><text x="216" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 64, 32K</text><line x1="308" x2="330" y1="358" y2="358" stroke="#2a78d6" stroke-width="2"/><text x="336" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 32, 8K</text><line x1="428" x2="450" y1="358" y2="358" stroke="#2a78d6" stroke-width="2" stroke-dasharray="6 4"/><text x="456" y="362" font-size="11" fill="#52514e" text-anchor="start" font-weight="400" font-family="system-ui, -apple-system, Segoe UI, sans-serif">EP 32, 32K</text></svg></div>
 
 <ul>
-<li><strong>At 8K, EP 64 beats EP 32</strong>, by 3 points at 2K local tokens, shrinking to
+<li><strong>At 8K sequence length (the solid lines), EP 64 beats EP 32</strong>, by 3 points at 2K local tokens, shrinking to
   under half a point at 8K local tokens. Efficiency plateaus at roughly 4,700
   rows per expert.</li>
-<li><strong>At 64K, CP sets the rows.</strong> With CP 16, each GPU holds 4K tokens of a
+<li><strong>At 64K sequence length (the dashed lines), CP sets the rows.</strong> With CP 16, each GPU holds 4K tokens of a
   sequence, which at EP 64 is about 4,700 rows per expert: right at the knee.
   CP 8 doubles that, and TP 2 without CP (32K tokens per GPU) is far above it.
   (The dashed lines are steps measured at 32K, where the same local tokens
@@ -2222,6 +2217,7 @@ with PP 16, each pipeline stage has only 32 GPUs, so its EP is at most 32.</p>
 </ul>
 <div class="rule" id="insight-latency-1"><div class="rule-label">Nugget</div><p>Expert GEMMs care about rows per expert, not tokens. Halving EP halves the rows per expert and can lower efficiency. In Kimi K3 the knee sits near 4,700 rows per expert; below it, efficiency falls fast.</p></div>
 
+<p>So for the most part, DistMoE compute is also well optimized. We can expect to see a small perf drop (3%) for 8K context length at 2K microbatch size. But apart from that, the difference is small.</p>
 <p><strong>Attention.</strong> And the final compute intensive op is attention. We have two attentions, MLA and KDA. MLA reaches 43-45% of bf16
 peak at 8K and 53-54% at 64K, whatever the TP or CP split (with Ulysses CP,
 each GPU runs the whole sequence for a share of the heads).</p>
@@ -2235,7 +2231,7 @@ difference decides the 64K ranking (<a href="#sec-ranking">Section 5</a>).</p>
 <h3 id="sec-latency-1-3">4.1.3 The Optimizer Step</h3>
 
 <p>Kimi K3 uses DistMuon. Muon orthogonalizes whole weight matrices, but
-fortunately the routed experts (98% of the weights) need no communication: a
+fortunately the routed experts (98% of the weights) need no communication. A
 GPU's shard of them is two whole experts, which it orthogonalizes in place. The
 dense weights need only about 0.2 GB each way per GPU. So the optimizer is
 almost all compute, about the same per GPU in every config. Measured in
@@ -2286,16 +2282,13 @@ numbers add up. <strong>This does not include any communication</strong>.</p>
 </tr>
 </tbody>
 </table>
-<p>The PP 8 column is derived: it scales the per-layer times measured at the same
-shapes. As a check, a real PP 8 run on
-the GB300 cluster (real pipeline stages, fake SPMD axes, full remat, 1F1B,
-16M tokens) measured 23.9 s per step, against the model's 24.2 s for the same
-setup.</p>
 <p>The main difference is FSDP's weight work. For every microbatch, FSDP copies
 each layer's gathered weights out of the communication buffer, re-quantizes
 them to MXFP8, and copies the gradients back in. ZeRO-1 does none of this per
 microbatch. So even without its collectives, FSDP pays about 3.7 s more in our
 configs. The rest is about the same.</p>
+<p><em>Note that the PP 8 column is derived: it scales the per-layer times measured
+at the same shapes.</em></p>
 <p>This wraps up the compute model: measure the kernels with the fake PG, and check the memory-bound ones against a roofline. It leaves out
 communication, so let's bring that in.</p>
 <h2 id="sec-latency-2">4.2 Communication Latency Model</h2>
@@ -3048,7 +3041,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-06 23:52 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 08:10 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>
