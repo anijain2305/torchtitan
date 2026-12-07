@@ -15,7 +15,7 @@ This is also my first attempt at building such a performance model, so I am
 sure
 a seasoned infra engineer can point out mistakes or overlooked details that
 would make it more precise. I would be happy to chat and improve it, so please
-let me know.
+[let me know](https://github.com/anijain2305/anijain2305.github.io/issues).
 
 Finally, you can read this post as one long advertisement for the
 [fake PG](https://github.com/pytorch/torchtitan/blob/main/docs/debugging.md#fake-backend-debugging).

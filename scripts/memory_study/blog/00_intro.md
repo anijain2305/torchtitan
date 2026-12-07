@@ -20,8 +20,7 @@ I am writing this with two goals in mind:
 
 *A disclaimer: I am new to distributed training, and this is my first attempt at
 performance modeling, so you may find inefficiencies. Your feedback is very
-welcome. Please email me at jainanimesh2305@gmail.com with the subject "Kimi K3
-Performance Model Blog".*
+welcome: please [open an issue](https://github.com/anijain2305/anijain2305.github.io/issues).*
 
 Everyone knows the prerequisite reads for distributed training, the two
 classics: the [Ultra-Scale
