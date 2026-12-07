@@ -76,7 +76,7 @@ configs.
 4. **Rank the configs** by their predicted step time ([[ranking]]).
 
 Then run the top few on the cluster, as precisely as you need ([[ranking.6]]).
-This started as a paper study. Since then, a colleague ran 30 configs of Kimi
+This started as a paper study. Since then, my colleague Shuhua ran 30 configs of Kimi
 K3 on 512 GB300s, from 4K to 1M context, and we use those runs throughout to
 check the model: its memory fit, its step times, and its rankings
 ([[ranking.6]]).
