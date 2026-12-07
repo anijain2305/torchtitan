@@ -484,15 +484,15 @@ configs.</p>
    the overlap penalty too: <em>hiding communication behind compute is not free</em>.</li>
 <li><strong>Rank the configs</strong> by their predicted step time (<a href="#sec-ranking">Section 5</a>).</li>
 </ol>
-<p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-6">Section 5.6</a>).
+<p>Then run the top few on the cluster, as precisely as you need (<a href="#sec-ranking-5">Section 5.5</a>).
 This started as a paper study. Since then, my colleague Shuhua ran 30 configs of Kimi
 K3 on 512 GB300s, from 4K to 1M context, and we use those runs throughout to
 check the model: its memory fit, its step times, and its rankings
-(<a href="#sec-ranking-6">Section 5.6</a>).</p>
+(<a href="#sec-ranking-5">Section 5.5</a>).</p>
 <p>This post is the result of many people's help; see the
 <a href="#sec-thanks">thank-yous at the end</a>.</p>
 <hr class="section-sep">
-<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">9 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
+<nav class="toc" id="toc"><div class="notes-label">Contents</div><ol><li><a href="#sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</a> <span class="toc-min">4 min</span></li><li><a href="#sec-weights">2. Fitting the Weights</a> <span class="toc-min">11 min</span></li><li><a href="#sec-activations">3. Fitting the Activations</a> <span class="toc-min">13 min</span></li><li><a href="#sec-latency">4. The Latency Model</a> <span class="toc-min">18 min</span></li><li><a href="#sec-ranking">5. Ranking</a> <span class="toc-min">7 min</span></li><li><a href="#sec-closing">6. Closing Thoughts</a></li><li><a href="#sec-methodology">Appendix A: Methodology</a> <span class="toc-min">6 min</span></li><li><a href="#sec-thanks">Thank You</a></li></ol></nav>
 <hr class="section-sep">
 <h1 id="sec-setup">1. Setup: Kimi K3, the Cluster and the Training Run</h1><div class="sec-meta">4 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
@@ -2608,7 +2608,7 @@ Then:</p>
 <p>Each config also runs the remat and offload settings it picked in <a href="#sec-activations-3">Section 3.3</a>,
 so the compute model charges what those recompute and offload cost.</p>
 <hr class="section-sep">
-<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">9 min read &middot; <a href="#toc">&#8593; Contents</a></div>
+<h1 id="sec-ranking">5. Ranking</h1><div class="sec-meta">7 min read &middot; <a href="#toc">&#8593; Contents</a></div>
 
 <p>And finally, without further ado: these are the configs of <a href="#sec-activations-3">Section 3.3</a> that
 fit in memory, ranked by the step time the performance model predicts
@@ -2744,77 +2744,7 @@ then experiments to find a block size that keeps the model accurate enough. I
 like to think of it as an example of codesign, and this kind of performance
 model lets model developers and infra engineers agree early on the first-order
 bottlenecks.</p>
-<h2 id="sec-ranking-5">5.5 TP or CP?</h2>
-
-<p>We built the mental model for this in <a href="#sec-activations-2-2">Section 3.2.2</a>. TP wins when FSDP's
-communication holds a config back, since it shrinks the dense weights FSDP
-moves, and otherwise CP's lighter communication makes it at least as good. The
-ranking mostly agrees, with one twist at 64K:</p>
-<table>
-<thead>
-<tr>
-<th>Config</th>
-<th>TP</th>
-<th>CP</th>
-<th>Faster</th>
-</tr>
-</thead>
-<tbody>
-<tr>
-<td>8K, FSDP + EP 64, degree 2</td>
-<td>77.3 s</td>
-<td>83.3 s</td>
-<td>TP, by 5.9 s</td>
-</tr>
-<tr>
-<td>64K, FSDP + EP 64, degree 2</td>
-<td>43.8 s</td>
-<td>47.4 s</td>
-<td>TP, by 3.6 s</td>
-</tr>
-<tr>
-<td>8K, PP 8 interleaved <code>v = 2</code>, degree 2</td>
-<td>35.9 s</td>
-<td>36.3 s</td>
-<td>TP, by 0.4 s</td>
-</tr>
-<tr>
-<td>64K, PP 8 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
-<td>49.0 s</td>
-<td>47.7 s</td>
-<td>CP, by 1.3 s</td>
-</tr>
-<tr>
-<td>64K, PP 4 interleaved <code>v = 2</code>, CP 8 x TP 2 vs CP 16</td>
-<td>47.5 s</td>
-<td>46.9 s</td>
-<td>CP, by 0.6 s</td>
-</tr>
-</tbody>
-</table>
-<ul>
-<li><strong>Without PP, TP wins.</strong> FSDP gathers every layer every microbatch, and TP
-  shrinks what it gathers, while CP only multiplies the microbatches. TP also
-  shards the dense weights, so each GPU has more memory left for activations
-  and recomputes less: at 64K, 6.2 s per update against CP 2's 7.0 s. And at
-  64K there is one more reason: KDA runs 2x slower per token under CP, while
-  TP 2 speeds it up 1.8x (<a href="#sec-latency-1-2">Section 4.1.2</a>).</li>
-<li><strong>Under PP, they are within about a second.</strong> ZeRO-1 moves the weights once
-  per step, so TP's smaller weights save little. Async TP hides most of TP's
-  communication (about 1 s stays exposed or slows the compute), and CP pays
-  instead with the slower KDA kernel.</li>
-</ul>
-<p>This does not make TP the answer for long context, though. Once the sequence
-has to be split anyway, as under PP at 64K where every config splits it 8 or
-16 ways, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.
-TP communicates around every dense layer, and that traffic grows with the
-context (about 1 s per update here, exposed or slowing the compute), while CP
-communicates only around attention, and in KDA just a small recurrent state.
-TP's degree is also capped by the attention heads and the NVL domain, so the
-longer the sequence, the more of the split has to come from CP.</p>
-<div class="rule" id="insight-ranking-1"><div class="rule-label">Nugget</div><p>TP wins where FSDP's communication holds a config back: it shrinks what FSDP moves, and the memory it frees means less remat. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better, because it communicates only around attention while TP communicates around every dense layer.</p></div>
-
-<h2 id="sec-ranking-6">5.6 How Far to Trust the Ranking: Iterate on the Model</h2>
+<h2 id="sec-ranking-5">5.5 How Far to Trust the Ranking: Iterate on the Model</h2>
 
 <p>We have now worked out, from first principles, which configs to run and why.
 But in the end it is a performance model, and it can guess wrong. As a check,
@@ -3033,7 +2963,7 @@ problem like this one. A big thank you to:</p>
   half, and for the invaluable input that improved this post.</li>
 </ul>
 
-<p class="foot">Draft built 2026-12-07 08:28 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
+<p class="foot">Draft built 2026-12-07 08:30 by scripts/memory_study/kimi_k3_blog.py from blog/*.md.</p>
 </div></div></div>
 <a id="to-top" href="#toc" hidden>&#8593; Contents</a>
 <script>

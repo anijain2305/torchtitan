@@ -11,12 +11,11 @@ Esc releases). The toggle at the top right switches to 64K.
 First, the winners:
 
 - **At 8K, interleaved PP 8 leads**: `v = 4` at 33.2 s (1,972 tokens per
-  second per GPU), with `v = 2` 0.3 s behind, then PP 4 at `v = 4` and `v = 2`
-  (34.0 s and 34.3 s). FSDP 512 with two sequences per microbatch is 3.0 s
+  second per GPU), with `v = 2` 0.3 s behind. PP 4 follows closely behind. FSDP 512 with two sequences per microbatch is 3.0 s
   behind (36.2 s), but with one sequence it falls to 46.6 s, and a TP or CP split
   makes FSDP far slower still.
 - **At 64K, FSDP 256 with TP 2 wins** (43.8 s, 1,495 tokens per second per
-  GPU): 3.1 s ahead of the best PP config (PP 4, `v = 2`, with CP 16) and
+  GPU): 3.1 s ahead of the best PP config and
   3.6 s ahead of FSDP 256 with CP 2.
 
 Let's look deeper into these rankings, and see whether what we learned
@@ -39,14 +38,11 @@ the leader, and even with two sequences per microbatch it is 3.0 s behind
   has less compute but the same FSDP communication and weight prep, so 30 to
   90 s of FSDP's communication is exposed.
 
-At 64K, FSDP wins because **the step is just two microbatches**: FSDP gathers
+At 64K, FSDP wins because **the step is just two microbatches** (it has TP=2). FSDP gathers
 each layer twice per step, and the long sequence gives it plenty of compute to
 hide behind. What is left is 0.7 s of weight prep and 1.1 s of overlap
 slowdown. PP, on the other hand, now needs CP to fit ([[activations.3]]), and
-the best PP configs use CP 8 or 16, which costs more than FSDP's overheads:
-KDA runs 2x slower per token under CP ([[latency.1.2]]), which adds 4 to 6 s
-of compute, and the bubble and CP's exposed communication add 1.5 to 3.5 s
-on top.
+the best PP configs use CP 8 or 16, which costs more than FSDP's overheads. Additionally, PP has to pay its bubble overhead.
 
 ## Why PP 8 Wins
 
@@ -122,43 +118,6 @@ then experiments to find a block size that keeps the model accurate enough. I
 like to think of it as an example of codesign, and this kind of performance
 model lets model developers and infra engineers agree early on the first-order
 bottlenecks.
-
-## TP or CP?
-
-We built the mental model for this in [[activations.2.2]]. TP wins when FSDP's
-communication holds a config back, since it shrinks the dense weights FSDP
-moves, and otherwise CP's lighter communication makes it at least as good. The
-ranking mostly agrees, with one twist at 64K:
-
-| Config | TP | CP | Faster |
-|---|---|---|---|
-| 8K, FSDP + EP 64, degree 2 | 77.3 s | 83.3 s | TP, by 5.9 s |
-| 64K, FSDP + EP 64, degree 2 | 43.8 s | 47.4 s | TP, by 3.6 s |
-| 8K, PP 8 interleaved `v = 2`, degree 2 | 35.9 s | 36.3 s | TP, by 0.4 s |
-| 64K, PP 8 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 49.0 s | 47.7 s | CP, by 1.3 s |
-| 64K, PP 4 interleaved `v = 2`, CP 8 x TP 2 vs CP 16 | 47.5 s | 46.9 s | CP, by 0.6 s |
-
-- **Without PP, TP wins.** FSDP gathers every layer every microbatch, and TP
-  shrinks what it gathers, while CP only multiplies the microbatches. TP also
-  shards the dense weights, so each GPU has more memory left for activations
-  and recomputes less: at 64K, 6.2 s per update against CP 2's 7.0 s. And at
-  64K there is one more reason: KDA runs 2x slower per token under CP, while
-  TP 2 speeds it up 1.8x ([[latency.1.2]]).
-- **Under PP, they are within about a second.** ZeRO-1 moves the weights once
-  per step, so TP's smaller weights save little. Async TP hides most of TP's
-  communication (about 1 s stays exposed or slows the compute), and CP pays
-  instead with the slower KDA kernel.
-
-This does not make TP the answer for long context, though. Once the sequence
-has to be split anyway, as under PP at 64K where every config splits it 8 or
-16 ways, CP does the splitting better: CP 16 beats CP 8 x TP 2 by 0.6 to 1.3 s.
-TP communicates around every dense layer, and that traffic grows with the
-context (about 1 s per update here, exposed or slowing the compute), while CP
-communicates only around attention, and in KDA just a small recurrent state.
-TP's degree is also capped by the attention heads and the NVL domain, so the
-longer the sequence, the more of the split has to come from CP.
-
-> NUGGET: TP wins where FSDP's communication holds a config back: it shrinks what FSDP moves, and the memory it frees means less remat. Once the sequence has to be split anyway, as under PP at 64K, CP does the splitting better, because it communicates only around attention while TP communicates around every dense layer.
 
 ## How Far to Trust the Ranking: Iterate on the Model
 
