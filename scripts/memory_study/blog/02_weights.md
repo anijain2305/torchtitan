@@ -2,9 +2,7 @@
 
 With the setup done, let's try to fit the model's weights on our cluster. This
 section covers step 1 of the playbook, and starts the memory half of the
-performance model. We find the parallelism configs whose weight footprint fits:
-the persistent state (master weights, gradients and optimizer state) plus the
-working set (the unsharded weights and gradients of the layers in flight).
+performance model. We find the parallelism configs whose weight footprint fits.
 Whatever is left of the GPU's memory is that config's budget for activations,
 which [[activations]] then spends.
 
@@ -31,8 +29,8 @@ momentum buffer). That is 12 bytes per parameter:
 | Optimizer state (Muon, fp32) | 4 | 11.1 TB |
 | **Total** | **12** | **33.4 TB** |
 
-That totals 33.4 TB, about 112 times one GPU's 297 GB: a huge footprint, and we
-have not even counted the activations yet.
+That totals 33.4 TB, about 112 times one GPU's 297 GB. That is already a huge
+footprint, and we have not even counted the activations yet.
 
 **Stashed activations.** These are the tensors the forward pass keeps for the
 backward pass (through `save_for_backward` in an `autograd.Function`, and the
@@ -42,13 +40,14 @@ Without any rematerialization, offloading or DistMoE, one sequence stashes
 [saved-tensor hooks](https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html).
 
 All of this is deliberately simple: no parallelism, no remat, no offloading
-yet. Here is all of it:
+yet.
 
 ::: figure memory-by-kind
 
-*Log2 axis: each gridline is a factor of 2, so halving something (say, sharding
-it over 2 GPUs) shortens its bar by exactly one gridline. The labels mark powers
-of 10. The dashed line is one GPU.*
+*Log2 axis: each gridline is a factor of 2, so halving something (say,
+sharding it over 2 GPUs) shortens its bar by exactly one gridline. The labels
+mark every third power of 2 in bytes: 2<sup>30</sup> bytes is about 1 GB, and
+2<sup>40</sup> about 1.1 TB. The dashed line is one GPU.*
 
 The key takeaway is the magnitude. The whole cluster has 512 x 297 GB = 152 TB, and
 the persistent state alone fills more than a fifth of it. The stashed activations of a
