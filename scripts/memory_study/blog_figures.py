@@ -236,8 +236,8 @@ def _dec(n: float) -> str:
 
 
 def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
-    """Horizontal bars on a log2 axis (one gridline per factor of 2, a
-    2^e label on every third) with a line at one GB300. rows: (label, bytes, color), or
+    """Horizontal bars on a log2 axis (one gridline per factor of 2; decimal
+    labels with ticks at every power of 10) with a line at one GB300. rows: (label, bytes, color), or
     (label, [(bytes, color, part label), ...], None) for a bar stacked from parts
     (each part's length on the log axis is the increase it adds). An optional
     4th element replaces the value printed at the bar's end."""
@@ -257,12 +257,13 @@ def log2_bars(rows, aria, lo=30, hi=45, legend=None) -> str:
     for e in range(lo, hi + 1):  # one gridline per factor of 2
         out.append(f'<line x1="{x(2 ** e):.1f}" x2="{x(2 ** e):.1f}" y1="{top - 6}" y2="{axis_y - 16}" '
                    f'stroke="{GRID}"/>')
-    for e in range(lo, hi + 1, 3):  # a tick and a 2^e label on every third gridline
-        out.append(f'<line x1="{x(2 ** e):.1f}" x2="{x(2 ** e):.1f}" y1="{axis_y - 16}" y2="{axis_y - 11}" '
-                   f'stroke="{MUTED}"/>')
-        out.append(f'<text x="{x(2 ** e):.1f}" y="{axis_y}" font-size="11" fill="{MUTED}" text-anchor="middle" {FONT}>'
-                   f'2<tspan dy="-5" font-size="8">{e}</tspan></text>')
-    out.append(f'<text x="{w - 8}" y="{axis_y}" font-size="11" fill="{MUTED}" text-anchor="end" {FONT}>bytes</text>')
+    for k in range(6, 16):  # decimal labels, with a tick, at every power of 10
+        v = 10 ** k
+        if 2 ** lo <= v <= 2 ** hi:
+            unit, div = ("TB", 1e12) if v >= 1e12 else ("GB", 1e9) if v >= 1e9 else ("MB", 1e6)
+            out.append(f'<line x1="{x(v):.1f}" x2="{x(v):.1f}" y1="{axis_y - 16}" y2="{axis_y - 11}" '
+                       f'stroke="{MUTED}"/>')
+            out.append(_text(x(v), axis_y, f"{v / div:.0f} {unit}", 11, MUTED, "middle"))
     gx = x(GPU_BYTES)
     out.append(f'<line x1="{gx:.1f}" x2="{gx:.1f}" y1="{top - 14}" y2="{axis_y - 16}" stroke="{INK}" stroke-width="1.5" '
                'stroke-dasharray="4 3"/>')
