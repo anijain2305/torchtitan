@@ -29,8 +29,8 @@ its output to a residual stream coming from the previous layer. In Kimi K3,
 each layer's input is instead a learned, softmax-weighted mix of many earlier
 layers' outputs. To keep the cost low, the layers are grouped into blocks of 12
 (the outlined rows above). Inside a block, the layer outputs add up into a
-running sum, the partial; when the block ends, the partial becomes one entry on
-a stack. Each layer's input then mixes the stack entries (the embedding and
+running sum, called the partial. When the block ends, the partial becomes one
+entry on a stack. Each layer's input then mixes the stack entries (the embedding and
 every finished block) with the current partial. With 93 layers, that is at most
 9 sources instead of 93, which keeps memory down. As we will see later, it also
 keeps the data passed between pipeline stages manageable.
@@ -49,9 +49,7 @@ In total, the model has 2.78T parameters. And almost all of it is experts:
 
 Routed experts are 98% of the model: 92 layers x 896 experts of 33M parameters
 each. Yet each token only visits 16 of the 896, so a token touches about
-105B parameters, under 4% of the model. That gap sets up everything that
-follows: memory has to hold all 2.78T parameters, but compute only pays for the
-105B each token uses.
+105B parameters, under 4% of the model.
 
 ## The Cluster
 
@@ -73,10 +71,10 @@ it ([[latency.2.1]]). Between NVL domains, traffic goes over InfiniBand: each
 GPU has two NICs of 50 GB/s per direction, 100 GB/s in total, about 9x less
 than NVLink's peak.
 
-Every two GPUs also share a Grace CPU, connected to each over a C2C link, and
-its memory is where offloaded activations go ([[activations.2.1]]). A 4-GPU
-host, two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
-OS and our own processes, which leaves 172 GB per GPU to help fit the training
+**Host memory.** Every two GPUs share a Grace CPU, connected to each over a
+C2C link, and we use its memory to offload activations ([[activations.2.1]]).
+A 4-GPU host, with two Grace CPUs, has 825 GB of CPU memory. We reserve 137 GB of it for the
+OS and our own processes, which leaves 172 GB per GPU for the training
 footprint.
 
 ## The Training Run
@@ -87,12 +85,11 @@ footprint.
   the local batch per GPU: with a `dp_shard` of 512, each GPU gets 8 sequences
   at 8K, but only 1 at 64K.
 - **Precision.** The precision decides the numerics. We use mixed precision:
-    - master weights, gradients and optimizer state (Muon) stay in fp32;
-    - the routed experts run their matmuls in MXFP8 (8-bit operands with a
-      shared scale per 32 elements);
-    - the dense linears (attention projections, shared experts) run in MXFP8
-      too, as our 512-GPU runs did; the router stays bf16. (The Kimi K3 report
-      limits MXFP8 to the routed experts.)
+    - Master weights, gradients and optimizer state (Muon) stay in fp32.
+    - The routed experts run their matmuls in MXFP8 (8-bit operands with a
+      shared scale per 32 elements).
+    - The dense linears (attention projections, shared experts) run in MXFP8
+      too. The router stays in bf16.
 - **TorchTitan config.** We train with TorchTitan, so the relevant settings
   are:
     - `training.dtype = "float32"`: parameters and optimizer state are fp32.
